@@ -1,4 +1,4 @@
-r"""Read one provision, through the contract, as JSON — DotAmi's "show me the words" (S2.5.4i).
+r"""Read one provision, through the contract, as JSON -- DotAmi's "show me the words" (S2.5.4i).
 
     python tools/law-store/contract/lookup.py --source itr --label "Sch. II Class 50"
     python tools/law-store/contract/lookup.py --source ita --label 20 --sub "(1)(a)"
@@ -6,14 +6,23 @@ r"""Read one provision, through the contract, as JSON — DotAmi's "show me the 
 Why this exists: every write-off entry in DotAmi cites a section of the Act; the citation was
 a link to a 7 MB page. This prints the provision's own text, its currency date and where it
 came from, so the app can show the words on the screen. It reads through ``CorpusContract``
-(``latest_document`` -> ``find_provision`` -> ``provision_text``) — never its own SQL — so the
-same refusals apply: an unregistered source, an undated document, a label that is not there
-all come back as ``{"found": false, "reason": ...}``, never as a guess.
+-- never its own SQL -- so the same refusals apply: an unregistered source, an undated
+document, a label that is not there all come back as ``{"found": false, "reason": ...}``,
+never as a guess.
 
-``--sub`` is BEST-EFFORT: provisions are stored at section level ("20", "1100",
-"Sch. II Class 50"). A sub-path like "(1)(a)" is located by walking the markers in order and
-the snippet is cut at the next marker of the same depth. ``focus.found`` says whether that
-walk succeeded; when it did not, the whole section is still returned and the caller says so.
+``--sub`` names a PLACE inside the section: ``(12)``, ``(12)(a)(ii)``, ``(1)"term"``. Each
+place the Act has is a row of its own (``piece``), and the answer is that row's words and
+those of everything under it. A place that is not a row is REFUSED: the answer is
+``found: false`` with ``sectionFound: true``, the section's own header, and the reason. It is
+never answered with a neighbouring paragraph's words. When the caller left out a formula
+letter and exactly one place matches, ``didYouMean`` names it; the look-up never answers
+with it.
+
+Without ``--sub`` the section's whole text is answered from its row, on any document (a
+source served from its older HTML copy has no pieces and still answers).
+
+Every ``reason`` is one of the sentences below, so the words on the panel are fixed, say only
+where the store has nothing, and hold no verdict on the law and no time.
 """
 
 from __future__ import annotations
@@ -22,103 +31,49 @@ import argparse
 import json
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
-from corpus_contract import CorpusContract, RefusalError, load_registry
+from corpus_contract import (
+    DB_PATH,
+    REGISTRY_PATH,
+    CorpusContract,
+    RefusalError,
+    load_registry,
+)
 
 SNIPPET_MAX = 4000
-MARKER = re.compile(r"\(([0-9]+(?:\.[0-9]+)?|[a-z]+(?:\.[0-9]+)?)\)")  # (1) (a) (xxxvi) (c.3)
+
+# The sentences a look-up can return (the selftest holds its own written-out copy of them).
+REASON_NO_PLACE = "Section {label} of {name} has no place {path}."
+REASON_NO_SECTION = "no provision labelled '{label}' in {name}"
+REASON_NO_PIECES = (
+    "The stored copy of {name} is not cut into pieces, so a place inside a section"
+    " cannot be looked up."
+)
+REASON_NOT_HELD = "Places inside {label} of {name} are not held."
+REASON_REBUILD = "Build the store with these tools to use it."
+REASON_NO_SOURCE = "source '{source}' is not in the legal-basis registry"
+REASON_NO_DOCUMENT = "no dated document ingested for '{source}'"
+
+# A formula letter in a place is square-bracketed: (2)[A](c.3). A caller reading the Act's
+# printed page does not see it, so it is the one thing a hint may add.
+FORMULA_LETTER = re.compile(r"\[[^\]]*\]")
 
 
-def _walk_sub(text: str, sub: str) -> tuple[bool, str]:
-    """Locate a sub-path like '(1)(a)(xxxvi)' by walking markers in order.
+def did_you_mean(paths: list[str], sub: str) -> str | None:
+    """The one place that is ``sub`` once its formula letters are put back, or None.
 
-    Returns (found, snippet). The snippet runs from the last marker to the next marker at
-    the same depth (same bracket style), capped at SNIPPET_MAX.
+    Only a formula letter is added, never a guess at what the caller meant, and only when
+    exactly one place fits: with two the look-up says nothing.
     """
-    parts = MARKER.findall(sub)
-    if not parts:
-        return False, ""
-    pos = 0
-    for part in parts:
-        idx = _find_real_marker(text, part, pos)
-        if idx == -1:
-            return False, ""
-        pos = idx
-    # end of snippet: next REAL marker of the same kind as the last part, or a hard cap
-    last = parts[-1]
-    kind = _marker_kind(last)
-    end = len(text)
-    for m in MARKER.finditer(text, pos + len(last) + 2):
-        if _marker_kind(m.group(1)) == kind and _is_real_marker(text, m.start(), m.end()):
-            end = m.start()
-            break
-    return True, text[pos:end].strip()[:SNIPPET_MAX]
+    matches = {path for path in paths if path != sub and FORMULA_LETTER.sub("", path) == sub}
+    return matches.pop() if len(matches) == 1 else None
 
 
-def _marker_kind(token: str) -> str:
-    head = token.split(".")[0]
-    if head.isdigit():
-        return "num"
-    return "roman" if set(head) <= set("ivx") else "alpha"
-
-
-def _is_real_marker(text: str, start: int, end: int) -> bool:
-    """A paragraph marker in the flattened statute text (no line breaks survive parsing) is
-    followed straight by its body -- ``property(a)such part`` -- while a cross-reference is
-    chained: ``18(1)(a),`` (preceded by ``)``) or ``(1)(b)`` (followed by ``(``)."""
-    before = text[start - 1] if start > 0 else ""
-    after = text[end] if end < len(text) else ""
-    return after.isalpha() and before != ")"
-
-
-def _find_real_marker(text: str, part: str, start: int) -> int:
-    needle = f"({part})"
-    idx = text.find(needle, start)
-    while idx != -1:
-        if _is_real_marker(text, idx, idx + len(needle)):
-            return idx
-        idx = text.find(needle, idx + 1)
-    return -1
-
-
-def lookup(source: str, label: str, sub: str | None = None) -> dict[str, Any]:
-    """The whole answer as one dict. Never raises for a miss; raises only on a broken store."""
-    registry = load_registry()
-    entry = registry.get(source)
-    if entry is None:
-        return {"found": False, "reason": f"source '{source}' is not in the legal-basis registry"}
-
-    with CorpusContract() as contract:
-        document = contract.latest_document(source)
-        if document is None:
-            return {"found": False, "reason": f"no dated document ingested for '{source}'"}
-        provision = contract.find_provision(document["id"], label)
-        if provision is None:
-            return {
-                "found": False,
-                "reason": f"no provision labelled '{label}' in {entry.get('name', source)}",
-                "documentCurrency": document["currency_iso"],
-            }
-        text = contract.provision_text(provision)
-        provenance = [
-            {
-                "source": row["source"],
-                "sourceRef": row["source_ref"],
-                "recordedBy": row["recorded_by"],
-                "recordedAt": row["recorded_at"],
-                "confidence": row["confidence"],
-            }
-            for row in contract.provenance_for("provision", provision["id"])
-        ]
-
-    focus: dict[str, Any] | None = None
-    if sub:
-        found, snippet = _walk_sub(text, sub)
-        focus = {"sub": sub, "found": found, "snippet": snippet if found else ""}
-
+def _header(source: str, entry: dict, document, provision) -> dict[str, Any]:
+    """What every answer about a section carries, found or refused."""
     return {
-        "found": True,
         "source": source,
         "sourceName": entry.get("name"),
         "citation": entry.get("citation"),
@@ -132,26 +87,122 @@ def lookup(source: str, label: str, sub: str | None = None) -> dict[str, Any]:
         "inforceStart": provision["inforce_start"],
         "lastAmended": provision["last_amended"],
         "repealed": bool(provision["repealed"]),
+    }
+
+
+def _refused_place(header: dict, sub: str, reason: str) -> dict[str, Any]:
+    """The section exists, the place does not: no words at all, so nothing can be mistaken."""
+    return {
+        "found": False,
+        "reason": reason,
+        "sectionFound": True,
+        **header,
+        "focus": {"sub": sub, "found": False},
+    }
+
+
+def lookup(
+    contract: CorpusContract,
+    registry: dict[str, dict],
+    source: str,
+    label: str,
+    sub: str | None = None,
+) -> dict[str, Any]:
+    """The whole answer as one dict. Never raises for a miss; raises only on a broken store.
+
+    The contract (already open) and the registry are arguments so a test can point the
+    look-up at a temporary store.
+    """
+    entry = registry.get(source)
+    if entry is None:
+        return {"found": False, "reason": REASON_NO_SOURCE.format(source=source)}
+    name = entry.get("name", source)
+
+    document = contract.latest_document(source)
+    if document is None:
+        return {"found": False, "reason": REASON_NO_DOCUMENT.format(source=source)}
+    provision = contract.find_provision(document["id"], label)
+    if provision is None:
+        return {
+            "found": False,
+            "reason": REASON_NO_SECTION.format(label=label, name=name),
+            "documentCurrency": document["currency_iso"],
+        }
+    header = _header(source, entry, document, provision)
+
+    sub = (sub or "").strip() or None
+    focus: dict[str, Any] | None = None
+    read_through = "CorpusContract: latest_document -> find_provision -> provision_text"
+    if sub:
+        if not contract.has_pieces(document["id"]):
+            return _refused_place(header, sub, REASON_NO_PIECES.format(name=name))
+        paths = contract.list_piece_paths(document["id"], label)
+        if not paths:
+            return _refused_place(header, sub, REASON_NOT_HELD.format(label=label, name=name))
+        piece = contract.find_piece(document["id"], label, sub)
+        if piece is None:
+            refused = _refused_place(
+                header, sub, REASON_NO_PLACE.format(label=label, name=name, path=sub)
+            )
+            hint = did_you_mean(paths, sub)
+            if hint:
+                refused["didYouMean"] = hint
+            return refused
+        whole = contract.piece_text(piece)
+        focus = {
+            "sub": sub,
+            "found": True,
+            "path": piece["path"],
+            "heading": piece["heading"],
+            "snippet": whole[:SNIPPET_MAX],
+            "truncated": len(whole) > SNIPPET_MAX,
+        }
+        read_through = "CorpusContract: ... -> find_provision -> find_piece -> piece_text"
+
+    text = contract.provision_text(provision)
+    provenance = [
+        {
+            "source": row["source"],
+            "sourceRef": row["source_ref"],
+            "recordedBy": row["recorded_by"],
+            "recordedAt": row["recorded_at"],
+            "confidence": row["confidence"],
+        }
+        for row in contract.provenance_for("provision", provision["id"])
+    ]
+    return {
+        "found": True,
+        **header,
         "text": text,
         "textLength": len(text),
         "focus": focus,
         "provenance": provenance,
-        "readThrough": "CorpusContract: latest_document -> find_provision -> provision_text",
+        "readThrough": read_through,
     }
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], *, db_path: Path = DB_PATH, registry_path: Path = REGISTRY_PATH) -> int:
+    """Print the answer as one line of JSON. Exit 0 when found, 1 for every refusal.
+
+    The two paths are only for a test: the command line always reads the store beside this file.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--source", required=True, help="registry key: ita, itr, cbca, abca")
     parser.add_argument(
         "--label", required=True, help='provision label, e.g. "20" or "Sch. II Class 50"'
     )
-    parser.add_argument("--sub", default=None, help='best-effort sub-path, e.g. "(1)(a)"')
+    parser.add_argument(
+        "--sub", default=None, help='a place inside the section, e.g. "(1)(a)" or "(2)[A](c.3)"'
+    )
     args = parser.parse_args(argv)
     try:
-        result = lookup(args.source, args.label, args.sub)
+        registry = load_registry(registry_path)
+        with CorpusContract(db_path, registry_path) as contract:
+            result = lookup(contract, registry, args.source, args.label, args.sub)
     except RefusalError as exc:
-        result = {"found": False, "reason": f"contract refused: {exc}"}
+        # The contract's own refusal (a store of the old shape, none at all), and the one thing
+        # to do about it.
+        result = {"found": False, "reason": f"{str(exc).rstrip('.')}. {REASON_REBUILD}"}
     json.dump(result, sys.stdout, ensure_ascii=True)  # ASCII-safe: Windows consoles are cp1252
     sys.stdout.write("\n")
     return 0 if result.get("found") else 1

@@ -14,12 +14,21 @@ citation, and a view that silently returns the wrong string would look identical
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
+import io
+import json
+import re
 import sqlite3
 import sys
 import tempfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import lookup as lookup_module
+from lookup import main as lookup_main
 
 from corpus_contract import (
     CorpusContract,
@@ -27,10 +36,24 @@ from corpus_contract import (
     Provenance,
     RefusalError,
     Snapshot,
+    load_registry,
 )
-from ingest_xml import drop_duplicate_labels, parse_act
+from ingest_xml import drop_duplicate_labels, ingest, parse_act
+from pieces import (
+    build_pieces,
+    compact,
+    coverage_words,
+    elements_by_xml_id,
+    oracle_heading,
+    misplaced,
+    oracle_label,
+    oracle_words,
+    path_segments,
+)
 
 MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
+# An invented Act in the official files' element names (see the comment at its top).
+WIDGET_XML = Path(__file__).resolve().parent.parent / "testdata" / "widget-act.xml"
 
 REGISTRY_YAML = """sources:
   ita:
@@ -41,6 +64,14 @@ REGISTRY_YAML = """sources:
     urls:
       - https://laws-lois.justice.gc.ca/eng/acts/i-3.3/
     xml_path: eng/acts/I-3.3.xml
+  widget:
+    key: widget
+    name: Widget Act (invented)
+    kind: structure
+    jurisdiction: CA
+    urls:
+      - https://example.invalid/widget-act
+    xml_path: eng/acts/W-1.xml
   undateable:
     key: undateable
     name: A source whose currency line we cannot read
@@ -223,8 +254,10 @@ def _check_schedule_parsing() -> list[bool]:
             "schedule section is namespaced, never a bare label",
             "Sch. III s.1" in labels and labels.count("1") == 1,
         ),
-        _check("Schedule II classes are indexed by class", "Sch. II Class 50" in labels
-               and "Sch. II Class 8" in labels),
+        _check(
+            "Schedule II classes are indexed by class",
+            "Sch. II Class 50" in labels and "Sch. II Class 8" in labels,
+        ),
         _check(
             "class heading keeps the rate as TEXT",
             by_label.get("Sch. II Class 8", ("", ""))[1] == "CLASS 8(20 per cent)",
@@ -419,6 +452,1137 @@ def _check_nested_sections() -> list[bool]:
     ]
 
 
+# ---- pieces: every unit of a section is a row of its own -----------------------------------
+#
+# All of this runs on the invented Act in testdata/widget-act.xml, offline, in a temporary
+# store. Its words are made up and its shapes are the ones the real Acts hold, so a rule that
+# breaks on a real file has a case here that breaks too. Every expected string below was
+# written out by hand from that file, never produced by the code under test.
+
+PIECE_PROV = Provenance(source="widget", recorded_by="selftest", source_captured_at="2026-03-31")
+WIDGET_PIECES = 82  # the whole Act: 12 section rows, 11 of them cut into pieces
+
+# What piece_text must return for each place: label, own words, children below, indented.
+PIECE_TEXTS = {
+    ("1", "(1)(a)"): "(a) the widget is round, or",
+    ("1", "(1)(b)(ii)(A)"): "(A) softly, or",
+    ("1", "(1)(b)"): (
+        "(b) the widget is blue and\n"
+        "    (i) it hums, or\n"
+        "    (ii) it glows\n"
+        "        (A) softly, or\n"
+        "        (B) brightly,\n"
+        "    and the maker is told."
+    ),
+    ("1", "(1)"): (
+        "(1) A maker shall tag each widget if\n"
+        "    (a) the widget is round, or\n"
+        "    (b) the widget is blue and\n"
+        "        (i) it hums, or\n"
+        "        (ii) it glows\n"
+        "            (A) softly, or\n"
+        "            (B) brightly,\n"
+        "        and the maker is told.\n"
+        "    and the tag shall stay on the widget."
+    ),
+    ("1", "(2)"): "(2) A spare widget is tagged only if\n    (a) it sits in a box.",
+    ("1", "(2)(a)"): "(a) it sits in a box.",
+    ("1", "(3)(b)"): "(b) it is painted green; or",
+    ("1", "(1){continued#1}"): "and the tag shall stay on the widget.",
+    ("2", '(1)"gadget"'): "gadget means a small widget.",
+    ("2", '(1)"gadget"{dup#2}'): (
+        "gadget means, in section 5,\n"
+        "    (a) a widget with a handle; or\n"
+        "    (b) a widget without one."
+    ),
+    ("2", '(1)"sprocket"(a)(ii)'): "(ii) quickly, and\n    (A) is oiled.",
+    ("3", "(1)[C](b)nil"): "nil for the first line,",
+    ("3", "(1)[C](b)nil{dup#3}"): "nil for the third line.",
+    ("3", "(1){formula#1}"): "A + B - C",
+    ("3", "(1){formula#1}{where}"): "where",
+    ("3", "(2)[A](c.3)"): (
+        "(c.3) if it is huge,\n    (i) two, for a round widget, and\n    (ii) nil, for any other."
+    ),
+    ("4", "(1)(b)"): "(b) [Repealed, 2019, c. 3, s. 4]",
+    ("5", ""): "5 [Repealed, 2020, c. 1, s. 2]",
+    ("7", "(1){quoted#1}"): "[Quoted heading]\n1 Quoted tag words.\n    (1) A quoted subsection.",
+    ("8", "{unlabelled#2}"): "Another unlabelled paragraph.",
+    ("9", "(1)(h)"): "(h) it is small, and\n    (i) it is inner;",
+    ("9", "(1)(i)"): "(i) it is outer.",
+    ("Sch. II Class 1", ""): (
+        "Sch. II Class 1 Widgets not otherwise included, including\n"
+        "    (a) a round widget;\n"
+        "    (b) a blue widget."
+    ),
+    ("1", ""): (
+        "(1) A maker shall tag each widget if\n"
+        "    (a) the widget is round, or\n"
+        "    (b) the widget is blue and\n"
+        "        (i) it hums, or\n"
+        "        (ii) it glows\n"
+        "            (A) softly, or\n"
+        "            (B) brightly,\n"
+        "        and the maker is told.\n"
+        "    and the tag shall stay on the widget.\n"
+        "[Spare widgets]\n"
+        "(2) A spare widget is tagged only if\n"
+        "    (a) it sits in a box.\n"
+        "(3) A widget is exempt if\n"
+        "    (a) it is cracked;\n"
+        "    (b) it is painted green; or\n"
+        "    (c) it is lost."
+    ),
+}
+
+# Places that are NOT rows. The old look-up answered "found" for places like these, with a
+# neighbour's words; here each must simply not be there.
+NOT_PLACES = [
+    ("1", "(2)(b)"),  # (2) holds only (a)
+    ("1", "(2)(c)"),
+    ("1", "(1)(c)"),  # (1) holds (a) and (b)
+    ("1", "(9)"),
+    ("1", "(1)(z)"),
+    ("1", "(1)(b)(ii)(C)"),  # a clause that is not there
+    ("1", "(1)(b)(iii)"),
+    ("3", "(2)(c.3)"),  # the place is under the formula letter: (2)[A](c.3)
+    ("9", "(1)(h)(ii)"),
+    ("2", '(1)"gadget"{dup#3}'),
+    ("4", "(2)"),
+    ("Sch. III s.1", ""),  # a schedule item: its insides are not cut into pieces
+]
+
+# The dates the file marks on a unit, and nowhere else. A piece with no date of its own has
+# none; nothing is inherited from the section above it.
+WIDGET_DATES = {
+    ("1", ""): ("2020-01-01", "2025-05-05"),
+    ("1", "(1)"): ("2021-02-02", None),
+    ("2", ""): ("2020-01-01", "2024-04-04"),
+    ("3", ""): ("2020-01-01", "2023-03-03"),
+    ("4", ""): ("2020-01-01", "2022-02-02"),
+    ("5", ""): ("2020-01-01", "2021-01-01"),
+    ("6", ""): ("2020-01-01", "2021-01-01"),
+    ("7", ""): ("2020-01-01", "2021-01-01"),
+    ("8", ""): ("2020-01-01", "2021-01-01"),
+    ("9", ""): ("2020-01-01", "2021-01-01"),
+    ("Sch. II Class 1", ""): ("2018-06-21", None),
+    ("Sch. II Class 2", ""): ("2018-06-21", None),
+}
+
+WIDGET_HEADINGS = {
+    ("1", ""): "Tags on widgets",
+    ("1", "(2)"): "Spare widgets",
+    ("2", ""): "Definitions",
+    ("3", ""): "Widget levy",
+    ("4", ""): "Live words with repealed parts",
+    ("5", ""): "Old rule",
+    ("6", ""): "Mixed text",
+    ("7", ""): "Amending rule",
+    ("7", "(1){quoted#1}1"): "Quoted heading",
+    ("8", ""): "Odd shapes",
+    ("9", ""): "Order of letters",
+    ("Sch. II Class 1", ""): "(4 per cent)",
+    ("Sch. II Class 2", ""): "(6 per cent)",
+}
+
+# Repealed means only what the file marks: a Repealed element in the piece's own words, or a
+# plain-text notice. (4)(1)(b) has the element, (4)(1)(c) the plain words; section 6 holds a
+# notice AND live words, so it is not marked.
+WIDGET_REPEALED = {("4", "(1)(b)"), ("4", "(1)(c)"), ("5", ""), ("Sch. II Class 2", "")}
+
+
+def _piece_map(corpus, document_id: int) -> dict:
+    """Every piece of a document by (section label, path), in the contract's own rows."""
+    rows = corpus.conn.execute(
+        "SELECT piece.*, provision.label AS section FROM piece"
+        " JOIN provision ON provision.id = piece.provision_id"
+        " WHERE piece.document_id=? ORDER BY piece.ordinal",
+        (document_id,),
+    )
+    return {(row["section"], row["path"]): row for row in rows}
+
+
+def _check_widget_ingest(corpus, doc, message: str, built) -> list[bool]:
+    labels = [
+        row["label"]
+        for row in corpus.conn.execute(
+            "SELECT label FROM provision WHERE document_id=? ORDER BY ordinal", (doc["id"],)
+        )
+    ]
+    rerun = ingest(
+        corpus, "widget", load_registry(corpus.registry_path)["widget"], WIDGET_XML.read_bytes()
+    )
+    return [
+        _check(
+            "every piece built is a row",
+            len(_piece_map(corpus, doc["id"])) == len(built.pieces) == WIDGET_PIECES,
+            f"{len(built.pieces)} built",
+        ),
+        _check(
+            "quoted sections are no section of the Act: no row for them, one for the real ones",
+            labels
+            == [
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8",
+                "9",
+                "Sch. II Class 1",
+                "Sch. II Class 2",
+                "Sch. III s.1",
+            ],
+            f"got {labels}",
+        ),
+        _check(
+            "a schedule item outside Schedule II has a row but no pieces",
+            corpus.find_provision(doc["id"], "Sch. III s.1") is not None
+            and corpus.list_piece_paths(doc["id"], "Sch. III s.1") == [],
+        ),
+        _check(
+            "an element the walk has no case for is kept, counted and named",
+            dict(built.unhandled) == {"Oddment": 1} and "UNHANDLED" in message,
+            str(dict(built.unhandled)),
+        ),
+        _check(
+            "re-running on the same file stores nothing new and does not refuse",
+            "unchanged" in rerun
+            and "pieces unchanged" in rerun
+            and "REFUSED" not in rerun
+            and len(_piece_map(corpus, doc["id"])) == WIDGET_PIECES,
+            rerun[-60:],
+        ),
+    ]
+
+
+def _check_places(corpus, doc_id: int) -> list[bool]:
+    """A place that is a row returns its own words and nothing of its neighbour; a place that
+    is not a row is not found."""
+    out = []
+    for (section, path), expected in PIECE_TEXTS.items():
+        row = corpus.find_piece(doc_id, section, path)
+        got = corpus.piece_text(row) if row is not None else None
+        out.append(
+            _check(f"words of {section}{path or ' (the section)'}", got == expected, f"got {got!r}")
+        )
+    for section, path in NOT_PLACES:
+        out.append(
+            _check(
+                f"{section}{path} is not a place",
+                corpus.find_piece(doc_id, section, path) is None,
+            )
+        )
+    parent = corpus.find_piece(doc_id, "1", "(1)(b)")
+    below = corpus.piece_children(parent) if parent is not None else []
+    out.append(
+        _check(
+            "the pieces directly under (1)(b), in order",
+            [row["path"] for row in below] == ["(1)(b)(i)", "(1)(b)(ii)", "(1)(b){continued#1}"],
+        )
+    )
+    out.append(
+        _check(
+            "a place under a formula letter is a row at its full path",
+            "(2)[A](c.3)" in corpus.list_piece_paths(doc_id, "3"),
+        )
+    )
+    return out
+
+
+def _check_tree(corpus, doc_id: int) -> list[bool]:
+    """The numbers piece_text trusts: a piece and what is under it are exactly the rows from
+    its ordinal to its last_ordinal, and every parent sits above its children."""
+    rows = list(_piece_map(corpus, doc_id).values())
+    by_id = {row["id"]: row for row in rows}
+    under: dict[int, set[int]] = {row["id"]: set() for row in rows}
+    for row in rows:
+        up = row["parent_id"]
+        while up is not None:
+            under[up].add(row["ordinal"])
+            up = by_id[up]["parent_id"]
+    wrong_range = [
+        f"{row['section']}{row['path']}"
+        for row in rows
+        if under[row["id"]] != set(range(row["ordinal"] + 1, row["last_ordinal"] + 1))
+    ]
+    wrong_parent = [
+        f"{row['section']}{row['path']}"
+        for row in rows
+        if row["parent_id"] is not None
+        and not (
+            by_id[row["parent_id"]]["ordinal"] < row["ordinal"]
+            and by_id[row["parent_id"]]["level"] == row["level"] - 1
+            and by_id[row["parent_id"]]["provision_id"] == row["provision_id"]
+        )
+    ]
+    # The tree read from the PATHS alone (the same rule piece_check applies to the real laws).
+    # A flat tree keeps every number above and fails this one.
+    path_of = {row["id"]: row["path"] for row in rows}
+    misplaced_rows = [
+        f"{row['section']}{row['path']}"
+        for row in rows
+        if misplaced(row["path"], None if row["parent_id"] is None else path_of[row["parent_id"]])
+    ]
+    several = [row for row in rows if len(path_segments(row["path"])) > 1]
+    flat_rows = [
+        row
+        for row in rows
+        if row["parent_id"] is not None and misplaced(row["path"], "" if row["level"] > 0 else None)
+    ]
+    return [
+        _check(
+            "path segments are cut as the grammar says",
+            path_segments("(1)(b)[A](ix)") == ["(1)", "(b)", "[A]", "(ix)"]
+            and path_segments('(1)"a (b)"(e)') == ["(1)", '"a (b)"', "(e)"]
+            and path_segments("(4){continued#1}") == ["(4)", "{continued#1}"]
+            and path_segments("(8) to (15)(a)") == ["(8) to (15)", "(a)"]
+            and path_segments("{formula#1}{where}") == ["{formula#1}{where}"]
+            and path_segments("") == [],
+        ),
+        _check(
+            "every path begins with its parent's path; none with several segments hangs "
+            "directly under its section",
+            not misplaced_rows and len(several) >= 20,
+            f"{len(several)} places with several segments; misplaced {misplaced_rows[:3]}",
+        ),
+        _check(
+            "the same rule is RED for a tree with every piece put directly under its section",
+            len(flat_rows) == len([r for r in several if r["level"] > 1]) > 0,
+            f"{len(flat_rows)} flagged",
+        ),
+        _check(
+            "a piece's subtree is exactly the run of rows ordinal..last_ordinal",
+            not wrong_range,
+            str(wrong_range[:3]),
+        ),
+        _check(
+            "every parent is above its child, one level up, in the same section",
+            not wrong_parent,
+            str(wrong_parent[:3]),
+        ),
+        _check(
+            "ordinals count 0.. across the whole document",
+            [row["ordinal"] for row in rows] == list(range(len(rows))),
+        ),
+    ]
+
+
+def _col(rows: dict, key: tuple[str, str], column: str):
+    """One column of one piece, or a marker when the piece is not there (so a missing piece is
+    a failed check, not a crash that hides the checks after it)."""
+    return rows[key][column] if key in rows else "<no such piece>"
+
+
+def _check_piece_columns(corpus, doc_id: int) -> list[bool]:
+    """Headings, dates and the repeal flag sit on the piece that owns them, and only there."""
+    rows = _piece_map(corpus, doc_id)
+    headings = {key: row["heading"] for key, row in rows.items() if row["heading"]}
+    dates = {
+        key: (row["inforce_start"], row["last_amended"])
+        for key, row in rows.items()
+        if row["inforce_start"] or row["last_amended"]
+    }
+    repealed = {key for key, row in rows.items() if row["repealed"]}
+    provision_flag = {
+        row["label"]: row["repealed"]
+        for row in corpus.conn.execute(
+            "SELECT label, repealed FROM provision WHERE document_id=?", (doc_id,)
+        )
+    }
+    disagree = [
+        key
+        for key, row in rows.items()
+        if key[1] == "" and row["repealed"] != provision_flag[key[0]]
+    ]
+    dup_paths = sorted(path for (_sec, path) in rows if "{dup#" in path)
+    return [
+        _check(
+            "a heading sits on its own piece and no other",
+            headings == WIDGET_HEADINGS,
+            str(headings),
+        ),
+        _check(
+            "the subsection that has a note owns it; the one above and below do not",
+            _col(rows, ("1", "(2)"), "heading") == "Spare widgets"
+            and _col(rows, ("1", "(1)"), "heading") is None
+            and _col(rows, ("1", "(3)"), "heading") is None,
+        ),
+        _check(
+            "dates are the file's own, not inherited from the section above",
+            dates == WIDGET_DATES,
+            str(dates),
+        ),
+        _check(
+            "a paragraph under a dated section has no date",
+            _col(rows, ("1", "(1)(a)"), "inforce_start") is None
+            and _col(rows, ("1", "(1)(a)"), "last_amended") is None,
+        ),
+        _check(
+            "last_amended is on section pieces only",
+            all(row["last_amended"] is None for row in rows.values() if row["level"] > 0),
+        ),
+        _check(
+            "repealed is the file's mark, on the piece that holds it",
+            repealed == WIDGET_REPEALED,
+            str(sorted(repealed)),
+        ),
+        _check(
+            "a repealed section has no piece below its own",
+            corpus.list_piece_paths(doc_id, "5") == [""]
+            and _col(rows, ("5", ""), "own_text").startswith("[Repealed"),
+        ),
+        _check(
+            "a section with a notice AND live words is not marked, though its words begin with one",
+            _col(rows, ("6", ""), "repealed") == 0
+            and _col(rows, ("6", ""), "own_text").startswith("[Repealed"),
+        ),
+        _check(
+            "every section's own piece agrees with its section row on repealed",
+            not disagree,
+            str(disagree),
+        ),
+        _check(
+            "a repeat of a path gets {dup#2}, {dup#3}; the first keeps the bare path",
+            dup_paths
+            == [
+                '(1)"gadget"{dup#2}',
+                '(1)"gadget"{dup#2}(a)',
+                '(1)"gadget"{dup#2}(b)',
+                "(1)[C](b)nil{dup#2}",
+                "(1)[C](b)nil{dup#3}",
+            ]
+            and ("2", '(1)"gadget"') in rows
+            and ("3", "(1)[C](b)nil") in rows,
+            str(dup_paths),
+        ),
+    ]
+
+
+def _check_coverage_and_oracle(corpus, doc_id: int, parsed, root) -> list[bool]:
+    """Two checks that do not trust the walk.
+
+    COVERAGE: with every spacing character removed (U+200B and U+FEFF too), a section's pieces'
+    own words, joined in ordinal order, equal the section's words with the subtrees of Label,
+    MarginalNote, HistoricalNote, Heading, FormulaTerm and RelatedOrNotInForce taken out. It
+    sees every word and is blind to nesting, labels and headings, which is why the second
+    check exists.
+
+    SECOND ORACLE: for every piece with an xml_id, its words, label and heading equal those of
+    the element with that lims:id in the file. That reads the file, not the walk.
+    """
+    rows = _piece_map(corpus, doc_id)
+    held = 0
+    short = []
+    for src in parsed.sections:
+        own = "".join(row["own_text"] for key, row in rows.items() if key[0] == src.label)
+        if compact(own) == coverage_words(src.node):
+            held += 1
+        else:
+            short.append(src.label)
+    found, repeated = elements_by_xml_id(root)
+    checked = 0
+    differ = []
+    for key, row in rows.items():
+        if not row["xml_id"]:
+            continue
+        el = found.get(row["xml_id"])
+        checked += 1
+        if (
+            el is None
+            or compact(row["own_text"]) != oracle_words(el)
+            or compact(row["label"]) != oracle_label(el)
+            or compact(row["heading"] or "") != oracle_heading(el)
+        ):
+            differ.append(key)
+    return [
+        _check(
+            "coverage: own words in order equal the section's words (11 of 11 sections)",
+            held == len(parsed.sections) == 11 and not short,
+            f"{held} of {len(parsed.sections)}; failing {short}",
+        ),
+        _check("the file's lims:id values are unique", not repeated, str(repeated[:3])),
+        _check(
+            "second oracle: words, label and heading equal the element with that lims:id",
+            checked >= 60 and not differ,
+            f"{checked} pieces checked; differing {differ[:3]}",
+        ),
+    ]
+
+
+def _with(pieces, at_section: str, at_path: str, **changes):
+    """A copy of the batch with the piece at (at_section, at_path) changed."""
+    return [
+        dataclasses.replace(p, **changes) if (p.section, p.path) == (at_section, at_path) else p
+        for p in pieces
+    ]
+
+
+def _refused_for(name: str, fn, saying: str) -> bool:
+    """A refusal that fires for the RIGHT reason: the message must say `saying`."""
+    try:
+        fn()
+    except RefusalError as exc:
+        return _check(f"record_pieces refuses {name}", saying in str(exc), str(exc)[:70])
+    return _check(f"record_pieces refuses {name}", False, "was ALLOWED")
+
+
+def _check_record_pieces() -> list[bool]:
+    """Every refusal, one case each, then the good batch, its provenance and the no-op."""
+    raw = WIDGET_XML.read_bytes()
+    parsed = parse_act(raw)
+    kept, _ = drop_duplicate_labels(parsed.provisions)
+    good = build_pieces(parsed.sections).pieces
+    xml = Snapshot(currency_raw="2026-03-31", currency_iso="2026-03-31", source_format="xml")
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        db, registry = _build_store(Path(raw_tmp))
+        with CorpusContract(db, registry) as corpus:
+            doc = corpus.record_document(
+                "widget",
+                "https://example.invalid/w",
+                parsed.text,
+                snapshot=xml,
+                provenance=PIECE_PROV,
+            )
+            corpus.record_provisions(doc.row_id, kept, provenance=PIECE_PROV)
+            html = corpus.record_document(
+                "ita",
+                "https://example.invalid/h",
+                "1 (1) Words copied from a page.",
+                snapshot=Snapshot(currency_raw="2026-03-31", currency_iso="2026-03-31"),
+                provenance=PROV,
+            )
+            corpus.record_provisions(html.row_id, [("1", "", 0, 5, 0)], provenance=PROV)
+
+            def put(batch, document_id=doc.row_id):
+                return lambda: corpus.record_pieces(document_id, batch, provenance=PIECE_PROV)
+
+            cases = [
+                ("a document that is not XML", put(good, html.row_id), "official XML"),
+                ("a document that does not exist", put(good, 999), "no document"),
+                (
+                    "a piece whose section is not a row of the document",
+                    put(_with(good, "1", "(1)(a)", section="999")),
+                    "is a row of this document",
+                ),
+                (
+                    "a duplicate path",
+                    # Both are leaves (nothing is below them), so no other refusal can fire
+                    # first: take the path check away and this case is ALLOWED.
+                    put(_with(good, "1", "(3)(b)", path="(3)(a)")),
+                    "two pieces have this path",
+                ),
+                ("a duplicate ordinal", put(_with(good, "1", "(1)(a)", ordinal=1)), "used twice"),
+                (
+                    "a piece below the section with no parent",
+                    put(_with(good, "1", "(1)", parent_path=None)),
+                    "only a section's own piece",
+                ),
+                (
+                    "a missing parent",
+                    put(_with(good, "1", "(1)(a)", parent_path="(99)")),
+                    "is not in the batch",
+                ),
+                (
+                    "a parent with a larger ordinal",
+                    put(_with(_with(good, "1", "(1)", ordinal=2), "1", "(1)(a)", ordinal=1)),
+                    "comes after it",
+                ),
+                (
+                    "a last_ordinal below the piece's own",
+                    put(_with(good, "1", "(1)(a)", last_ordinal=1)),
+                    "below its own ordinal",
+                ),
+                (
+                    "a last_ordinal beyond the last descendant",
+                    put(_with(good, "1", "(1)(a)", last_ordinal=3)),
+                    "not the largest ordinal",
+                ),
+                (
+                    "a last_ordinal that stops short of a descendant",
+                    put(_with(good, "1", "(1)(b)", last_ordinal=7)),
+                    "not the largest ordinal",
+                ),
+                (
+                    "a section piece whose repealed differs from its row's",
+                    put(_with(good, "5", "", repealed=0)),
+                    "the section row says",
+                ),
+            ]
+            out = [_refused_for(name, fn, saying) for name, fn, saying in cases]
+            out.append(
+                _check(
+                    "refused batches left no piece and no provenance behind",
+                    not corpus.has_pieces(doc.row_id)
+                    and corpus.row_counts()["piece"] == 0
+                    and corpus.provenance_for("piece", doc.row_id) == [],
+                )
+            )
+            try:
+                stored = corpus.record_pieces(doc.row_id, good, provenance=PIECE_PROV)
+            except RefusalError as exc:
+                return out + [_check("a good batch is stored whole", False, str(exc)[:80])]
+            again = corpus.record_pieces(doc.row_id, good, provenance=PIECE_PROV)
+            batch_rows = corpus.provenance_for("piece", doc.row_id)
+            out += [
+                _check(
+                    "a good batch is stored whole",
+                    stored == WIDGET_PIECES == corpus.row_counts()["piece"],
+                    f"stored {stored}",
+                ),
+                _check(
+                    "a second batch for the same document returns 0 and changes nothing",
+                    again == 0 and corpus.row_counts()["piece"] == WIDGET_PIECES,
+                ),
+                _check(
+                    "one provenance row for the batch, keyed ('piece', document id)",
+                    len(batch_rows) == 1 and batch_rows[0]["recorded_by"] == "selftest",
+                ),
+                # Document 1 and provision 1 are both id 1 here: the batch row must not read as
+                # the first section's provenance.
+                _check(
+                    "the batch row is not returned for the provision with the same id",
+                    doc.row_id == 1 and len(corpus.provenance_for("provision", 1)) == 1,
+                ),
+            ]
+    return out
+
+
+def _check_refused_batch_leaves_no_document() -> list[bool]:
+    """The document, its sections and its pieces are ONE transaction: if the pieces are
+    refused the document goes too, so the look-up never meets a dated document with sections
+    and no pieces."""
+    raw = WIDGET_XML.read_bytes()
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        db, registry = _build_store(Path(raw_tmp))
+        entry = load_registry(registry)["widget"]
+        with CorpusContract(db, registry) as corpus:
+
+            def refuse(*_args, **_kwargs):
+                raise RefusalError("planted refusal")
+
+            corpus.record_pieces = refuse
+            message = ingest(corpus, "widget", entry, raw)
+            counts = corpus.row_counts()
+            del corpus.record_pieces
+            retry = ingest(corpus, "widget", entry, raw)
+            return [
+                _check(
+                    "ingest reports a refused batch",
+                    "REFUSED" in message and "planted refusal" in message,
+                    message[:70],
+                ),
+                _check(
+                    "a refused batch of pieces leaves no document, section or provenance behind",
+                    counts["document"] == 0
+                    and counts["provision"] == 0
+                    and counts["provenance"] == 0,
+                    str(counts),
+                ),
+                _check(
+                    "the next ingest works (the failed transaction was closed)",
+                    retry.startswith("widget: stored"),
+                    retry[:60],
+                ),
+            ]
+
+
+# ---- the look-up, end to end, on the invented Act -----------------------------------------
+#
+# lookup() takes the opened contract and the registry, so it runs here against a temporary
+# store. Every sentence it may return is one of a fixed list (the panel prints `reason` as it
+# is); the list below is written out here by hand and not read from lookup.py, so a sentence
+# that drifts in the code is caught here.
+
+REASON_PATTERNS = [
+    r"Section .+ of .+ has no place .+\.",
+    r"no provision labelled '.+' in .+",
+    r"The stored copy of .+ is not cut into pieces, so a place inside a section cannot be"
+    r" looked up\.",
+    r"Places inside .+ of .+ are not held\.",
+    r".+ Build the store with these tools to use it\.",
+    # The two refusals the look-up has always had for a source that cannot be read at all.
+    r"source '.+' is not in the legal-basis registry",
+    r"no dated document ingested for '.+'",
+]
+# Words a reason must never hold: it says where the store has nothing, never a verdict on the
+# law, and never a time (a document's date is its own field, not a sentence).
+FORBIDDEN_IN_REASON = (
+    "legal illegal lawful unlawful valid invalid correct incorrect wrong right allowed"
+    " forbidden prohibited compliant deductible taxable today yesterday tomorrow now"
+    " currently recently soon ago second seconds minute minutes hour hours day days week"
+    " weeks month months year years"
+).split()
+
+
+def _reason_is_a_template(reason: str) -> bool:
+    # "legal-basis registry" is the name of the registry in today's sentence, not a verdict.
+    words = set(re.findall(r"[a-z]+", reason.lower().replace("legal-basis registry", "")))
+    fits = any(re.fullmatch(pattern, reason) for pattern in REASON_PATTERNS)
+    return fits and not words & set(FORBIDDEN_IN_REASON)
+
+
+def _run_lookup_main(argv: list[str], db: Path, registry: Path) -> tuple[int, dict, str]:
+    """The command line's own path: the JSON it prints, and the exit code."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = lookup_main(argv, db_path=db, registry_path=registry)
+    printed = out.getvalue()
+    return code, json.loads(printed.strip().splitlines()[-1]), printed
+
+
+def _check_lookup_places(corpus, registry: dict, doc) -> tuple[list[bool], list[dict]]:
+    """Every real place answers with its own words; every invented place is refused."""
+    name = "Widget Act (invented)"
+    seen: list[dict] = []  # every answer, for the sentence check at the end
+
+    def ask(label: str, sub: str | None = None) -> dict:
+        answer = lookup_module.lookup(corpus, registry, "widget", label, sub)
+        seen.append(answer)
+        return answer
+
+    out = []
+    wrong_words, wrong_shape = [], []
+    for (section, path), expected in PIECE_TEXTS.items():
+        if not path:
+            continue  # the section itself is asked with no --sub
+        answer = ask(section, path)
+        focus = answer.get("focus") or {}
+        if focus.get("snippet") != expected:
+            wrong_words.append(f"{section}{path}: {focus.get('snippet')!r}")
+        if not (
+            answer["found"] is True
+            and focus.get("found") is True
+            and focus.get("path") == path
+            and focus.get("sub") == path
+            and focus.get("truncated") is False
+            and answer["label"] == section
+        ):
+            wrong_shape.append(f"{section}{path}")
+    out.append(
+        _check(
+            "look-up: every real place answers with its own words and nothing of a neighbour",
+            not wrong_words,
+            "; ".join(wrong_words[:2]),
+        )
+    )
+    out.append(
+        _check(
+            "look-up: a real place answers found, focus found, with its path, not cut",
+            not wrong_shape,
+            str(wrong_shape[:3]),
+        )
+    )
+
+    one = ask("1", "(2)")
+    out.append(
+        _check(
+            "look-up: a piece's own heading is focus.heading, the section's is heading",
+            one["focus"]["heading"] == "Spare widgets" and one["heading"] == "Tags on widgets",
+            f"{one['focus'].get('heading')!r} / {one.get('heading')!r}",
+        )
+    )
+    out.append(
+        _check(
+            "look-up: the answer keeps every field the panel reads",
+            all(
+                key in one
+                for key in (
+                    "found sourceName citation officialUrl documentCurrency label heading"
+                    " inforceStart lastAmended repealed text textLength focus"
+                ).split()
+            )
+            and {"sub", "found", "snippet"} <= set(one["focus"])
+            and one["sourceName"] == name
+            and one["officialUrl"] == "https://example.invalid/widget-act"
+            and one["documentCurrency"] == "2026-03-31"
+            and one["textLength"] == len(one["text"])
+            and one["text"].startswith("1 Tags on widgets (1) A maker shall tag"),
+            str(sorted(one)),
+        )
+    )
+
+    refused_wrong, refused_missing_header = [], []
+    for section, path in NOT_PLACES:
+        if not path:
+            continue  # a schedule row's insides are the check further down
+        answer = ask(section, path)
+        said = f"Section {section} of {name} has no place {path}."
+        if not (
+            answer["found"] is False
+            and answer["reason"] == said
+            and answer["focus"]["found"] is False
+            and "snippet" not in answer["focus"]
+            and "text" not in answer
+        ):
+            refused_wrong.append(f"{section}{path}: {answer.get('reason')!r}")
+        if not (
+            answer.get("sectionFound") is True
+            and answer.get("label") == section
+            and answer.get("heading") == WIDGET_HEADINGS.get((section, ""))
+            and answer.get("officialUrl") == "https://example.invalid/widget-act"
+            and answer.get("documentCurrency") == "2026-03-31"
+        ):
+            refused_missing_header.append(f"{section}{path}")
+    out.append(
+        _check(
+            "look-up: every invented place is refused with the first sentence, no words",
+            not refused_wrong,
+            "; ".join(refused_wrong[:2]),
+        )
+    )
+    out.append(
+        _check(
+            "look-up: a refusal still names the section, its heading, address and date",
+            not refused_missing_header,
+            str(refused_missing_header[:3]),
+        )
+    )
+    # Places that section 1 of the invented Act does not have, each asked outright.
+    named = [("1", p) for p in ("(2)(b)", "(2)(c)", "(1)(c)", "(9)", "(1)(z)", "(1)(b)(ii)(C)")]
+    out.append(
+        _check(
+            "look-up: (2)(b), (2)(c), (1)(c), (9), (1)(z) and a clause not there are refused",
+            all(ask(s, p)["found"] is False for s, p in named),
+        )
+    )
+
+    hinted = ask("3", "(2)(c.3)")
+    out.append(
+        _check(
+            "look-up: a place under a formula letter is refused with the hint, never answered",
+            hinted["found"] is False
+            and hinted.get("didYouMean") == "(2)[A](c.3)"
+            and "snippet" not in hinted["focus"],
+            str(hinted.get("didYouMean")),
+        )
+    )
+    handed = ask("3", "(2)[A](c.3)")
+    out.append(
+        _check(
+            "look-up: the hinted place asked with its letter answers its own words",
+            handed["found"] is True
+            and handed["focus"]["snippet"] == PIECE_TEXTS[("3", "(2)[A](c.3)")],
+        )
+    )
+    others = [
+        a for a in seen if a["found"] is False and (a.get("focus") or {}).get("sub") != "(2)(c.3)"
+    ]
+    out.append(
+        _check(
+            "look-up: no hint is offered where no formula letter was left out",
+            all("didYouMean" not in a for a in others),
+        )
+    )
+    mean = lookup_module.did_you_mean
+    out.append(
+        _check(
+            "look-up: a hint is offered only when exactly one place matches",
+            mean(["(2)[A](c.3)"], "(2)(c.3)") == "(2)[A](c.3)"
+            and mean(["(2)[A](c.3)", "(2)[B](c.3)"], "(2)(c.3)") is None
+            and mean(["(2)(c.3)"], "(2)(c.3)") is None
+            and mean(["(2)(a)"], "(2)(c.3)") is None,
+        )
+    )
+
+    schedule = ask("Sch. III s.1", "(1)")
+    out.append(
+        _check(
+            "look-up: a schedule row's insides are not held, said so (not 'no such place')",
+            schedule["found"] is False
+            and schedule["reason"] == f"Places inside Sch. III s.1 of {name} are not held."
+            and schedule["sectionFound"] is True,
+            str(schedule.get("reason")),
+        )
+    )
+
+    # No --sub: the section row answers, as it always has, whatever its insides.
+    whole = ask("1")
+    stored = corpus.find_provision(doc["id"], "1")
+    out.append(
+        _check(
+            "look-up: no --sub answers from the section row, focus none",
+            whole["found"] is True
+            and whole["focus"] is None
+            and whole["text"] == corpus.provision_text(stored)
+            and whole["lastAmended"] == "2025-05-05"
+            and whole["repealed"] is False,
+        )
+    )
+    out.append(
+        _check(
+            "look-up: a schedule row with no pieces still answers with no --sub",
+            ask("Sch. III s.1")["found"] is True,
+        )
+    )
+    out.append(
+        _check(
+            "look-up: a repealed section answers with the flag the file marks",
+            ask("5")["repealed"] is True,
+        )
+    )
+    missing = ask("77")
+    out.append(
+        _check(
+            "look-up: a section that is not a row keeps today's sentence",
+            missing["found"] is False
+            and missing["reason"] == f"no provision labelled '77' in {name}"
+            and "sectionFound" not in missing,
+        )
+    )
+    unknown = lookup_module.lookup(corpus, registry, "nosuch", "1")
+    seen.append(unknown)
+    out.append(
+        _check(
+            "look-up: a source that is not registered keeps today's sentence",
+            unknown["found"] is False
+            and unknown["reason"] == "source 'nosuch' is not in the legal-basis registry",
+        )
+    )
+
+    # The cap: a piece longer than SNIPPET_MAX is cut at it and says so.
+    held = lookup_module.SNIPPET_MAX
+    lookup_module.SNIPPET_MAX = 40
+    try:
+        cut = ask("1", "(1)")
+    finally:
+        lookup_module.SNIPPET_MAX = held
+    out.append(
+        _check(
+            "look-up: a piece over the cap is cut at the cap and marked truncated",
+            cut["focus"]["truncated"] is True
+            and cut["focus"]["snippet"] == PIECE_TEXTS[("1", "(1)")][:40],
+            str(len(cut["focus"]["snippet"])),
+        )
+    )
+    return out, seen
+
+
+def _check_lookup_exit_codes(db: Path, registry: Path) -> tuple[list[bool], list[dict]]:
+    """The command line: what it prints and the exit code it ends with."""
+    cases = [
+        (["--source", "widget", "--label", "1", "--sub", "(1)(a)"], 0, True),
+        (["--source", "widget", "--label", "1"], 0, True),
+        (["--source", "widget", "--label", "1", "--sub", "(2)(b)"], 1, False),
+        (["--source", "widget", "--label", "3", "--sub", "(2)(c.3)"], 1, False),
+        (["--source", "widget", "--label", "77"], 1, False),
+        (["--source", "nosuch", "--label", "1"], 1, False),
+    ]
+    answers, bad = [], []
+    for args, want_code, want_found in cases:
+        code, answer, printed = _run_lookup_main(args, db, registry)
+        answers.append(answer)
+        if code != want_code or answer["found"] is not want_found or not printed.isascii():
+            bad.append(f"{args[2:]}: exit {code}, found {answer['found']}")
+    out = [
+        _check(
+            "look-up command: exit 0 for a place found, 1 for every refusal, ASCII only",
+            not bad,
+            "; ".join(bad[:2]),
+        )
+    ]
+    return out, answers
+
+
+def _check_lookup_other_stores() -> tuple[list[bool], list[dict]]:
+    """A copy with no pieces (an older HTML copy), and a store of the old shape."""
+    out, answers = [], []
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        db, registry = _build_store(Path(raw_tmp))
+        reg = load_registry(registry)
+        with CorpusContract(db, registry) as corpus:
+            receipt = corpus.record_document(
+                "ita",
+                "https://example/ita",
+                TEXT_V1,
+                snapshot=Snapshot(currency_raw="2026-06-17", currency_iso="2026-06-17"),
+                provenance=PROV,
+            )
+            corpus.record_provisions(
+                receipt.row_id, [("85", "Rollover", 0, len(TEXT_V1), 0)], provenance=PROV
+            )
+            whole = lookup_module.lookup(corpus, reg, "ita", "85")
+            inside = lookup_module.lookup(corpus, reg, "ita", "85", "(1)")
+            answers += [whole, inside]
+            out.append(
+                _check(
+                    "look-up: a copy with no pieces still answers with no --sub",
+                    whole["found"] is True and whole["text"] == TEXT_V1,
+                )
+            )
+            out.append(
+                _check(
+                    "look-up: a place inside a section of a copy with no pieces is not held",
+                    inside["found"] is False
+                    and inside["reason"]
+                    == "The stored copy of Income Tax Act is not cut into pieces, so a place"
+                    " inside a section cannot be looked up."
+                    and inside["sectionFound"] is True,
+                    str(inside.get("reason")),
+                )
+            )
+        # A store of the old shape: the contract refuses to open it, and the look-up says so
+        # and says what to do.
+        conn = sqlite3.connect(db)
+        conn.execute("PRAGMA user_version=7")
+        conn.commit()
+        conn.close()
+        code, answer, _ = _run_lookup_main(
+            ["--source", "ita", "--label", "85", "--sub", "(1)"], db, registry
+        )
+        answers.append(answer)
+        out.append(
+            _check(
+                "look-up command: a store of the old shape is refused with what to do, exit 1",
+                code == 1
+                and answer["found"] is False
+                and answer["reason"]
+                == "store is schema v7, this contract speaks v8."
+                " Build the store with these tools to use it.",
+                str(answer.get("reason")),
+            )
+        )
+    return out, answers
+
+
+def _check_lookup_on_compact_file(raw: bytes) -> list[bool]:
+    """The same places, asked of the same Act with no whitespace between its elements.
+
+    The official files are written that way, so the stored text runs a label straight into its
+    words ("(12)Notwithstanding"), which is the shape the old marker-walking look-up was
+    written for and answered "found" on. The invented Act is indented, so on its own it would
+    let that walk through. Squeezing the file makes this a check the old walk cannot pass: a
+    real place must give its own words and an invented place must not be found.
+    """
+    squeezed = re.sub(rb">\s+<", b"><", raw)
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        db, registry = _build_store(Path(raw_tmp))
+        reg = load_registry(registry)
+        with CorpusContract(db, registry) as corpus:
+            message = ingest(corpus, "widget", reg["widget"], squeezed)
+            doc = corpus.latest_document("widget")
+            if doc is None:
+                return [_check("the squeezed invented Act ingests", False, message[:90])]
+            stored = corpus.provision_text(corpus.find_provision(doc["id"], "1"))
+            wrong, found_but_absent = [], []
+            for (section, path), expected in PIECE_TEXTS.items():
+                if path:
+                    got = lookup_module.lookup(corpus, reg, "widget", section, path)
+                    if (got.get("focus") or {}).get("snippet") != expected:
+                        wrong.append(f"{section}{path}")
+            for section, path in NOT_PLACES:
+                if path and lookup_module.lookup(corpus, reg, "widget", section, path)["found"]:
+                    found_but_absent.append(f"{section}{path}")
+            return [
+                _check(
+                    "look-up, file with no whitespace between elements: the text runs on, as in"
+                    " the official files",
+                    stored.startswith("1Tags on widgets(1)A maker shall tag"),
+                    stored[:50],
+                ),
+                _check(
+                    "look-up, same file: every real place still answers with its own words",
+                    not wrong,
+                    str(wrong[:3]),
+                ),
+                _check(
+                    "look-up, same file: no invented place is found",
+                    not found_but_absent,
+                    str(found_but_absent[:3]),
+                ),
+            ]
+
+
+def _check_lookup(corpus, db: Path, registry_path: Path, doc) -> list[bool]:
+    registry = load_registry(registry_path)
+    out, seen = _check_lookup_places(corpus, registry, doc)
+    more, from_main = _check_lookup_exit_codes(db, registry_path)
+    other, from_others = _check_lookup_other_stores()
+    other += _check_lookup_on_compact_file(WIDGET_XML.read_bytes())
+    reasons = [a["reason"] for a in seen + from_main + from_others if not a["found"]]
+    stray = [r for r in reasons if not _reason_is_a_template(r)]
+    return [
+        *out,
+        *more,
+        *other,
+        _check(
+            "look-up: every reason it gave is one of the fixed sentences, with no verdict or time",
+            len(reasons) >= 25 and not stray,
+            f"{len(reasons)} reasons; stray: {stray[:2]}",
+        ),
+        _check(
+            "look-up: the sentence check can fail (a verdict, a time, an invented sentence)",
+            not _reason_is_a_template("Section 1 of the Widget Act is not valid.")
+            and not _reason_is_a_template("Section 1 of the Widget Act has no place (2)(b) now.")
+            and not _reason_is_a_template("Not found.")
+            and _reason_is_a_template("Section 1 of the Widget Act has no place (2)(b)."),
+        ),
+    ]
+
+
+def _check_cite_claims() -> list[bool]:
+    """A claim for cite_check may name a place: the place starts at the first bracket."""
+    import cite_check  # here, so the other checks never depend on it
+
+    split = cite_check.split_claim
+    controls = {(source, claim) for source, claim, _ in cite_check.CONTROLS}
+    return [
+        _check(
+            "cite_check: a claim splits into the section label and the place",
+            split("18(12)(a)") == ("18", "(12)(a)")
+            and split("110.6") == ("110.6", "")
+            and split("Sch. II Class 50") == ("Sch. II Class 50", "")
+            and split('1(1)"gadget"') == ("1", '(1)"gadget"')
+            and split("1100(2)[A](c.3)") == ("1100", "(2)[A](c.3)"),
+        ),
+        _check(
+            "cite_check: the three invented places are among the controls that must not be found",
+            {("ita", "18(12)(d)"), ("ita", "18(12)(a)(iii)"), ("ita", "13(7)(g)(iv)")} <= controls,
+        ),
+    ]
+
+
+def _check_pieces() -> list[bool]:
+    raw = WIDGET_XML.read_bytes()
+    parsed = parse_act(raw)
+    built = build_pieces(parsed.sections)
+    out = [
+        _check(
+            "the invented Act holds exactly three paths that repeat",
+            len(built.dups) == 3,
+            str(built.dups),
+        ),
+    ]
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        db, registry = _build_store(Path(raw_tmp))
+        with CorpusContract(db, registry) as corpus:
+            message = ingest(corpus, "widget", load_registry(registry)["widget"], raw)
+            doc = corpus.latest_document("widget")
+            out.append(
+                _check(
+                    "the invented Act ingests offline, from its bytes",
+                    doc is not None
+                    and message.startswith("widget: stored")
+                    and "REFUSED" not in message,
+                    message[:90],
+                )
+            )
+            if doc is not None:  # a refused ingest leaves no document, so there is nothing to read
+                out += _check_widget_ingest(corpus, doc, message, built)
+                out += _check_places(corpus, doc["id"])
+                out += _check_lookup(corpus, db, registry, doc)
+                out += _check_tree(corpus, doc["id"])
+                out += _check_piece_columns(corpus, doc["id"])
+                out += _check_coverage_and_oracle(
+                    corpus, doc["id"], parsed, ElementTree.fromstring(raw)
+                )
+    out += _check_record_pieces()
+    out += _check_refused_batch_leaves_no_document()
+    out += _check_cite_claims()
+    return out
+
+
 def run() -> int:
     passed: list[bool] = []
     with tempfile.TemporaryDirectory() as raw_tmp:
@@ -546,7 +1710,17 @@ def run() -> int:
             newer_quote = corpus.record_quote(
                 second.row_id, "s.85(1)", "other rules now apply", provenance=PROV
             )
-            undateable_quote_blocked = True  # proven above
+            # Asked again AFTER the amendment, and the store is searched for a quote row:
+            # a guard that stopped refusing, or a refusal that still wrote a row, fails here.
+            try:
+                corpus.record_quote(undateable.row_id, "s.1", "Some text", provenance=PROV)
+                refused_again = False
+            except RefusalError:
+                refused_again = True
+            rows_on_undateable = corpus.conn.execute(
+                "SELECT COUNT(*) FROM quote WHERE document_id=?", (undateable.row_id,)
+            ).fetchone()[0]
+            undateable_quote_blocked = refused_again and rows_on_undateable == 0
 
             statuses = {row["quote_id"]: row["status"] for row in corpus.quote_status()}
             passed.append(
@@ -563,7 +1737,13 @@ def run() -> int:
                     f"got {statuses.get(newer_quote.row_id)}",
                 )
             )
-            passed.append(_check("undateable text was never quotable", undateable_quote_blocked))
+            passed.append(
+                _check(
+                    "undateable text was never quotable: refused again, and no quote row exists",
+                    undateable_quote_blocked,
+                    f"refused again: {refused_again}; quote rows: {rows_on_undateable}",
+                )
+            )
 
             passed.extend(_check_provision_anchoring(corpus, first.row_id))
 
@@ -644,6 +1824,7 @@ def run() -> int:
         passed.extend(_check_schedule_parsing())
         passed.extend(_check_repeal_flag())
         passed.extend(_check_nested_sections())
+        passed.extend(_check_pieces())
 
         # --- schema-version guard -------------------------------------------------
         conn = sqlite3.connect(db)

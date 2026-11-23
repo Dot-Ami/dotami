@@ -23,6 +23,12 @@ provisions are the dangerous case -- currently invisible, and they read as good 
 The text stored is the FLATTENED text, so every existing gate (verbatim matching,
 truncation, anchoring) keeps working unchanged. The XML gives structure and dates; it does
 not change what a quote is.
+
+The same walk also hands the Act's own elements to ``pieces.build_pieces``, so each
+subsection, paragraph, definition and so on becomes a row of its own. The pieces are built
+from the SAME section elements that become section rows (never found a second time), and
+the document, its section rows and its pieces are written in one transaction: a refused
+batch of pieces leaves no document behind.
 """
 
 from __future__ import annotations
@@ -44,6 +50,7 @@ from corpus_contract import (
     Snapshot,
     load_registry,
 )
+from pieces import SectionSource, build_pieces
 
 RAW_BASE = "https://raw.githubusercontent.com/justicecanada/laws-lois-xml/main/"
 USER_AGENT = "dotami-law-store/0.1 (legal corpus; +https://github.com/Dot-Ami/dotami)"
@@ -56,6 +63,9 @@ class Parsed:
     text: str
     provisions: list[tuple]  # (label, heading, start, end, ordinal, inforce, amended, repealed)
     currency: str
+    # The elements the pieces are cut from: body sections and Schedule II classes, in the
+    # order of `provisions`. (Other schedule rows are indexed but their insides are not cut.)
+    sections: list[SectionSource] = field(default_factory=list)
 
 
 def _flatten(element: ElementTree.Element) -> str:
@@ -99,7 +109,7 @@ def parse_act(xml_bytes: bytes) -> Parsed:
             continue
         heading_node = section.find("MarginalNote")
         heading = _flatten(heading_node) if heading_node is not None else ""
-        stream.add(label, heading, section, indexed=section not in nested)
+        stream.add(label, heading, section, indexed=section not in nested, pieces=True)
 
     # Schedules, in their OWN label namespace (S2.5.2g, 2026-09-13). The CBCA trap above
     # was a schedule item labelled "1" colliding with body s.1; "Sch. II Class 50" cannot
@@ -107,7 +117,7 @@ def parse_act(xml_bytes: bytes) -> Parsed:
     # CCA classes in Schedule II as Heading+Provision pairs, not Sections.
     for schedule in root.findall("Schedule"):
         _walk_schedule(schedule, stream, nested)
-    return Parsed("".join(stream.parts), stream.provisions, currency)
+    return Parsed("".join(stream.parts), stream.provisions, currency, stream.sources)
 
 
 @dataclass
@@ -120,16 +130,26 @@ class _Stream:
 
     parts: list[str] = field(default_factory=list)
     provisions: list[tuple] = field(default_factory=list)
+    sources: list[SectionSource] = field(default_factory=list)
     cursor: int = 0
     ordinal: int = 0
 
     def add(
-        self, label: str, heading: str, node: ElementTree.Element, *, indexed: bool = True
+        self,
+        label: str,
+        heading: str,
+        node: ElementTree.Element,
+        *,
+        indexed: bool = True,
+        pieces: bool = False,
+        heading_node: ElementTree.Element | None = None,
     ) -> None:
         """Flatten one node into the text stream and index it under ``label``.
 
         ``indexed=False`` still appends the block (so the stored text, its hash and every
         other offset stay as they were) but records no provision row for it.
+        ``pieces=True`` also remembers the element, for ``pieces.build_pieces``; a Schedule II
+        class passes the Heading that names it too.
         """
         text = _flatten(node)
         if not text:
@@ -142,6 +162,7 @@ class _Stream:
             self.cursor += len(block)
             self.ordinal += 1
             return
+        repealed = _is_repealed(node)
         self.provisions.append(
             (
                 label,
@@ -151,9 +172,12 @@ class _Stream:
                 self.ordinal,
                 node.get(LIMS + "inforce-start-date", ""),
                 node.get(LIMS + "lastAmendedDate", ""),
-                _is_repealed(node),
+                repealed,
             )
         )
+        if pieces:
+            # The section's own piece copies the row's repeal flag: one rule, read once.
+            self.sources.append(SectionSource(label, node, repealed, self.ordinal, heading_node))
         self.cursor += len(block)
         self.ordinal += 1
 
@@ -214,7 +238,7 @@ def _walk_schedule(
         nxt = children[i + 1] if i + 1 < len(children) else None
         if m is None or nxt is None or nxt.tag != "Provision":
             continue
-        stream.add(f"{prefix} {m.group(1).title()}", heading, nxt)
+        stream.add(f"{prefix} {m.group(1).title()}", heading, nxt, pieces=True, heading_node=node)
 
 
 # The only children a section may have and still be a bare repeal notice. Anything else (a
@@ -294,20 +318,27 @@ def fetch_xml(xml_path: str) -> bytes:
         return response.read()
 
 
-def _fetch_and_parse(key: str, entry: dict) -> tuple[Parsed | None, str]:
-    """Everything that can fail before the store is touched. (Parsed, "") or (None, why).
+def _fetch(key: str, entry: dict) -> tuple[bytes | None, str]:
+    """The network half, apart from everything else: (bytes, "") or (None, why).
 
-    Split from ingest() when the return-count rule fired, and it is the right seam anyway:
-    this half is pure I/O-and-parsing with no database in scope, so it can be reasoned
-    about -- and later tested -- without a store at all.
+    Split from ingest() so that ingest() takes the file's bytes and a test can run it with
+    no network at all. This is also the only place that touches the network.
     """
     xml_path = entry.get("xml_path")
     if not xml_path:
         return None, f"{key}: no xml_path registered -- stays on the HTML pipeline"
     try:
-        raw = fetch_xml(xml_path)
+        return fetch_xml(xml_path), ""
     except (urllib.error.URLError, OSError, ValueError) as exc:
         return None, f"{key}: UNREACHABLE {type(exc).__name__} -- {exc}"
+
+
+def _parse(key: str, raw: bytes) -> tuple[Parsed | None, str]:
+    """Everything that can fail before the store is touched. (Parsed, "") or (None, why).
+
+    Pure parsing with no database in scope, so it can be reasoned about -- and tested --
+    without a store at all.
+    """
     try:
         parsed = parse_act(raw)
     except ElementTree.ParseError as exc:
@@ -317,17 +348,27 @@ def _fetch_and_parse(key: str, entry: dict) -> tuple[Parsed | None, str]:
     return parsed, ""
 
 
-def ingest(corpus: CorpusContract, key: str, entry: dict, *, dry_run: bool = False) -> str:
-    parsed, problem = _fetch_and_parse(key, entry)
+def ingest(
+    corpus: CorpusContract, key: str, entry: dict, raw: bytes, *, dry_run: bool = False
+) -> str:
+    """Store one Act from its XML bytes: the document, its section rows and its pieces."""
+    parsed, problem = _parse(key, raw)
     if parsed is None:
         return problem
 
     kept, dropped = drop_duplicate_labels(parsed.provisions)
+    # Cut pieces only for the section rows that are kept: a dropped duplicate has no row to
+    # hold them. The row's ordinal is unique in the text, so it names the row exactly.
+    kept_ordinals = {row[4] for row in kept}
+    built = build_pieces([src for src in parsed.sections if src.ordinal in kept_ordinals])
     dated = sum(1 for row in kept if row[6])
     repealed = sum(1 for row in kept if row[7])
     summary = (
         f"{len(kept)} sections ({dated} with amendment dates, {repealed} repealed)"
         f"{f', {len(dropped)} dup labels dropped: {dropped[:4]}' if dropped else ''}"
+        f", {len(built.pieces)} pieces ({len(built.dups)} dup paths)"
+        # An element the walk has no case for is kept as a piece and NAMED here, never lost.
+        f"{f', UNHANDLED elements {dict(built.unhandled)}' if built.unhandled else ''}"
     )
 
     if dry_run:
@@ -348,28 +389,38 @@ def ingest(corpus: CorpusContract, key: str, entry: dict, *, dry_run: bool = Fal
         note="official Justice Canada XML; verified byte-identical to laws-lois",
     )
     try:
-        receipt = corpus.record_document(
-            key,
-            url,
-            parsed.text,
-            snapshot=Snapshot(
-                currency_raw=parsed.currency, currency_iso=parsed.currency, source_format="xml"
-            ),
-            provenance=provenance,
-        )
-        if receipt.created:
-            stored = corpus.record_provisions(receipt.row_id, kept, provenance=provenance)
-            detail = f"+{stored} provision rows"
-        else:
-            # Same text, but the PARSER may have improved since it was last indexed --
-            # provisions are derived, so re-derive them rather than leaving stale flags.
-            result = corpus.reparse_provisions(receipt.row_id, kept, provenance=provenance)
-            bits = [f"re-derived {result['updated']} provisions"]
-            if result["inserted"]:
-                bits.append(f"{result['inserted']} new")
-            if result["repeal_flag_changed"]:
-                bits.append(f"{result['repeal_flag_changed']} repeal flags CORRECTED")
-            detail = ", ".join(bits)
+        # One transaction for the document, its section rows and its pieces: if the pieces
+        # are refused, the document goes with them, so the look-up never finds a dated
+        # document that has sections and no pieces.
+        with corpus.transaction():
+            receipt = corpus.record_document(
+                key,
+                url,
+                parsed.text,
+                snapshot=Snapshot(
+                    currency_raw=parsed.currency, currency_iso=parsed.currency, source_format="xml"
+                ),
+                provenance=provenance,
+            )
+            if receipt.created:
+                stored = corpus.record_provisions(receipt.row_id, kept, provenance=provenance)
+                detail = f"+{stored} provision rows"
+            else:
+                # Same text, but the PARSER may have improved since it was last indexed --
+                # provisions are derived, so re-derive them rather than leaving stale flags.
+                result = corpus.reparse_provisions(receipt.row_id, kept, provenance=provenance)
+                bits = [f"re-derived {result['updated']} provisions"]
+                if result["inserted"]:
+                    bits.append(f"{result['inserted']} new")
+                if result["repeal_flag_changed"]:
+                    bits.append(f"{result['repeal_flag_changed']} repeal flags CORRECTED")
+                detail = ", ".join(bits)
+            # Pieces already there are left alone (0 stored), so a re-run is not a refusal.
+            # They are not re-derived the way provisions are: a store is rebuilt, not upgraded.
+            pieces_stored = corpus.record_pieces(
+                receipt.row_id, built.pieces, provenance=provenance
+            )
+            detail += f", +{pieces_stored} piece rows" if pieces_stored else ", pieces unchanged"
     except RefusalError as exc:
         return f"{key}: REFUSED -- {exc}"
 
@@ -391,7 +442,10 @@ def main() -> int:
         return 1
     with CorpusContract() as corpus:
         for key in keys:
-            print(ingest(corpus, key, registry[key], dry_run=dry_run))
+            raw, problem = _fetch(key, registry[key])
+            print(
+                problem if raw is None else ingest(corpus, key, registry[key], raw, dry_run=dry_run)
+            )
     return 0
 
 

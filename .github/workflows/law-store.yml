@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   checks:
-    name: Selftest and citation check
+    name: Selftest, citation check and piece check
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -39,14 +39,24 @@ jobs:
       - name: Selftest (offline, on a temporary store)
         run: python tools/law-store/contract/selftest.py
 
-      # cite_check needs real Acts and the repository holds none (tools/law-store/README.md), so the two
-      # it reads are fetched from Justice Canada into a store that lives only on this runner: it is
-      # never uploaded and goes with the run. A failed fetch prints UNREACHABLE and carries on; the
-      # next step then finds no source and fails.
-      - name: Fetch the Acts into a throw-away store
+      # cite_check and piece_check need the real laws and the repository holds none
+      # (tools/law-store/README.md), so the Income Tax Act, its Regulations and the Canada Business
+      # Corporations Act are fetched from the Department of Justice's XML into a store that lives
+      # only on this runner: it is never uploaded and goes with the run. This step does not stop
+      # on a failed fetch: it prints UNREACHABLE (or REFUSED, when the pieces of a law are
+      # refused, which leaves that law out of the store) and carries on. The steps after it then
+      # find no document for that law, and that fails them.
+      - name: Fetch the laws into a throw-away store
         run: |
           python tools/law-store/contract/new_store.py
-          python tools/law-store/contract/ingest_xml.py ita cbca
+          python tools/law-store/contract/ingest_xml.py ita cbca itr
 
-      - name: Citation check (12 real claims, 3 fakes)
+      - name: Citation check (12 real claims, 6 fakes)
         run: python tools/law-store/contract/cite_check.py
+
+      # Checks the stored pieces of the three laws against the official files themselves. It
+      # fetches the same three files a second time, to compare with: if a law moved between the
+      # two fetches it fails and says the two are not the same version. Some of its named cases
+      # go red when a provision they pin is amended: that is the signal to read it again.
+      - name: Piece check (the three real laws)
+        run: python tools/law-store/contract/piece_check.py

@@ -162,6 +162,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   put it back.
 
 ### Added
+- **Every piece of an Act is now a row of its own in the law store** (2026-11-23, builder tools only; nothing changes
+  in a released build, where the route answers 503 without a store; on a computer where a store was built with these
+  tools, Show the words shows one reason line where it showed another paragraph's words, see the entry under
+  Changed). Until now the store held a section as one block of words, and a place inside it, such as a
+  paragraph, could only be found by walking the marks in that block. Now `tools/law-store/contract/pieces.py` cuts each
+  section along the units the official XML file itself marks (subsections, paragraphs, subparagraphs, clauses,
+  definitions, the lines of a formula, the words that carry on after a list), and a new `piece` table
+  (`migrations/0008_pieces.sql`) holds each one: its own words, its label, its own heading and its place in the tree.
+  A place is named by a path such as `(12)(a)(ii)`; a repeat of a path in one section gets `{dup#2}`. From the official
+  files read on 2026-11-21 (the Income Tax Act and the Income Tax Regulations, current to 2026-10-29) and 2026-11-23
+  (the Canada Business Corporations Act, current to 2026-03-31) the store holds 41,126, 13,241 and 2,455 pieces, and
+  the Act has 3 repeated paths. Two checks run on every law. The pieces' own words, put back in order, equal the
+  section's words (762 of 762 sections of the Act, 564 of 564 of the Regulations, 297 of 297 of the corporations Act).
+  And the 40,298, 12,953 and 2,455 pieces that carry the file's own id have the same words, label and heading as the
+  element with that id (none differ). The new `piece_check.py` runs both on the three laws, and the `Law store`
+  workflow now also reads the Regulations and runs it. **What it does not do:** pieces for the insides of schedules
+  other than the Regulations' Schedule II classes (19 schedule rows of the Regulations and 9 of the corporations Act
+  have none), French, Alberta, where each definition applies, or cross-references per piece. **What did not change:**
+  the stored text of every Act, every section row, migrations 0001 to 0007, `parse_provisions.py`,
+  `extract_references.py`, and every TypeScript file. A store built before this must be built again with these tools
+  ([tools/law-store/README.md](tools/law-store/README.md), [law-store.md](docs/architecture/law-store.md)).
 - **The law store's builder tools are in this repository** (the maintainer's ruling of 2026-11-03 that DotAmi
   relies on no other project). `tools/law-store/` holds the Python that builds and checks the statute store behind
   "Show the words": the contract and its refusals, the parsers, the schema and the source registry, plus
@@ -1022,6 +1043,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with two planted controls).
 
 ### Changed
+- **The law store's look-up now refuses a place that is not there, instead of answering with another paragraph's
+  words** (2026-11-23, builder tools only; nothing changes in a released build, where the route
+  answers 503 without a store). What was wrong: `lookup.py --sub` walked marks in a
+  section's text and answered "found" for places the Act does not have: 18(12)(d), 18(12)(a)(iii) and 13(7)(g)(iv) of
+  the Income Tax Act each came back with 158, 89 and 576 characters taken from other places (18(12)(d) and
+  18(12)(a)(iii) with the words of 18(13)(d) and 18(15)(b)(iii)). It also gave the wrong words for a real place:
+  13(7)(i) came back as 64 characters of another paragraph, 13(7)(b)(i), where its own are 1,883; 13(7)(h) came back
+  as 2,804 characters, where its own are 496; and 18(12) ended with the heading of the next subsection. Now each
+  place is a row, so it is found with its own words (and its own heading), or refused with one reason line, the
+  section's own heading and date kept, and no words of the Act. Where only a formula letter is missing and exactly one
+  place fits, the refusal names it as `didYouMean`, and never answers with it. **What did not change:** a question with
+  no place in it still gets the whole section from its row, and the app's route. On a computer where a store was
+  built with these tools, Show the words shows one reason line where it showed another paragraph's words. The amber
+  "could not locate" line can no longer be produced by these tools; how the panel draws the refusal is for the app's own change,
+  which the maintainer sees first. **One pointer in the write-off catalog is refused as spelled:** of its 21 pointers,
+  20 resolve, and Regulations 1100(2)(c.3) sits under a formula letter, so its path is `(2)[A](c.3)`. The app's route
+  cannot ask for that letter yet: of the 55,199 places below a section in the three laws, 24,564 are out of its
+  reach. `selftest.py` goes from 57 to 170 checks, and `cite_check.py` gains three fake places that must be refused
+  ([law-store.md](docs/architecture/law-store.md), [show-the-words.md](docs/ui-spec/shared/show-the-words.md)).
 - **The clutter test counts each screen's words, and the quality report shows them, with no limit** (story S2.5.52,
   the maintainer's pick w4 A of 2026-11-11: "count and report, no limit"; "We can always delete this -or at least
   block it- for once Dotami is in a good place where it's clean and organized."). `e2e/clutter-measure.ts` counts the
