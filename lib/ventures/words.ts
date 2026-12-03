@@ -422,4 +422,49 @@ export const venturesWords = {
     checkThese:
       "Check these against your return. DotAmi only shows them: nothing is added to your figures or kept, and Close forgets the file.",
   },
+
+  /**
+   * Deleting one idea by itself (story S2.5.51, pull request 1; components/ventures/delete-idea.tsx). The same
+   * words wherever the Delete sits: the button, the first question (what goes and what stays, with counts), the
+   * second question, and what is said after. What stays is today's rules: the idea's expense records, as "not
+   * attached yet", and the sentence typed for it, among the person's statements (lib/privacy/delete-idea.ts).
+   */
+  deleteIdea: {
+    button: "Delete this idea…",
+    /** While the counts the first question shows are being read. */
+    reading: "Reading what this idea holds…",
+    first: {
+      title: (name: string) => `Delete “${name}”?`,
+      goesIntro: "These go with it, from DotAmi's data file on this computer:",
+      goesAlways: "its name, notes, answers and the road it is drawn on",
+      goesLinks: (n: number) => `${n} ${n === 1 ? "link" : "links"} to other ideas`,
+      goesSteps: (n: number) => `your progress on ${n} ${n === 1 ? "step" : "steps"}`,
+      goesFigures: (n: number) => `${n} ${n === 1 ? "figure" : "figures"}`,
+      goesWatched: (n: number) => `${n} ${n === 1 ? "business" : "businesses"} you're watching for it`,
+      staysIntro: "These stay:",
+      staysExpenses: (n: number) =>
+        `${n} expense ${n === 1 ? "record" : "records"} you added for it, as “not attached yet”. The Expenses page still lists ${n === 1 ? "it" : "them"}.`,
+      staysSentence: "the sentence you typed on the front door for it, among your statements, tied to no idea",
+      copiesNote:
+        "Safety copies already in the backups folder still hold this idea. “Safety copies in the backups folder”, in Delete on What DotAmi knows about you, deletes those.",
+      keep: "Keep it",
+      next: "Continue",
+    },
+    second: {
+      title: (name: string) => `Delete “${name}” for good?`,
+      body: "Nothing in DotAmi brings it back. Only a backup you saved somewhere else could.",
+      keep: "No, keep it",
+      go: "Yes, delete it",
+      working: "Deleting…",
+    },
+    done: {
+      deleted: (name: string) => `“${name}” is deleted.`,
+      wiped: "Its words are wiped from DotAmi's data file.",
+      notWiped:
+        "Its rows are gone, but the file's free space couldn't be wiped, so its words may still be in the file. “Try the wipe again”, in Delete on What DotAmi knows about you, finishes it.",
+      close: "Close",
+    },
+    /** A request that didn't go through; the server's own plain words follow when it gave any. */
+    failed: "The idea was not deleted.",
+  },
 } as const;

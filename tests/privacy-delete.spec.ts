@@ -1862,4 +1862,36 @@ describe("DELETE /api/ventures/<id>", () => {
     expect(await db.prisma.venture.findUnique({ where: { id: ideas.a } })).toBeNull();
     expect(await db.prisma.venture.count()).toBe(2);
   });
+
+  describe("GET /api/ventures/<id>/holdings, the counts the first question shows", () => {
+    type HoldingsModule = { GET: (request: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response> };
+    const get = async (id: string) => {
+      const { GET } = (await import("@/app/api/ventures/[id]/holdings/route")) as unknown as HoldingsModule;
+      return GET(new Request(`http://localhost/api/ventures/${id}/holdings`), { params: Promise.resolve({ id }) });
+    };
+
+    it("answers the idea's name and the very counts the delete will check, and changes nothing", async () => {
+      const before = await db.prisma.venture.count();
+      const res = await get(ideas.b);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { name: string; holdings: Record<string, number> };
+      const row = await db.prisma.venture.findUniqueOrThrow({ where: { id: ideas.b }, select: { name: true } });
+      expect(body.name).toBe(row.name);
+      expect(body.holdings).toEqual(await holdingsOf(db.prisma, ideas.b));
+      expect(await db.prisma.venture.count()).toBe(before);
+    });
+
+    it("sends counts only: none of the person's words beyond the idea's name", async () => {
+      const body = JSON.stringify(await (await get(ideas.b)).json());
+      for (const words of [IDEA_WORDS, KEPT_WORDS, OTHER_WORDS]) expect(body).not.toContain(words);
+    });
+
+    it("answers 404 for an idea that isn't there, and 429 past 120 requests a minute", async () => {
+      expect((await get("no-such-idea")).status).toBe(404);
+      const statuses: number[] = [];
+      for (let i = 0; i < 121; i++) statuses.push((await get(ideas.b)).status);
+      expect(statuses.slice(0, 119).every((status) => status === 200)).toBe(true);
+      expect(statuses[120]).toBe(429);
+    });
+  });
 });
