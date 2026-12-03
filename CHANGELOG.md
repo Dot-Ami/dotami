@@ -162,6 +162,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   put it back.
 
 ### Added
+- **One idea can be deleted by itself** (story S2.5.51, pull request 1; the maintainer's ruling of 2026-11-11 that a
+  person can delete anything they want, from anywhere). `DELETE /api/ventures/<id>` (page only, rate limited, the
+  body read through the shared guard) deletes one idea with its links, map progress, step progress, figures and
+  watched businesses in one transaction, takes its number out of the reminder setting, and wipes the file's free
+  space as Delete does, so its words are not left in the file. Its expense records stay as "not attached yet" and
+  the sentence typed for it stays among the person's statements, as when every idea is deleted. The privacy list no
+  longer says "Nothing deletes a single idea yet". Tests: `tests/privacy-delete.spec.ts`.
 - **The law store's builder tools are in this repository** (the maintainer's ruling of 2026-11-03 that DotAmi
   relies on no other project). `tools/law-store/` holds the Python that builds and checks the statute store behind
   "Show the words": the contract and its refusals, the parsers, the schema and the source registry, plus

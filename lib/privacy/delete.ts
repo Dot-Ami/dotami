@@ -168,7 +168,7 @@ export async function countKeptLinks(client: PrismaClient | Prisma.TransactionCl
  * Reads `seen` from a request: a count per key (a table, a kept link, or the safety copies), as the
  * page showed them. Anything else is refused.
  */
-function readSeen(seen: unknown, keys: readonly string[]): TableCounts {
+export function readSeen(seen: unknown, keys: readonly string[]): TableCounts {
   if (typeof seen !== "object" || seen === null || Array.isArray(seen)) {
     throw new DeleteInputError("Say how many records you saw, so DotAmi can check nothing changed since.");
   }
@@ -217,7 +217,7 @@ type Note = ReturnType<typeof readWipePending>;
  * after all: the earlier note if there was one, none if not. A note owing safety copies the person
  * didn't end up deleting would delete them at the next start, so this matters.
  */
-function restoreNote(dataFile: string, previous: Note) {
+export function restoreNote(dataFile: string, previous: Note) {
   try {
     if (previous) {
       writeWipePending(dataFile, { backups: previous.backups, receiptFolders: previous.receiptFolders, since: previous.since ?? undefined });
@@ -228,7 +228,7 @@ function restoreNote(dataFile: string, previous: Note) {
 }
 
 /** After the wipe: no note when everything is done, otherwise a note owing what is left. */
-function settleNote(dataFile: string, since: string | undefined, wiped: boolean, copiesLeft: readonly string[], foldersLeft: readonly string[]) {
+export function settleNote(dataFile: string, since: string | undefined, wiped: boolean, copiesLeft: readonly string[], foldersLeft: readonly string[]) {
   try {
     if (wiped && copiesLeft.length === 0 && foldersLeft.length === 0) clearWipePending(dataFile);
     else writeWipePending(dataFile, { backups: copiesLeft, receiptFolders: foldersLeft, since });
