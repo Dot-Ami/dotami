@@ -235,6 +235,20 @@ test("no screen of the journey says what to do or ranks anything: every visible 
   await page.goto("/ventures");
   await expect(page.getByRole("heading", { name: `Invented — no verdict test ${stamp}`, level: 2 })).toBeVisible();
   await read(seen, page, "Your futures");
+  // Delete this idea… (S2.5.51 pull request 1): both questions and the line after, read as drawn, on the idea this
+  // walk made. Last on the page, because the idea is gone once it is closed.
+  const ideaCard = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: `Invented — no verdict test ${stamp}`, level: 2 }) });
+  await ideaCard.getByRole("button", { name: "Delete this idea…" }).click();
+  await expect(ideaCard.getByRole("heading", { name: /^Delete “.*”\?$/, level: 3 })).toBeVisible();
+  await read(seen, page, "Your futures, Delete this idea: the first question", ideaCard);
+  await ideaCard.getByRole("button", { name: "Continue" }).click();
+  await expect(ideaCard.getByRole("heading", { name: /for good\?$/, level: 3 })).toBeVisible();
+  await read(seen, page, "Your futures, Delete this idea: the second question", ideaCard);
+  await ideaCard.getByRole("button", { name: "Yes, delete it" }).click();
+  await expect(ideaCard).toContainText("is deleted.");
+  await read(seen, page, "Your futures, Delete this idea: after it is deleted", ideaCard);
+  await ideaCard.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("heading", { name: `Invented — no verdict test ${stamp}`, level: 2 })).toHaveCount(0);
   await page.goto("/your-data");
   await expect(page.getByRole("heading", { name: "What leaves this computer", level: 2 })).toBeVisible();
   await read(seen, page, "What DotAmi knows about you");

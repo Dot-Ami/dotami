@@ -275,7 +275,11 @@ person is asked).
   person's statements and tied to no idea. **What it doesn't reach:** the safety copies in the backups folder are
   whole copies of the data file and still hold the idea until Delete's own box for them is ticked; a backup saved
   elsewhere does too; the disk under the file keeps its own spare copies, which the page already says. The Delete
-  menu's *Your ideas* box is unchanged.
+  menu's *Your ideas* box is unchanged. The button, **Delete this idea…**, is at the foot of each idea's card on
+  *Your futures* (the maintainer's pick of 2026-12-06): it reads the idea's counts from the data file for the first
+  question (`GET /api/ventures/<id>/holdings`, which sends counts only, no words), and the delete sends those counts
+  back so a file that changed meanwhile deletes nothing. Also deleting the typed sentence or the expense records
+  with the idea is not built: the maintainer wrote notes but pressed no letter, so today's rules stand.
 - **The job descriptions typed under *Other…*** (`dotami-employment-suggestions`), which 0.4.1 said to remove
   by hand, no longer need it: the first of the journey's pages to open in this version removes them, with the
   intake in progress (`dotami-journey-v3`) and a statement that couldn't be saved (`dotami-person-unsaved`),

@@ -17,15 +17,14 @@ interface Outcome {
   wiped: boolean;
 }
 
-/** A request and its JSON answer, or the server's own plain words when it said no. */
-async function request(method: "GET" | "DELETE", url: string, payload?: unknown): Promise<{ ok: true; body: unknown } | { ok: false; error: string }> {
+/**
+ * What a request to DotAmi's own server came back with: its JSON answer, or the server's own plain words when it said no.
+ * The fetch itself is written out at each call below, with its /api/… path spelled in it, because the privacy scan
+ * (tests/privacy-inventory.spec.ts) reads every fetch for a literal path on DotAmi's own server.
+ */
+async function answerOf(theRequest: () => Promise<Response>): Promise<{ ok: true; body: unknown } | { ok: false; error: string }> {
   try {
-    const res = await fetch(url, {
-      method,
-      cache: "no-store",
-      headers: payload === undefined ? undefined : { "Content-Type": "application/json" },
-      body: payload === undefined ? undefined : JSON.stringify(payload),
-    });
+    const res = await theRequest();
     let body: unknown = null;
     try {
       body = await res.json();
@@ -60,7 +59,7 @@ export function DeleteIdea({ ventureId, onDeleted }: { ventureId: string; onDele
   async function open() {
     setError(null);
     setStep("reading");
-    const read = await request("GET", `/api/ventures/${encodeURIComponent(ventureId)}/holdings`);
+    const read = await answerOf(() => fetch(`/api/ventures/${encodeURIComponent(ventureId)}/holdings`, { cache: "no-store" }));
     if (!read.ok) {
       setError(`${words.failed} ${read.error}`);
       setStep("closed");
@@ -74,7 +73,14 @@ export function DeleteIdea({ ventureId, onDeleted }: { ventureId: string; onDele
 
   async function remove() {
     setStep("working");
-    const result = await request("DELETE", `/api/ventures/${encodeURIComponent(ventureId)}`, { seen: holdings });
+    const result = await answerOf(() =>
+      fetch(`/api/ventures/${encodeURIComponent(ventureId)}`, {
+        method: "DELETE",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seen: holdings }),
+      }),
+    );
     if (!result.ok) {
       // Fresh counts are read the next time it is opened, so a changed file is never deleted on old numbers.
       setError(`${words.failed} ${result.error}`);
@@ -127,7 +133,7 @@ export function DeleteIdea({ ventureId, onDeleted }: { ventureId: string; onDele
     <section aria-labelledby={titleId} className="rounded-lg border border-rule bg-ink p-4">
       {step === "first" ? (
         <>
-          <h3 id={titleId} className="font-serif text-lg font-bold text-paper">
+          <h3 id={titleId} className="font-serif text-title font-bold text-paper">
             {words.first.title(name)}
           </h3>
           <p className="mt-2 text-body text-paper-dim">{words.first.goesIntro}</p>
@@ -158,7 +164,7 @@ export function DeleteIdea({ ventureId, onDeleted }: { ventureId: string; onDele
         </>
       ) : (
         <>
-          <h3 id={titleId} className="font-serif text-lg font-bold text-paper">
+          <h3 id={titleId} className="font-serif text-title font-bold text-paper">
             {words.second.title(name)}
           </h3>
           <p className="mt-2 text-body text-paper-dim">{words.second.body}</p>

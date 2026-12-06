@@ -141,8 +141,9 @@ jump links, then five sections in this order:
    what GitHub received, and deleting the ID's file makes the next check send a new one), and files the person saves themselves (DotAmi doesn't know where
    they are). Each says when, what, and whether it can be taken back.
 5. **Taking things out** — what the person can do elsewhere (retract an agreed figure, discard a
-   waiting one, remove a link between two ideas), a line saying Delete erases whole kinds of data and
-   can't pick out a single one, then the **Delete** button and its menu
+   waiting one, remove a link between two ideas, delete the idea itself), a line saying Delete erases
+   whole kinds of data, can't pick out a single figure or statement, and that one idea is deleted on its
+   own from its card on *Your futures*, then the **Delete** button and its menu
    ([delete-menu.md](delete-menu.md)). The table cards in section 2 say, in "What takes it out", which
    box on the menu removes them.
 
@@ -160,10 +161,12 @@ logs only the error's name and code.
 
 ## What it deliberately does not do
 
-- **No forget, and no delete of a single thing.** "Forget this source" waits on where a figure's
-  source is kept (a later decision). Delete works on whole kinds of data only: statements are
-  deleted all at once or not at all (the maintainer's decision, 2026-10-07), and there is no
-  delete-one-idea or delete-one-figure control here.
+- **No forget, and no delete of a single figure or statement.** "Forget this source" waits on where
+  a figure's source is kept (a later decision). Delete works on whole kinds of data only: statements
+  are deleted all at once or not at all (the maintainer's decision, 2026-10-07), and there is no
+  delete-one-figure control here. One idea is deleted by itself from its card on *Your futures*
+  (story S2.5.51, pull request 1; [the ideas page's spec](../ventures/_index.md)), never from this
+  menu.
 - **Delete doesn't clear what the window keeps in its own storage.** The menu says so in plain words,
   and how to remove it by hand; since 2026-10-17 the desktop app reads that storage again at every
   launch. Since 2026-10-24 it holds only how the cockpit was left, nothing the person typed or answered

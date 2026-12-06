@@ -168,7 +168,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   watched businesses in one transaction, takes its number out of the reminder setting, and wipes the file's free
   space as Delete does, so its words are not left in the file. Its expense records stay as "not attached yet" and
   the sentence typed for it stays among the person's statements, as when every idea is deleted. The privacy list no
-  longer says "Nothing deletes a single idea yet". Tests: `tests/privacy-delete.spec.ts`.
+  longer says "Nothing deletes a single idea yet". The button, **Delete this idea…**, sits at the foot of each idea's
+  card on *Your futures* (the maintainer's pick of 2026-12-06): a first question says what goes and what stays, with
+  counts read from the data file, a second asks for good, and the card says what was done until it is closed. Also
+  deleting the typed sentence or the expense records with the idea waits for the maintainer's letters; today's rules
+  stand. Tests: `tests/privacy-delete.spec.ts`, `e2e/delete-idea.spec.ts`, `e2e/no-verdict.spec.ts`.
 - **The law store's builder tools are in this repository** (the maintainer's ruling of 2026-11-03 that DotAmi
   relies on no other project). `tools/law-store/` holds the Python that builds and checks the statute store behind
   "Show the words": the contract and its refusals, the parsers, the schema and the source registry, plus

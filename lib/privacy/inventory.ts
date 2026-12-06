@@ -256,7 +256,7 @@ export const TABLES: readonly TableEntry[] = [
       },
     ],
     removedBy:
-      "Delete, at the bottom of this page, with “Your ideas” ticked: every idea at once, with its notes, links, map progress and figures, wiped from the file. Expense records attached to an idea stay, as “not attached yet”, unless “Your expense records” is ticked too. An idea can also be deleted on its own, asked twice: its notes, links at either end, map progress, step progress, figures and watched businesses leave the file with it and its free space is wiped the same way; its expense records stay as “not attached yet”, and so does the sentence you typed for it, among your statements. A safety copy in the backups folder still holds it until that box is ticked.",
+      "Delete, at the bottom of this page, with “Your ideas” ticked: every idea at once, with its notes, links, map progress and figures, wiped from the file. Expense records attached to an idea stay, as “not attached yet”, unless “Your expense records” is ticked too. An idea can also be deleted on its own, with “Delete this idea…” at the foot of its card on Your futures, asked twice: its notes, links at either end, map progress, step progress, figures and watched businesses leave the file with it and its free space is wiped the same way; its expense records stay as “not attached yet”, and so does the sentence you typed for it, among your statements. A safety copy in the backups folder still holds it until that box is ticked.",
   },
   {
     model: "VentureLink",
