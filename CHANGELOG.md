@@ -1073,6 +1073,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cannot ask for that letter yet: of the 55,199 places below a section in the three laws, 24,564 are out of its
   reach. `selftest.py` goes from 57 to 170 checks, and `cite_check.py` gains three fake places that must be refused
   ([law-store.md](docs/architecture/law-store.md), [show-the-words.md](docs/ui-spec/shared/show-the-words.md)).
+- **The law store's registry now quotes each permission in its own words** (2026-12-06, records only; nothing changes
+  in the app or in what the tools fetch; the maintainer's pick of 2026-11-23: "Correct them in the next law-store pull
+  request"). The federal entries quote the Reproduction of Federal Law Order ("due diligence", "not represented as an
+  official version") where they had said "reasonable care", and record the Open Government Licence - Canada for the
+  three XML files. Alberta's entry quotes the King's Printer's own Copyright and Permission Statement and its
+  acknowledgement line where it had said "non-commercial purposes", notes that two other official pages are narrower
+  and that the King's Printer has been asked which applies, and records the site's robots file (`Disallow: /`) with
+  the maintainer's ruling of 2026-11-23: the builder keeps reading the site while nothing blocks it, and if it is
+  blocked a person can open the page in DotAmi's own browser. `ingest_xml.py` no longer calls the GitHub XML files
+  official ([registry.yaml](tools/law-store/registry.yaml)).
 - **The clutter test counts each screen's words, and the quality report shows them, with no limit** (story S2.5.52,
   the maintainer's pick w4 A of 2026-11-11: "count and report, no limit"; "We can always delete this -or at least
   block it- for once Dotami is in a good place where it's clean and organized."). `e2e/clutter-measure.ts` counts the
