@@ -1,4 +1,4 @@
-r"""Ingest a federal Act from the official Justice Canada XML.
+r"""Ingest a federal Act from the XML Justice Canada publishes (not an official version).
 
 Run: ``python tools/law-store/contract/ingest_xml.py ita``
      ``python ... --all``            every registered source with an ``xml_path``
@@ -386,7 +386,7 @@ def ingest(
         source_ref=url,
         source_captured_at=parsed.currency,
         confidence="verified",
-        note="official Justice Canada XML; verified byte-identical to laws-lois",
+        note="Justice Canada's published XML, not an official version; byte-identical to laws-lois",
     )
     try:
         # One transaction for the document, its section rows and its pieces: if the pieces
