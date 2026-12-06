@@ -1,0 +1,86 @@
+{
+  "idea": {
+    "scenarioSeedKey": "invented-layout-1-key",
+    "venture": {
+      "name": "Invented bicycle repair stand",
+      "type": "SERVICE",
+      "province": "AB",
+      "targetRevenueY1": 24000,
+      "targetRevenueY3": 60000,
+      "structure": "sole-prop",
+      "structureSource": "assumed",
+      "hireFirst": false,
+      "activityTags": ["repair", "weekends"],
+      "capitalPurchasePlanned": false,
+      "employmentStatus": "EMPLOYEE",
+      "stage": "IDEA",
+      "notes": "Invented notes kept so the layout-1 test file has words in it.",
+      "goals": ["goal-one"],
+      "roadId": "road-invented-test-only",
+      "roadChosenAt": "2026-09-02T10:00:00.123Z",
+      "forkPicks": { "fork-x": { "stepId": "step-x", "pickedAt": "2026-09-03T00:00:00.000Z" } },
+      "targetMonth": "2029-05",
+      "targetMonthSetAt": "2026-09-04T09:00:00.000Z",
+      "lookingFor": "business",
+      "lookingForSetAt": "2026-09-04T09:00:00.000Z",
+      "notSaid": [],
+      "occupationCode": null,
+      "occupationPickedAt": null,
+      "landscapeArea": null,
+      "landscapeAreaSetAt": null,
+      "economicRegion": null,
+      "economicRegionSetAt": null,
+      "createdAt": "2026-08-30T08:15:00.000Z"
+    },
+    "scenarioState": {
+      "activeNodeIds": ["node-a"],
+      "completedNodeIds": [],
+      "ghostedNodeIds": [],
+      "activeBranches": { "gstTiming": "on-registration", "decided": ["gstTiming"] }
+    },
+    "stepProgress": [
+      {
+        "roadId": "road-invented-test-only",
+        "stepId": "step-invented-train",
+        "status": "doing",
+        "doneWhenIds": ["dw-1"],
+        "changes": [{ "at": "2026-09-01T10:00:00.000Z", "status": "doing" }],
+        "createdAt": "2026-09-01T10:00:00.000Z"
+      }
+    ],
+    "figures": [
+      {
+        "kind": "gross-revenue",
+        "periodStart": "2026-08-01T00:00:00.000Z",
+        "periodEnd": "2026-08-31T00:00:00.000Z",
+        "amountCents": "123456",
+        "currency": "CAD",
+        "sourceKind": "typed",
+        "sourceLabel": "typed by you",
+        "sourceRows": null,
+        "taxYear": null,
+        "formLine": null,
+        "roadId": null,
+        "roadStepId": null,
+        "costLineId": null,
+        "amountFrom": null,
+        "status": "confirmed",
+        "editedByPerson": false,
+        "proposedAt": "2026-09-02T10:00:00.000Z",
+        "confirmedAt": "2026-09-02T10:11:12.345Z",
+        "retractedAt": null
+      }
+    ],
+    "watchedBusinesses": [
+      {
+        "nameAsTyped": "Invented rival shop",
+        "url": "https://example.org/rival",
+        "note": "Invented note about the rival.",
+        "adLinks": [{ "url": "https://example.org/ad", "seenOn": "2026-09-03" }],
+        "addedAt": "2026-09-03T12:00:00.000Z"
+      }
+    ],
+    "statements": [{ "text": "I want to fix bicycles at the weekend market.", "saidAt": "2026-08-30T00:00:00.000Z", "kind": null }]
+  },
+  "leftOut": { "links": 1, "expenseRecords": 2, "receipts": 1, "watchedBusinesses": 0 }
+}
