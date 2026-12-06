@@ -159,7 +159,8 @@ test("what DotAmi knows changes nothing until Delete is opened: no form control,
   const removing = page.getByRole("region", { name: "Taking things out" });
   await expect(removing.getByRole("button", { name: "Delete", exact: true })).toBeVisible();
   await expect(removing.getByRole("button", { name: "Delete", exact: true })).toHaveAttribute("aria-expanded", "false");
-  await expect(removing).toContainText("can't pick out a single figure, statement or idea");
+  await expect(removing).toContainText("can't pick out a single figure or statement");
+  await expect(removing).toContainText("One idea is deleted on its own, from its card on Your futures");
   await expect(page.locator("main").locator("input, select, textarea")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /delete/i })).toHaveCount(1);
   await expect(page.getByRole("button", { name: /forget|erase|remove/i })).toHaveCount(0);

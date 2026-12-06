@@ -234,7 +234,7 @@ export const TABLES: readonly TableEntry[] = [
     holds:
       "Things you told DotAmi about yourself, word for word, each with the day you say you said it, and the sentence you typed on the front door for each idea, word for word, with the day you typed it and the idea it was for. Your answers to “where do you want to be” (the first question on Your destination, since 2026-10-12) are kept here too, marked as such; the newest is the one the cockpit shows on top of a future that has no sentence of its own. They are never summarised or used to rank anything.",
     removedBy:
-      "Delete, at the bottom of this page, with “Your statements” ticked: all of them at once, wiped from the file. Nothing removes one by itself, by design: a newer statement beats an older one by its date, and old ones are never edited away. Deleting your ideas keeps the sentences typed for them here, tied to no idea.",
+      "Delete, at the bottom of this page, with “Your statements” ticked: all of them at once, wiped from the file. Nothing removes one by itself, by design: a newer statement beats an older one by its date, and old ones are never edited away. Deleting your ideas, or one idea by itself, keeps the sentence typed for it here, tied to no idea.",
   },
   {
     model: "Venture",
@@ -256,21 +256,21 @@ export const TABLES: readonly TableEntry[] = [
       },
     ],
     removedBy:
-      "Delete, at the bottom of this page, with “Your ideas” ticked: every idea at once, with its notes, links, map progress and figures, wiped from the file. Expense records attached to an idea stay, as “not attached yet”, unless “Your expense records” is ticked too. Nothing deletes a single idea yet.",
+      "Delete, at the bottom of this page, with “Your ideas” ticked: every idea at once, with its notes, links, map progress and figures, wiped from the file. Expense records attached to an idea stay, as “not attached yet”, unless “Your expense records” is ticked too. An idea can also be deleted on its own, with “Delete this idea…” at the foot of its card on Your futures, asked twice: its notes, links at either end, map progress, step progress, figures and watched businesses leave the file with it and its free space is wiped the same way; its expense records stay as “not attached yet”, and so does the sentence you typed for it, among your statements. A safety copy in the backups folder still holds it until that box is ticked.",
   },
   {
     model: "VentureLink",
     name: "Links between ideas",
     holds: "Which of your ideas relate to which, the kind of link, and your reason for it in your own words.",
     removedBy:
-      "The “remove” button beside a link, under Cross-references on an idea's card on the Ideas page. Deleting your ideas (Delete, at the bottom of this page) deletes every link with them.",
+      "The “remove” button beside a link, under Cross-references on an idea's card on the Ideas page. Deleting your ideas (Delete, at the bottom of this page) deletes every link with them, and deleting one idea by itself deletes the links at either end of it.",
   },
   {
     model: "ScenarioState",
     name: "Map progress",
     holds:
       "Which branches you took on each idea's map and which of them you picked yourself, your own “I'd incorporate at” amount if you typed one, your No to buying equipment, a vehicle or tools if you gave one, and the steps the map works out from them as active, done or set aside (worked out again on every load; your own status on a step is under “Your progress on each step”).",
-    removedBy: "Saving the map again overwrites it. Deleting your ideas (Delete, at the bottom of this page) deletes it with them.",
+    removedBy: "Saving the map again overwrites it. Deleting your ideas (Delete, at the bottom of this page), or one idea by itself, deletes it with them.",
   },
   {
     model: "StepProgress",
@@ -278,7 +278,7 @@ export const TABLES: readonly TableEntry[] = [
     holds:
       "For each idea, the steps on its road you marked doing, done or not for me (on every road, today's Alberta road included, since 2026-10-12), the “done when” lines you ticked on each, and when you changed each step's status (the newest 100 changes per step). Set from the cockpit's step panel. It is never used to rank anything.",
     removedBy:
-      "Pressing a step's status that is on takes it back, and unticking a line removes the tick, in the cockpit's step panel (a tick on a line the idea's place leaves out, because it rests on another province's page, is kept until you untick it where the line is shown again; since 2026-10-24); the list of changes stays. Deleting your ideas (Delete, at the bottom of this page) deletes it with them.",
+      "Pressing a step's status that is on takes it back, and unticking a line removes the tick, in the cockpit's step panel (a tick on a line the idea's place leaves out, because it rests on another province's page, is kept until you untick it where the line is shown again; since 2026-10-24); the list of changes stays. Deleting your ideas (Delete, at the bottom of this page), or one idea by itself, deletes it with them.",
   },
   {
     model: "Setting",
@@ -286,7 +286,7 @@ export const TABLES: readonly TableEntry[] = [
     holds:
       "The choices you made on the Settings page and the Ideas page: how often you asked to be reminded about your figures, which of your ideas have their reminder switch on, and which reminder banners you answered \"Not this time\" (each as an idea number DotAmi made up, a how-often word and the last day of the month, quarter or year, not names). Only the choices; never an amount or any of your words.",
     removedBy:
-      "Changing the choice on the page (unticking a box, turning a switch off) overwrites it, and a \"Not this time\" answer is dropped from the file the next time one is saved after its period is no longer the latest; the row itself stays in the data file. Delete, at the bottom of this page, with “Your settings” ticked, deletes every one.",
+      "Changing the choice on the page (unticking a box, turning a switch off) overwrites it, and a \"Not this time\" answer is dropped from the file the next time one is saved after its period is no longer the latest; the row itself stays in the data file. Delete, at the bottom of this page, with “Your settings” ticked, deletes every one. Deleting one idea by itself takes that idea's number out of the reminder switch and the “Not this time” answers.",
   },
   {
     model: "Figure",
@@ -294,7 +294,7 @@ export const TABLES: readonly TableEntry[] = [
     holds:
       "Totals about your business that you typed, read from a file or from your GnuCash book, or an agent proposed: the amount, the period, the currency, where it came from, and the days it was proposed, agreed to and taken back. For a tax-form total (such as business net income from a T2125), also the tax year it is for and, when it was read from a return, the form and line printed there. Since 2026-10-11 it can also hold two of your own planning numbers for an idea, each one day's amount: the savings you'd put toward starting it, and your number for a start-up cost on its road, with the cost it is for and where the amount came from (a quote, a link, a receipt or your guess); the cockpit adds those through the agree prompt (since 2026-10-12). Never the file or the book itself, and never which accounts you ticked. A single purchase is not a figure: if you agree to keep one, it is an expense record.",
     removedBy:
-      "Retract (an agreed figure) or Discard (a waiting one) stops a figure counting, but the row, its amount included, stays in the data file and on this page. Delete, at the bottom of this page, erases every figure from the file (tick “Your figures”, or “Your ideas”, which takes their figures with them). Nothing erases a single figure yet.",
+      "Retract (an agreed figure) or Discard (a waiting one) stops a figure counting, but the row, its amount included, stays in the data file and on this page. Delete, at the bottom of this page, erases every figure from the file (tick “Your figures”, or “Your ideas”, which takes their figures with them). Nothing erases a single figure yet, but deleting one idea by itself erases that idea's figures.",
   },
   {
     model: "SkillMark",
@@ -342,7 +342,7 @@ export const TABLES: readonly TableEntry[] = [
     holds:
       "For each idea, the businesses you added under “Others in this line of work” in the cockpit (since 2026-10-17): the name as you typed it, a link if you gave one, your note, and the links to ads you saw, each with the day you said you saw it, in the order you added them. Links are kept only when they start with http:// or https://. DotAmi doesn't check any of it, no rule reads it, it is never counted against anything, and it isn't in your plan. Leaves the computer: no. DotAmi opens none of the links itself; your browser opens one only when you click it.",
     removedBy:
-      "“Remove” beside a business in the cockpit's “Others in this line of work” deletes that one from the file. Each list is deleted with the idea: Deleting your ideas (Delete, at the bottom of this page) takes every list with them, and “Businesses you're watching” on the Delete menu deletes every list and leaves the ideas.",
+      "“Remove” beside a business in the cockpit's “Others in this line of work” deletes that one from the file. Each list is deleted with the idea: Deleting your ideas (Delete, at the bottom of this page) takes every list with them, deleting one idea by itself takes its list, and “Businesses you're watching” on the Delete menu deletes every list and leaves the ideas.",
     aboutOthers:
       "This is about other people's businesses, not about you, and a business can be one person trading under their own name, so a name or a note here can be about its owner. It is what you typed, kept for your own planning on this computer; DotAmi sends it nowhere.",
   },
@@ -455,7 +455,7 @@ export const DELETE_MENU: readonly DeleteMenuEntry[] = [
     goesWithIt:
       "Deleting your ideas also deletes their notes, the links between them, their map progress and every figure, even if those boxes aren't ticked, your progress on each step of their roads, and the businesses you're watching for them. Your expense records stay, as “not attached yet”, with their receipts, unless you tick “Your expense records” too. So do the sentences you typed on the front door for them, among your statements, unless you tick “Your statements” too.",
     learnMore:
-      "Every idea you saved goes: its name, province, revenue estimates, employment status, tags, goals, stage and your notes, and the road it is drawn on, the endings you picked, your own month and year and the job you picked if you set them. Its figures go with it, and so do your progress on each step of its road and the businesses you're watching for it, with your notes. Your skill marks and the yearly income you want are yours, not an idea's, so they stay unless you tick their boxes. Expense records attached to an idea are kept, as “not attached yet”: they stay in DotAmi's data file on this computer, this page keeps counting them under “Your expense records”, and the Expenses page lists the ones you haven't turned down under “Not attached to an idea yet”. Records you turned down are kept and counted too, but no list shows them. To delete them as well, tick “Your expense records” too; DotAmi can't delete a single record yet. The Ideas page and the map start empty, as at first launch; a copy run from source loses its two demo ideas too. Your statements and settings stay unless you tick them, including the sentence you typed on the front door for each idea, which stays tied to no idea. If an idea had its reminder switch on, the setting still holds the idea's made-up number, which no longer matches anything.",
+      "Every idea you saved goes: its name, province, revenue estimates, employment status, tags, goals, stage and your notes, and the road it is drawn on, the endings you picked, your own month and year and the job you picked if you set them. Its figures go with it, and so do your progress on each step of its road and the businesses you're watching for it, with your notes. Your skill marks and the yearly income you want are yours, not an idea's, so they stay unless you tick their boxes. Expense records attached to an idea are kept, as “not attached yet”: they stay in DotAmi's data file on this computer, this page keeps counting them under “Your expense records”, and the Expenses page lists the ones you haven't turned down under “Not attached to an idea yet”. Records you turned down are kept and counted too, but no list shows them. To delete them as well, tick “Your expense records” too; DotAmi can't delete a single record yet. The Ideas page and the map start empty, as at first launch; a copy run from source loses its two demo ideas too. Your statements and settings stay unless you tick them, including the sentence you typed on the front door for each idea, which stays tied to no idea. If an idea had its reminder switch on, the setting still holds the idea's made-up number, which no longer matches anything; deleting one idea by itself takes its number out of the setting.",
     built: true,
   },
   {

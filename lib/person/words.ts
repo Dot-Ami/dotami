@@ -154,9 +154,9 @@ export const yourDataWords = {
 
     removing: {
       onTheCard:
-        "On an idea's card you can retract an agreed figure or discard a waiting one (it stops counting, and its amount stays in the file, listed above), and remove a link between two ideas.",
+        "On an idea's card you can retract an agreed figure or discard a waiting one (it stops counting, and its amount stays in the file, listed above), remove a link between two ideas, and delete the idea itself, with what goes and what stays shown first.",
       delete:
-        "Delete erases whole kinds of data from the file: you pick which, see what else goes with each, and DotAmi asks twice. It can't pick out a single figure, statement or idea.",
+        "Delete erases whole kinds of data from the file: you pick which, see what else goes with each, and DotAmi asks twice. It can't pick out a single figure or statement. One idea is deleted on its own, from its card on Your futures.",
       /** The Delete menu's names for the two counts that aren't tables. */
       safetyCopies: "Safety copies",
       setAsideFolders: "Set-aside receipt folders",

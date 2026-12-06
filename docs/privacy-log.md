@@ -262,6 +262,24 @@ person is asked).
 
 ### How to remove it
 
+- **One idea can be deleted by itself (story S2.5.51, pull request 1; the maintainer's rulings of 2026-11-11 and
+  2026-11-29).** Asks: the person confirms twice, as for Delete. Keeps: nothing new. Sends: nothing. Until now an idea
+  could only be deleted with every other idea, from *Your ideas* in the Delete menu on *What DotAmi knows about you*
+  (the page said "Nothing deletes a single idea yet"). Now one idea goes on its own
+  ([`lib/privacy/delete-idea.ts`](../lib/privacy/delete-idea.ts); `DELETE /api/ventures/<id>`, which answers only
+  DotAmi's own window): its name, notes, answers, links at either end, map progress, progress on each step, figures
+  and watched businesses leave the data file in one step, and the file's free space is wiped as Delete does it, so
+  the words are not left in its bytes (a test looks for them in the file). The idea's number is taken out of the
+  Figure reminders setting (its switch and its "Not this time" answers). What stays, as today: its expense records,
+  as "not attached yet" (decision of 2026-10-08), and the sentence typed on the front door for it, among the
+  person's statements and tied to no idea. **What it doesn't reach:** the safety copies in the backups folder are
+  whole copies of the data file and still hold the idea until Delete's own box for them is ticked; a backup saved
+  elsewhere does too; the disk under the file keeps its own spare copies, which the page already says. The Delete
+  menu's *Your ideas* box is unchanged. The button, **Delete this idea…**, is at the foot of each idea's card on
+  *Your futures* (the maintainer's pick of 2026-12-06): it reads the idea's counts from the data file for the first
+  question (`GET /api/ventures/<id>/holdings`, which sends counts only, no words), and the delete sends those counts
+  back so a file that changed meanwhile deletes nothing. Also deleting the typed sentence or the expense records
+  with the idea is not built: the maintainer wrote notes but pressed no letter, so today's rules stand.
 - **The job descriptions typed under *Other…*** (`dotami-employment-suggestions`), which 0.4.1 said to remove
   by hand, no longer need it: the first of the journey's pages to open in this version removes them, with the
   intake in progress (`dotami-journey-v3`) and a statement that couldn't be saved (`dotami-person-unsaved`),

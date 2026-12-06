@@ -38,8 +38,9 @@ import {
   pickKinds,
   wipeFreeSpace,
 } from "@/lib/privacy/delete";
+import { IdeaNotFoundError, countIdeaHoldings, deleteIdea } from "@/lib/privacy/delete-idea";
 import { DELETE_MENU, KEPT_BY_DELETE, NOT_CLEARED_BY_DELETE, SET_ASIDE_RECEIPTS_WARNING, TABLES, keptLinkKey } from "@/lib/privacy/inventory";
-import { writeSetting } from "@/lib/settings/store";
+import { readSetting, writeSetting } from "@/lib/settings/store";
 import { readWipePending, wipePendingFile, writeWipePending } from "../desktop/wipe-pending.mjs";
 import { openDatabase } from "../desktop/sqlite.mjs";
 import { inventedRoad, inventedSkillItems } from "./helpers/invented-road";
@@ -172,11 +173,11 @@ async function unattachedExpense(prisma: PrismaClient) {
  * Every file in the data file's folder, and in the folders beside it (backups/), that holds the
  * marker: the data file, any journal, a safety copy. Paths are relative, with "/".
  */
-function markerOnDisk(folder: string, prefix = ""): string[] {
-  const needle = Buffer.from(MARKER, "utf8");
+function markerOnDisk(folder: string, prefix = "", marker = MARKER): string[] {
+  const needle = Buffer.from(marker, "utf8");
   return readdirSync(folder, { withFileTypes: true }).flatMap((item) => {
     const full = path.join(folder, item.name);
-    if (item.isDirectory()) return markerOnDisk(full, `${prefix}${item.name}/`);
+    if (item.isDirectory()) return markerOnDisk(full, `${prefix}${item.name}/`, marker);
     return readFileSync(full).includes(needle) ? [`${prefix}${item.name}`] : [];
   });
 }
@@ -1450,5 +1451,447 @@ describe("the receipt folders set aside in the backups folder", () => {
     expect(result).toEqual({ status: "changed", counts: { PersonStatement: 2, backups: 0, [SET_ASIDE_RECEIPTS_KEY]: 1 } });
     expect(readdirSync(aside)).toHaveLength(1);
     expect(existsSync(wipePendingFile(file))).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// S2.5.51, pull request 1: delete ONE idea by itself (build list item 91, for ideas). Before it,
+// only "Your ideas" on this page could delete an idea, and only every idea at once.
+
+/** Words only the first idea owns: after its delete they must be nowhere in the file's bytes. */
+const IDEA_WORDS = "zq-idea-words-3317";
+/** Words in rows that stay when the idea goes (its expense records, the sentence typed for it): they must stay. */
+const KEPT_WORDS = "zq-kept-words-9904";
+/** Words the other ideas own: a delete of the first idea must not touch them. */
+const OTHER_WORDS = "zq-other-idea-6620";
+const REMINDER_DAY = "2026-12-31";
+
+/** The invented road the cockpit tests use, so a step's progress can be written (road 0's is the map's own). */
+const roadCatalog = { roads: [inventedRoad()], skillItems: inventedSkillItems };
+
+/**
+ * Three ideas, the first holding something in every table an idea owns (and its words), the other two
+ * holding the same under their own words, so "the others are untouched" can be checked row by row.
+ * Links run a→b, c→a (the first idea at either end) and b→c (between the others). Every idea has a
+ * reminder switch on and a "Not this time" answer.
+ */
+async function seedIdeas(prisma: PrismaClient) {
+  const a = (await ensureVentureFromScenario(prisma, demoScenarios[0])).ventureId;
+  const b = (await ensureVentureFromScenario(prisma, demoScenarios[1])).ventureId;
+  const third = { ...demoScenarios[0], id: "demo-third-idea", profile: { ...demoScenarios[0].profile, name: "Third idea" } };
+  const c = (await ensureVentureFromScenario(prisma, third)).ventureId;
+  const owner = { [a]: IDEA_WORDS, [b]: OTHER_WORDS, [c]: OTHER_WORDS } as Record<string, string>;
+  await prisma.venture.update({ where: { id: a }, data: { name: `Idea ${IDEA_WORDS}` } });
+  for (const id of [a, b, c]) {
+    await prisma.venture.update({ where: { id }, data: { notes: `note ${owner[id]}` } });
+    await chooseRoad(prisma, id, "road-invented-test-only", roadCatalog);
+    await setStepProgress(prisma, id, { roadId: "road-invented-test-only", stepId: "step-invented-train", status: "done" }, roadCatalog);
+    await addWatched(prisma, id, { nameAsTyped: `watched ${owner[id]}`, url: "https://example.com/", note: `watched note ${owner[id]}` });
+    await prisma.figure.create({
+      data: {
+        ventureId: id,
+        kind: "gross-revenue",
+        periodStart: new Date("2026-08-01T00:00:00Z"),
+        periodEnd: new Date("2026-08-31T00:00:00Z"),
+        amountCents: BigInt(123_456),
+        sourceKind: "file",
+        sourceLabel: `sales ${owner[id]}.xlsx`,
+      },
+    });
+  }
+  await prisma.ventureLink.create({ data: { fromId: a, toId: b, kind: "RELATED", note: `link ${IDEA_WORDS}` } });
+  await prisma.ventureLink.create({ data: { fromId: c, toId: a, kind: "RELATED", note: `back link ${IDEA_WORDS}` } });
+  await prisma.ventureLink.create({ data: { fromId: b, toId: c, kind: "RELATED", note: `link ${OTHER_WORDS}` } });
+  // Records that stay when their idea goes: two on the first idea (one of them turned down), one on the second, one on none.
+  const expense = (ventureId: string | null, paidTo: string, status = "proposed") =>
+    prisma.expense.create({
+      data: {
+        ventureId,
+        date: new Date("2026-08-15T00:00:00Z"),
+        amountCents: BigInt(4_599),
+        paidTo,
+        whatFor: "printer paper",
+        status,
+        sourceKind: "typed",
+        sourceLabel: "typed by you",
+      },
+    });
+  await expense(a, `seller ${KEPT_WORDS}`);
+  await expense(a, `seller two ${KEPT_WORDS}`, "discarded");
+  await expense(b, `seller ${OTHER_WORDS}`);
+  await unattachedExpense(prisma);
+  // The sentence typed on the front door for each idea (one statement each), and one about the person.
+  await addSentence(prisma, a, `sentence ${KEPT_WORDS}`);
+  await addSentence(prisma, b, `sentence ${OTHER_WORDS}`);
+  await addTypedStatement(prisma, { text: "about me", saidAt: "2026-09-03" });
+  await writeSetting(prisma, "figure-reminders", {
+    cadences: ["yearly"],
+    ideaIds: [a, b, c],
+    dismissed: [a, b, c].map((ideaId) => ({ ideaId, cadence: "yearly", periodEnd: REMINDER_DAY })),
+  });
+  return { a, b, c, aKey: demoScenarios[0].id };
+}
+
+/** A statement typed for one idea, as the intake's first save keeps one (tied to the idea by `ventureId`). */
+async function addSentence(prisma: PrismaClient, ventureId: string, text: string) {
+  const row = await addTypedStatement(prisma, { text, saidAt: "2026-09-01" });
+  return prisma.personStatement.update({ where: { id: row.id }, data: { ventureId } });
+}
+
+/** What the page would send: the counts the confirmation showed. */
+const holdingsOf = (prisma: PrismaClient, id: string) => countIdeaHoldings(prisma, id);
+
+describe("deleting one idea by itself", () => {
+  it("shows the gap is real: a bare row delete (all DotAmi could do for one idea) leaves its words in the file and its number in the reminder setting", async () => {
+    // The control: it uses only code that is on main, so it passes before the fix and after it.
+    const { prisma, folder } = makeDb("one-idea-control");
+    const { a } = await seedIdeas(prisma);
+    await prisma.venture.delete({ where: { id: a } });
+    expect(await prisma.venture.count()).toBe(2);
+    expect((await readSetting(prisma, "figure-reminders")).ideaIds).toContain(a);
+    await prisma.$disconnect();
+    expect(markerOnDisk(folder, "", IDEA_WORDS)).toEqual(["dotami.db"]);
+  });
+
+  it("counts what hangs off the idea: its own tables at either end of a link, and the records that would stay", async () => {
+    const { prisma } = makeDb("one-idea-holdings");
+    const { a, b } = await seedIdeas(prisma);
+    expect(await holdingsOf(prisma, a)).toEqual({
+      VentureLink: 2,
+      ScenarioState: 1,
+      StepProgress: 1,
+      Figure: 1,
+      WatchedBusiness: 1,
+      "Expense.ventureId": 2,
+      "PersonStatement.ventureId": 1,
+    });
+    expect(await holdingsOf(prisma, b)).toEqual({
+      VentureLink: 2,
+      ScenarioState: 1,
+      StepProgress: 1,
+      Figure: 1,
+      WatchedBusiness: 1,
+      "Expense.ventureId": 1,
+      "PersonStatement.ventureId": 1,
+    });
+  });
+
+  it("deletes that idea and what it owns, and every other idea and everything of theirs stays as it was", async () => {
+    const { prisma } = makeDb("one-idea-others-stay");
+    const { a, b, c, aKey } = await seedIdeas(prisma);
+    const beforeAll = await countAll(prisma);
+    const otherRows = async () => ({
+      ventures: await prisma.venture.findMany({ where: { id: { in: [b, c] } }, orderBy: { id: "asc" } }),
+      states: await prisma.scenarioState.findMany({ where: { ventureId: { in: [b, c] } }, orderBy: { id: "asc" } }),
+      steps: await prisma.stepProgress.findMany({ where: { ventureId: { in: [b, c] } }, orderBy: { id: "asc" } }),
+      figures: await prisma.figure.findMany({ where: { ventureId: { in: [b, c] } }, orderBy: { id: "asc" } }),
+      watched: await prisma.watchedBusiness.findMany({ where: { ventureId: { in: [b, c] } }, orderBy: { id: "asc" } }),
+      links: await prisma.ventureLink.findMany({ where: { fromId: b, toId: c } }),
+    });
+    const othersBefore = await otherRows();
+
+    const result = await deleteIdea(prisma, a, { seen: await holdingsOf(prisma, a) });
+    expect(result).toEqual({
+      status: "deleted",
+      scenarioSeedKey: aKey,
+      deleted: { Venture: 1, VentureLink: 2, ScenarioState: 1, StepProgress: 1, Figure: 1, WatchedBusiness: 1 },
+      left: { Venture: 0, VentureLink: 0, ScenarioState: 0, StepProgress: 0, Figure: 0, WatchedBusiness: 0 },
+      kept: { Expense: { unlinked: 2, total: 4 }, PersonStatement: { unlinked: 1, total: 3 } },
+      remindersCleared: true,
+      wiped: true,
+    });
+
+    expect(await prisma.venture.findUnique({ where: { id: a } })).toBeNull();
+    expect(await otherRows()).toEqual(othersBefore);
+    expect(await countAll(prisma)).toEqual({
+      ...beforeAll,
+      Venture: 2,
+      VentureLink: 1,
+      ScenarioState: 2,
+      StepProgress: 2,
+      Figure: 2,
+      WatchedBusiness: 2,
+    });
+  });
+
+  it("keeps the idea's expense records, now 'not attached yet', word for word, turned-down one included", async () => {
+    const { prisma } = makeDb("one-idea-expenses");
+    const { a, b } = await seedIdeas(prisma);
+    await deleteIdea(prisma, a, { seen: await holdingsOf(prisma, a) });
+    const kept = await prisma.expense.findMany({ where: { paidTo: { contains: KEPT_WORDS } }, orderBy: { status: "asc" } });
+    expect(kept.map((e) => [e.paidTo, e.ventureId, e.status])).toEqual([
+      [`seller two ${KEPT_WORDS}`, null, "discarded"],
+      [`seller ${KEPT_WORDS}`, null, "proposed"],
+    ]);
+    expect(kept.every((e) => e.amountCents === BigInt(4_599) && e.whatFor === "printer paper")).toBe(true);
+    // The other idea's record is still attached to it, and the loose one is still loose.
+    expect((await prisma.expense.findFirstOrThrow({ where: { paidTo: `seller ${OTHER_WORDS}` } })).ventureId).toBe(b);
+    expect(await prisma.expense.count({ where: { ventureId: null } })).toBe(3);
+    expect(await prisma.expense.count()).toBe(4);
+  });
+
+  it("keeps the sentence typed for the idea among the person's statements, word for word and tied to no idea", async () => {
+    const { prisma } = makeDb("one-idea-sentence");
+    const { a, b } = await seedIdeas(prisma);
+    await deleteIdea(prisma, a, { seen: await holdingsOf(prisma, a) });
+    const mine = await prisma.personStatement.findFirstOrThrow({ where: { text: `sentence ${KEPT_WORDS}` } });
+    expect(mine.ventureId).toBeNull();
+    // The other idea's sentence is still tied to it, and statements about the person are as they were.
+    expect((await prisma.personStatement.findFirstOrThrow({ where: { text: `sentence ${OTHER_WORDS}` } })).ventureId).toBe(b);
+    expect(await prisma.personStatement.count()).toBe(3);
+  });
+
+  it("takes the idea's number out of the reminder setting (the switch and its 'Not this time' answers) and keeps the rest", async () => {
+    const { prisma } = makeDb("one-idea-reminders");
+    const { a, b, c } = await seedIdeas(prisma);
+    const result = await deleteIdea(prisma, a, { seen: await holdingsOf(prisma, a) });
+    expect(result).toMatchObject({ status: "deleted", remindersCleared: true });
+    expect(await readSetting(prisma, "figure-reminders")).toEqual({
+      cadences: ["yearly"],
+      ideaIds: [b, c],
+      dismissed: [b, c].map((ideaId) => ({ ideaId, cadence: "yearly", periodEnd: REMINDER_DAY })),
+    });
+    // Nothing named the idea there: the setting is as it was, and no row is made for it.
+    const fresh = makeDb("one-idea-no-reminders");
+    const ideas = await seedIdeas(fresh.prisma);
+    await fresh.prisma.setting.deleteMany();
+    const again = await deleteIdea(fresh.prisma, ideas.a, { seen: await holdingsOf(fresh.prisma, ideas.a) });
+    expect(again).toMatchObject({ status: "deleted", remindersCleared: false });
+    expect(await fresh.prisma.setting.count()).toBe(0);
+  });
+
+  it("deletes nothing when what hangs off the idea changed since the person looked, and says what is there now", async () => {
+    const { prisma } = makeDb("one-idea-changed");
+    const { a } = await seedIdeas(prisma);
+    const seen = await holdingsOf(prisma, a);
+    // The warning said two records stay; a third was attached to the idea since (an import, an agent's proposal).
+    await prisma.expense.updateMany({ where: { ventureId: null }, data: { ventureId: a } });
+    const before = await countAll(prisma);
+    const result = await deleteIdea(prisma, a, { seen });
+    expect(result).toEqual({ status: "changed", counts: { ...seen, "Expense.ventureId": 3 } });
+    expect(await countAll(prisma)).toEqual(before);
+    expect((await readSetting(prisma, "figure-reminders")).ideaIds).toContain(a);
+  });
+
+  it("refuses a request that doesn't say what the person saw, and one that is not an idea in this file", async () => {
+    const { prisma } = makeDb("one-idea-refusals");
+    const { a } = await seedIdeas(prisma);
+    await expect(deleteIdea(prisma, a, { seen: undefined })).rejects.toThrow(DeleteInputError);
+    await expect(deleteIdea(prisma, a, { seen: { ...(await holdingsOf(prisma, a)), Figure: "1" } })).rejects.toThrow(DeleteInputError);
+    await expect(deleteIdea(prisma, "no-such-idea", { seen: await holdingsOf(prisma, a) })).rejects.toThrow(IdeaNotFoundError);
+    expect(await prisma.venture.count()).toBe(3);
+    // Once deleted it is not there to delete again.
+    await deleteIdea(prisma, a, { seen: await holdingsOf(prisma, a) });
+    await expect(deleteIdea(prisma, a, { seen: { VentureLink: 0 } })).rejects.toThrow(IdeaNotFoundError);
+  });
+
+  it("deletes nothing at all when the database fails part-way (one transaction), the reminder setting included", async () => {
+    const { prisma } = makeDb("one-idea-failure");
+    const { a } = await seedIdeas(prisma);
+    // The idea's rows go first; the reminder setting then refuses, so the whole delete must roll back.
+    await prisma.$executeRawUnsafe(`CREATE TRIGGER refuse_setting_update BEFORE UPDATE ON "Setting" BEGIN SELECT RAISE(ABORT, 'refused'); END;`);
+    const before = await countAll(prisma);
+    await expect(deleteIdea(prisma, a, { seen: await holdingsOf(prisma, a) })).rejects.toThrow();
+    expect(await countAll(prisma)).toEqual(before);
+    expect(await prisma.venture.findUnique({ where: { id: a } })).not.toBeNull();
+  });
+
+  it("goes with exactly the tables the Delete menu says an idea goes with, and keeps exactly the links it says stay", () => {
+    // A new table that cascades from an idea must be added to the single delete too, or it would go
+    // unreported (and uncounted) here while the menu says it goes.
+    const ideas = DELETE_MENU.find((e) => e.id === "ideas")!;
+    expect([...ideas.tables, ...ideas.alsoDeletes].sort()).toEqual(["Figure", "ScenarioState", "StepProgress", "Venture", "VentureLink", "WatchedBusiness"]);
+    expect(keptLinks([ideas]).map(keptLinkKey).sort()).toEqual(["Expense.ventureId", "PersonStatement.ventureId"]);
+  });
+});
+
+describe("the deleted idea's words are gone from the file, not just hidden", () => {
+  it("after the delete the idea's words are in no file of the data folder, the words that stay and the other ideas' words still are, and the file has no free pages", async () => {
+    const { prisma, folder } = makeDb("one-idea-wiped");
+    const { a } = await seedIdeas(prisma);
+    await prisma.$disconnect();
+    expect(markerOnDisk(folder, "", IDEA_WORDS)).toEqual(["dotami.db"]);
+
+    const result = await deleteIdea(prisma, a, { seen: await holdingsOf(prisma, a) });
+    expect(result).toMatchObject({ status: "deleted", wiped: true });
+    const free = await prisma.$queryRawUnsafe<{ freelist_count: number | bigint }[]>("PRAGMA freelist_count");
+    expect(Number(free[0].freelist_count)).toBe(0);
+    await prisma.$disconnect();
+    // The idea's name, notes, link notes, watched businesses and figure labels: gone.
+    expect(markerOnDisk(folder, "", IDEA_WORDS)).toEqual([]);
+    // The records that stay and the other ideas are still in the file: the scan can find words, and the delete took only this idea's.
+    expect(markerOnDisk(folder, "", KEPT_WORDS)).toEqual(["dotami.db"]);
+    expect(markerOnDisk(folder, "", OTHER_WORDS)).toEqual(["dotami.db"]);
+    expect(existsSync(path.join(folder, "dotami.db-journal"))).toBe(false);
+  });
+
+  it("a wipe that can't run leaves the rows gone, says wiped: false, keeps the wipe-pending note, and 'Try the wipe again' finishes it", async () => {
+    const { prisma, url, file, folder } = makeDb("one-idea-wipe-owed");
+    const { a } = await seedIdeas(prisma);
+    const lock = lockBeforeNextWipe(prisma, url);
+    const result = await deleteIdea(prisma, a, { seen: await holdingsOf(prisma, a) }, { dataFile: file });
+    expect(result).toMatchObject({ status: "deleted", wiped: false });
+    expectWipeMetTheLock(lock);
+    await lock.release();
+    expect(await prisma.venture.findUnique({ where: { id: a } })).toBeNull();
+    // The note beside the file says a wipe is owed, so the desktop app finishes it at its next start.
+    expect(existsSync(wipePendingFile(file))).toBe(true);
+    await prisma.$disconnect();
+    expect(markerOnDisk(folder, "", IDEA_WORDS)).toEqual(["dotami.db"]);
+    expect(await finishWipe(prisma, { dataFile: file })).toEqual({ wiped: true, backupsLeft: 0, receiptFoldersLeft: 0 });
+    await prisma.$disconnect();
+    expect(markerOnDisk(folder, "", IDEA_WORDS)).toEqual([]);
+    expect(existsSync(wipePendingFile(file))).toBe(false);
+  });
+
+  it("writes the note before anything is deleted, removes it once the wipe worked, and keeps what an earlier Delete still owed", async () => {
+    const { prisma, file } = makeDb("one-idea-note");
+    const { a, b } = await seedIdeas(prisma);
+    // The note as it stands when the idea's rows are about to go: a computer switched off from here on is finished later.
+    let noteWhileDeleting: ReturnType<typeof readWipePending> | undefined;
+    const real = prisma.$transaction.bind(prisma);
+    vi.spyOn(prisma, "$transaction").mockImplementationOnce(((...args: unknown[]) => {
+      noteWhileDeleting = readWipePending(file);
+      return (real as (...a: unknown[]) => unknown)(...args);
+    }) as typeof prisma.$transaction);
+    await deleteIdea(prisma, a, { seen: await holdingsOf(prisma, a) }, { dataFile: file });
+    expect(noteWhileDeleting).not.toBeNull();
+    expect(existsSync(wipePendingFile(file))).toBe(false);
+
+    // An earlier Delete's owed safety copy stays owed: this delete doesn't touch the backups folder.
+    writeWipePending(file, { backups: ["dotami-before-restore-1760000000000.db"], receiptFolders: [], since: "2026-12-01T00:00:00.000Z" });
+    await deleteIdea(prisma, b, { seen: await holdingsOf(prisma, b) }, { dataFile: file });
+    expect(readWipePending(file)).toMatchObject({ backups: ["dotami-before-restore-1760000000000.db"], receiptFolders: [] });
+  });
+
+  it("puts the note back as it was when nothing was deleted (the counts changed), so it never owes copies the person didn't delete", async () => {
+    const { prisma, file } = makeDb("one-idea-note-restored");
+    const { a } = await seedIdeas(prisma);
+    writeWipePending(file, { backups: ["dotami-before-restore-1760000000000.db"], receiptFolders: [], since: "2026-12-01T00:00:00.000Z" });
+    const seen = { ...(await holdingsOf(prisma, a)), Figure: 7 };
+    expect(await deleteIdea(prisma, a, { seen }, { dataFile: file })).toMatchObject({ status: "changed" });
+    expect(readWipePending(file)).toMatchObject({ backups: ["dotami-before-restore-1760000000000.db"], since: "2026-12-01T00:00:00.000Z" });
+    await prisma.venture.findUniqueOrThrow({ where: { id: a } });
+    const clean = makeDb("one-idea-note-none");
+    const ideas = await seedIdeas(clean.prisma);
+    await deleteIdea(clean.prisma, ideas.a, { seen: { ...(await holdingsOf(clean.prisma, ideas.a)), Figure: 7 } }, { dataFile: clean.file });
+    expect(existsSync(wipePendingFile(clean.file))).toBe(false);
+  });
+});
+
+describe("DELETE /api/ventures/<id>", () => {
+  type RouteModule = { DELETE: (request: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response> };
+  let route: RouteModule;
+  let db: ReturnType<typeof makeDb>;
+  let ideas: Awaited<ReturnType<typeof seedIdeas>>;
+  const previousUrl = process.env.DATABASE_URL;
+
+  beforeAll(async () => {
+    db = makeDb("one-idea-route");
+    // The route builds its own client from DATABASE_URL when first imported.
+    process.env.DATABASE_URL = db.url;
+    route = (await import("@/app/api/ventures/[id]/route")) as unknown as RouteModule;
+    ideas = await seedIdeas(db.prisma);
+  }, 120_000);
+
+  afterAll(async () => {
+    await (await import("@/lib/prisma")).prisma.$disconnect();
+    if (previousUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousUrl;
+  });
+
+  afterEach(() => __resetRateLimitStateForTests());
+
+  const del = (id: string, body: unknown, headers: Record<string, string> = { "sec-fetch-site": "same-origin" }) =>
+    route.DELETE(
+      new Request(`http://localhost/api/ventures/${id}`, {
+        method: "DELETE",
+        headers: { "content-type": "application/json", ...headers },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ id }) },
+    );
+
+  it("refuses anything that isn't DotAmi's own page (an agent, a script, another site), and deletes nothing", async () => {
+    const seen = await holdingsOf(db.prisma, ideas.a);
+    const callers: Record<string, string>[] = [{}, { "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "none" }, { "sec-fetch-site": "same-site" }];
+    for (const headers of callers) {
+      const res = await del(ideas.a, { seen }, headers);
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: string }).error).toMatch(/Only DotAmi's own window/);
+    }
+    expect(await db.prisma.venture.count()).toBe(3);
+  });
+
+  it("reads its body through the shared guard: not JSON, or too big, is refused", async () => {
+    expect((await del(ideas.a, "not json")).status).toBe(400);
+    expect((await del(ideas.a, { seen: {}, padding: "x".repeat(20_000) })).status).toBe(413);
+    expect(await db.prisma.venture.count()).toBe(3);
+  });
+
+  it("is rate limited", async () => {
+    const seen = await holdingsOf(db.prisma, ideas.a);
+    const statuses: number[] = [];
+    // An idea that isn't there is answered 404 each time: the limit counts every request, deleting or not.
+    for (let i = 0; i < 12; i++) statuses.push((await del("no-such-idea", { seen })).status);
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(404));
+    expect(statuses.slice(10)).toEqual([429, 429]);
+  });
+
+  it("answers 400 for a request that doesn't say what was seen, 404 for an idea that isn't there, and 409 with fresh counts when something changed", async () => {
+    const seen = await holdingsOf(db.prisma, ideas.a);
+    expect((await del(ideas.a, {})).status).toBe(400);
+    expect((await del("no-such-idea", { seen })).status).toBe(404);
+    const changed = await del(ideas.a, { seen: { ...seen, Figure: 9 } });
+    expect(changed.status).toBe(409);
+    expect(((await changed.json()) as { counts: Record<string, number> }).counts).toEqual(seen);
+    expect(await db.prisma.venture.count()).toBe(3);
+  });
+
+  it("deletes the idea, says what went and what stayed, and gives the map's own id so the window can forget it", async () => {
+    const res = await del(ideas.a, { seen: await holdingsOf(db.prisma, ideas.a) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      status: "deleted",
+      scenarioSeedKey: ideas.aKey,
+      deleted: { Venture: 1, VentureLink: 2 },
+      kept: { Expense: { unlinked: 2 }, PersonStatement: { unlinked: 1 } },
+      remindersCleared: true,
+      wiped: true,
+    });
+    expect(await db.prisma.venture.findUnique({ where: { id: ideas.a } })).toBeNull();
+    expect(await db.prisma.venture.count()).toBe(2);
+  });
+
+  describe("GET /api/ventures/<id>/holdings, the counts the first question shows", () => {
+    type HoldingsModule = { GET: (request: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response> };
+    const get = async (id: string) => {
+      const { GET } = (await import("@/app/api/ventures/[id]/holdings/route")) as unknown as HoldingsModule;
+      return GET(new Request(`http://localhost/api/ventures/${id}/holdings`), { params: Promise.resolve({ id }) });
+    };
+
+    it("answers the idea's name and the very counts the delete will check, and changes nothing", async () => {
+      const before = await db.prisma.venture.count();
+      const res = await get(ideas.b);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { name: string; holdings: Record<string, number> };
+      const row = await db.prisma.venture.findUniqueOrThrow({ where: { id: ideas.b }, select: { name: true } });
+      expect(body.name).toBe(row.name);
+      expect(body.holdings).toEqual(await holdingsOf(db.prisma, ideas.b));
+      expect(await db.prisma.venture.count()).toBe(before);
+    });
+
+    it("sends counts only: none of the person's words beyond the idea's name", async () => {
+      const body = JSON.stringify(await (await get(ideas.b)).json());
+      for (const words of [IDEA_WORDS, KEPT_WORDS, OTHER_WORDS]) expect(body).not.toContain(words);
+    });
+
+    it("answers 404 for an idea that isn't there, and 429 past 120 requests a minute", async () => {
+      expect((await get("no-such-idea")).status).toBe(404);
+      const statuses: number[] = [];
+      for (let i = 0; i < 121; i++) statuses.push((await get(ideas.b)).status);
+      expect(statuses.slice(0, 119).every((status) => status === 200)).toBe(true);
+      expect(statuses[120]).toBe(429);
+    });
   });
 });

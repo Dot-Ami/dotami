@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { GhostLink, Pill, WordMark } from "@/components/ui";
+import { DeleteIdea } from "@/components/ventures/delete-idea";
 import type { ReminderState } from "@/components/ventures/figure-reminder-banners";
 import { FiguresPanel } from "@/components/ventures/figures-panel";
 import { useIdeaReminders } from "@/components/ventures/use-idea-reminders";
@@ -348,6 +349,12 @@ function VentureCard({
             </Pill>
           </div>
         ) : null}
+      </div>
+
+      {/* Delete this idea, at the foot of its card (his pick of 2026-12-06, picks page d1 = A). It stays on the card
+          through its two questions and its "deleted" line; Close there reloads the list, and the card is gone. */}
+      <div className="mt-3 border-t border-rule-soft pt-3">
+        <DeleteIdea ventureId={venture.id} onDeleted={() => void onChanged()} />
       </div>
     </li>
   );

@@ -12,7 +12,7 @@ import {
 import type { Scenario } from "@/lib/scenarios/types";
 import { heldJourney, holdJourney } from "@/lib/journey/held-journey";
 import { defaultIntakeDraft, type IntakeDraft } from "@/lib/journey/types";
-import { removeRetiredWindowStorage } from "@/lib/journey/window-storage";
+import { journeyAfterIdeaDeleted, removeRetiredWindowStorage } from "@/lib/journey/window-storage";
 
 interface JourneyContextValue {
   intake: IntakeDraft;
@@ -33,6 +33,11 @@ interface JourneyContextValue {
   /** A save kept this very copy: it is no longer held. A newer edit of the same idea, held since, stays. */
   editKept: (saved: Scenario) => void;
   resetJourney: () => void;
+  /**
+   * One idea was deleted by itself: the window forgets the map it still holds for it (`scenarioId` is the idea's id on
+   * the map, `Venture.scenarioSeedKey`), or a Save of that map would bring the idea back. Other ideas' copies stay.
+   */
+  forgetIdea: (scenarioId: string) => void;
 }
 
 const JourneyContext = createContext<JourneyContextValue | null>(null);
@@ -99,6 +104,12 @@ export function JourneyProvider({ children }: { children: ReactNode }) {
     setUnsavedEdits([]);
   }, []);
 
+  // One idea's delete lands here (lib/journey/window-storage.ts `journeyAfterIdeaDeleted` says what goes).
+  const forgetIdea = useCallback((scenarioId: string) => {
+    setScenarioState((prev) => journeyAfterIdeaDeleted({ scenario: prev, unsavedEdits: [] }, scenarioId).scenario);
+    setUnsavedEdits((prev) => journeyAfterIdeaDeleted({ scenario: null, unsavedEdits: prev }, scenarioId).unsavedEdits);
+  }, []);
+
   const value = useMemo(
     () => ({
       intake,
@@ -110,8 +121,9 @@ export function JourneyProvider({ children }: { children: ReactNode }) {
       holdUnsavedEdit,
       editKept,
       resetJourney,
+      forgetIdea,
     }),
-    [intake, scenario, hydrated, setIntake, setScenario, unsavedEdits, holdUnsavedEdit, editKept, resetJourney],
+    [intake, scenario, hydrated, setIntake, setScenario, unsavedEdits, holdUnsavedEdit, editKept, resetJourney, forgetIdea],
   );
 
   return <JourneyContext.Provider value={value}>{children}</JourneyContext.Provider>;
@@ -137,6 +149,7 @@ export function ReadOnlyJourneyProvider({ scenario, children }: { scenario: Scen
       holdUnsavedEdit: NOTHING,
       editKept: NOTHING,
       resetJourney: NOTHING,
+      forgetIdea: NOTHING,
     }),
     [scenario],
   );
