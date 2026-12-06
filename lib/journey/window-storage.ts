@@ -1,8 +1,25 @@
 import type { DestinationDraft } from "@/lib/front-door/draft";
 import type { DeleteKindId } from "@/lib/privacy/inventory";
+import type { Scenario } from "@/lib/scenarios/types";
 
 import { afterStatementsDeleted } from "./first-save";
 import { defaultIntakeDraft, type IntakeDraft } from "./types";
+
+/**
+ * The maps the window holds in memory (lib/journey/held-journey.ts) after ONE idea was deleted by itself: the idea open
+ * on the map and the copies with an edit no save has kept yet, one per idea. `scenarioId` is the idea's id on the map
+ * (`Venture.scenarioSeedKey`, the key a Save upserts on): a map still held for it would bring the deleted idea back with
+ * the next Save, so it goes, and every other idea's copy stays. Deleting every idea resets the whole journey instead.
+ */
+export function journeyAfterIdeaDeleted(
+  held: { scenario: Scenario | null; unsavedEdits: readonly Scenario[] },
+  scenarioId: string,
+): { scenario: Scenario | null; unsavedEdits: Scenario[] } {
+  return {
+    scenario: held.scenario?.id === scenarioId ? null : held.scenario,
+    unsavedEdits: held.unsavedEdits.filter((copy) => copy.id !== scenarioId),
+  };
+}
 
 /**
  * Nothing of the journey goes into the window's storage (the maintainer's rule: it may hold how the screen was
