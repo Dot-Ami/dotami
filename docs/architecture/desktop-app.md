@@ -176,6 +176,10 @@ which is about 146 MB of engines for five kinds of database and reports usage to
 
 ## Backup and restore ([7c], `desktop/backup.mjs`)
 
+(A backup holds everything at once. One idea alone has its own file kind, `.dotami-idea`, built from a backup's
+parts with a different first line: [idea-files.md](idea-files.md). The layout and its tested code exist; no menu
+item uses them yet.)
+
 **File → Back up…** asks for a passphrase (twice; the warning *"lose it and the backup
 can't be opened — nobody can recover it"* is shown first; required since 2026-10-10, [8i]: a backup
 holds the data decrypted, so the window and `writeBackup` refuse an empty one), then where to save, and writes one
