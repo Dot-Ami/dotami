@@ -133,6 +133,10 @@ sources:
       incorporation". NOTE the currency date is ~2.5 years older than the federal acts —
       that is Alberta's actual consolidation date, not a fetch problem.
       An official PDF also exists (documents/Acts/B09.pdf, 1.4 MB) if the HTML view breaks.
+      The King's Printer's site has a robots file that reads `Disallow: /` (read 2026-11-23).
+      On 2026-11-23 the maintainer ruled that the builder keeps reading Alberta's Act from
+      this site while nothing blocks it; if the site blocks it, a person can open the page in
+      DotAmi's own browser instead.
 
   cra-folios:
     key: cra-folios
