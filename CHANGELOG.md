@@ -183,6 +183,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the stored text of every Act, every section row, migrations 0001 to 0007, `parse_provisions.py`,
   `extract_references.py`, and every TypeScript file. A store built before this must be built again with these tools
   ([tools/law-store/README.md](tools/law-store/README.md), [law-store.md](docs/architecture/law-store.md)).
+- **Idea files: the layout, and the code that writes and reads one, with no screen yet** (story S2.5.51, pull request 2,
+  tasks 51a and 51c; the maintainer's picks of 2026-11-29). One idea saved as a `.dotami-idea` file of its own, built from
+  the backup file's parts with its own first line (`DOTAMI-IDEA`), a header that holds none of the person's words, a
+  fingerprint on every part and the backup's passphrase lock (required on every file, and covering the header), written
+  beside its name and renamed so a crash never leaves half a file. It holds the idea's own answers only: the idea, its
+  map's progress, its steps' progress, its figures, the businesses watched (unless unticked) and the sentence typed for
+  it; never a key, another idea or a link to one, a setting, a statement about the person, an expense record or a receipt
+  (it counts those it left out). The reader refuses, with nothing touched, a changed byte, a wrong or missing passphrase,
+  a file with no lock, a newer layout, and anything in it the layout doesn't name. One idea goes out and comes back the
+  same: `placeIdea` writes it back in one transaction, as a second idea or as the same idea. A real layout-1 file is kept as
+  a test, and a test fails the day a table gains a column the layout hasn't decided. **Nothing calls any of it yet**: Save,
+  Open, the "already here" question and the ideas folder are the next pull requests. Design and the privacy review to read:
+  [idea-files.md](docs/architecture/idea-files.md); code: `desktop/idea-file.mjs`, `lib/idea-file/rows.ts`; tests:
+  `tests/idea-file.spec.ts`.
 - **One idea can be deleted by itself** (story S2.5.51, pull request 1; the maintainer's ruling of 2026-11-11 that a
   person can delete anything they want, from anywhere). `DELETE /api/ventures/<id>` (page only, rate limited, the
   body read through the shared guard) deletes one idea with its links, map progress, step progress, figures and

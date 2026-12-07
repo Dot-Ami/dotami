@@ -39,6 +39,16 @@ person is asked).
 
 ### What DotAmi keeps, and where
 
+- **A layout for saving one idea as a file of its own is written, and nothing uses it yet (story S2.5.51, pull request
+  2; the maintainer's picks of 2026-11-29).** Asks: nothing. Keeps: nothing new. Sends: nothing. No screen, menu or
+  route calls the code, so no file is made; this records the rules the later Save and Open will keep, for the privacy
+  policy to be written from. A `.dotami-idea` file holds one idea's own answers (its words, numbers, progress, figures,
+  watched businesses unless unticked, and the sentence typed for it), never a key, another idea or a link to one, a
+  setting, the person's other statements, or expense records and receipts (it says only how many it left out). It is
+  always locked with a passphrase the person chooses, so DotAmi stores no passphrase and can't recover one; its
+  readable header holds none of the person's words. DotAmi won't know where a saved file goes, so it can't delete it
+  (the screens will say so). The ideas folder, its setting and the entry under "Files you save yourself" come with the
+  pull requests that build them. Review: [idea-files.md](architecture/idea-files.md) § 7.
 - **Pick a future reads the sentence you typed for words about closing, pausing or selling a business, or being
   behind on filings, and quotes them back to you (2026-11-11, the maintainer's pick).** Asks: nothing new. Keeps:
   nothing new. Sends: nothing. On the typed way's last screen the page looks in the sentence it already holds in the
