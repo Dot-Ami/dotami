@@ -28,25 +28,30 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
-from collections.abc import Iterator
-from contextlib import contextmanager
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
+
+if TYPE_CHECKING:  # only for the type of what record_pieces takes; no import at run time
+    from pieces import PieceRecord
 
 REPO = Path(__file__).resolve().parent.parent
 DB_PATH = REPO / "law.db"
 REGISTRY_PATH = REPO / "registry.yaml"
 
-ENTITIES = ("document", "quote", "source_check", "provision", "reference")
+ENTITIES = ("document", "quote", "source_check", "provision", "reference", "piece")
 CONFIDENCES = ("verified", "inferred", "guess")
 
 # Which schema this contract speaks. Named rather than written twice as a literal: the
 # check and its error message drifting apart is the same class of bug as ENTITIES drifting
 # from the provenance CHECK, and this store has already had that one twice.
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 class RefusalError(Exception):
@@ -132,6 +137,7 @@ class CorpusContract:
         self.registry_path = Path(registry_path)
         self._conn: sqlite3.Connection | None = None
         self._registry: dict[str, dict] = {}
+        self._tx_depth = 0  # how many transaction blocks are open (see _transaction)
 
     def __enter__(self) -> CorpusContract:
         return self.open()
@@ -146,6 +152,17 @@ class CorpusContract:
                 f"this contract never issues DDL"
             )
         self._conn = sqlite3.connect(self.db_path, isolation_level=None)
+        try:
+            self._check_on_open()
+        except Exception:
+            # A damaged file raises from sqlite3 here, not a RefusalError: close first all the
+            # same, so the caller can still delete or replace the file on Windows.
+            self.close()
+            raise
+        return self
+
+    def _check_on_open(self) -> None:
+        """What open() checks once the file is connected: the version, the schema, the registry."""
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys=ON")  # the quote->document link is load-bearing
         version = self._conn.execute("PRAGMA user_version").fetchone()[0]
@@ -158,7 +175,6 @@ class CorpusContract:
             )
         self._assert_entities_match_schema()
         self._registry = load_registry(self.registry_path)
-        return self
 
     def _assert_entities_match_schema(self) -> None:
         """Refuse to open if ENTITIES has drifted from the provenance CHECK constraint.
@@ -216,14 +232,36 @@ class CorpusContract:
         The store runs in autocommit, so without this an invalid Provenance raised AFTER
         the row insert and left an orphan document with no chain of custody -- found by
         the selftest's integrity check, which is the whole reason that check exists.
+
+        Blocks nest: inside an open one this joins it, and only the outermost block commits
+        or rolls back. That is what lets a document, its sections and its pieces share ONE
+        transaction (see `transaction`). A caller must not catch an error raised inside a
+        nested block and carry on inside the outer one, because the writes before the error
+        would then be committed with the rest.
         """
+        if self._tx_depth:
+            self._tx_depth += 1
+            try:
+                yield
+            finally:
+                self._tx_depth -= 1
+            return
         self.conn.execute("BEGIN")
+        self._tx_depth = 1
         try:
             yield
         except Exception:
+            self._tx_depth = 0
             self.conn.execute("ROLLBACK")
             raise
+        self._tx_depth = 0
         self.conn.execute("COMMIT")
+
+    def transaction(self) -> AbstractContextManager[None]:
+        """One transaction around several writes: a refusal anywhere inside leaves none of
+        them. `ingest_xml` puts a document, its section rows and its pieces in one, so a
+        refused batch of pieces cannot leave a document the look-up would then serve."""
+        return self._transaction()
 
     def _record_provenance(self, entity: str, row_id: int, provenance: Provenance) -> None:
         provenance.validate()
@@ -524,6 +562,173 @@ class CorpusContract:
                 updated += 1
         return {"updated": updated, "inserted": inserted, "repeal_flag_changed": changed}
 
+    def record_pieces(
+        self, document_id: int, pieces: Sequence[PieceRecord], *, provenance: Provenance
+    ) -> int:
+        """Store a document's pieces (see pieces.py). All or nothing; a second call is a no-op.
+
+        Call it inside the same `transaction()` as the document and its section rows. Every
+        refusal below is checked BEFORE the first row is written, because a wrong number here
+        does not fail later -- `piece_text` would quietly hand back another piece's words,
+        which is the fault this table exists to remove.
+
+        Refuses: a document that is not XML; a piece whose section is not a row of this
+        document; a duplicate path; a duplicate ordinal; a piece with a parent that is not
+        in the batch, or that comes after it; a `last_ordinal` below the piece's own or not
+        equal to the largest ordinal among its descendants; an ordinal between a piece's
+        `ordinal` and `last_ordinal` that is not the piece or under it; a section's own piece
+        whose `repealed` differs from its section row's.
+        """
+        document = self.get_document(document_id)
+        if document is None:
+            raise RefusalError(f"no document {document_id}")
+        if document["source_format"] != "xml":
+            raise RefusalError(
+                f"document {document_id} was not read from the official XML, "
+                f"so it has no pieces to record"
+            )
+        if self.has_pieces(document_id):
+            return 0  # already cut; re-running changes nothing
+        if not pieces:
+            return 0
+        provenance.validate()
+        provisions = {
+            row["label"]: row
+            for row in self.conn.execute(
+                "SELECT id, label, repealed FROM provision WHERE document_id=?", (document_id,)
+            )
+        }
+        by_key = self._check_pieces(pieces, provisions)
+
+        stamp = now_iso()
+        ids: dict[tuple[str, str], int] = {}
+        with self._transaction():
+            # Document order, so a parent's row exists before its children's.
+            for piece in sorted(pieces, key=lambda p: p.ordinal):
+                cursor = self.conn.execute(
+                    "INSERT INTO piece (document_id, provision_id, path, parent_id, ordinal,"
+                    " last_ordinal, level, kind, label, term, heading, own_text, inforce_start,"
+                    " last_amended, repealed, xml_id, created_at)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        document_id,
+                        provisions[piece.section]["id"],
+                        piece.path,
+                        ids.get((piece.section, piece.parent_path)),
+                        piece.ordinal,
+                        piece.last_ordinal,
+                        piece.level,
+                        piece.kind,
+                        piece.label or "",
+                        piece.term or None,
+                        piece.heading or None,
+                        piece.own_text,
+                        piece.inforce_start or None,
+                        piece.last_amended or None,
+                        int(piece.repealed),
+                        piece.xml_id or None,
+                        stamp,
+                    ),
+                )
+                ids[(piece.section, piece.path)] = int(cursor.lastrowid)
+            # One row for the whole batch, keyed by the document (0008 says why).
+            self._record_provenance("piece", document_id, provenance)
+        return len(by_key)
+
+    @staticmethod
+    def _check_pieces(
+        pieces: Sequence[PieceRecord], provisions: dict[str, sqlite3.Row]
+    ) -> dict[tuple[str, str], PieceRecord]:
+        """The refusals of `record_pieces` that need no write. Returns the batch by place."""
+        by_key: dict[tuple[str, str], PieceRecord] = {}
+        ordinals: set[int] = set()
+        for piece in pieces:
+            where = f"{piece.section}{piece.path}"
+            if piece.section not in provisions:
+                raise RefusalError(
+                    f"{where}: no section {piece.section!r} is a row of this document"
+                )
+            if (piece.section, piece.path) in by_key:
+                raise RefusalError(f"{where}: two pieces have this path")
+            if piece.ordinal in ordinals:
+                raise RefusalError(f"{where}: ordinal {piece.ordinal} is used twice")
+            if (piece.parent_path is None) != (piece.path == ""):
+                raise RefusalError(
+                    f"{where}: only a section's own piece has the empty path and no parent"
+                )
+            by_key[(piece.section, piece.path)] = piece
+            ordinals.add(piece.ordinal)
+
+        below: dict[tuple[str, str], list[PieceRecord]] = {}
+        for piece in pieces:
+            where = f"{piece.section}{piece.path}"
+            if piece.parent_path is None:
+                if int(piece.repealed) != int(provisions[piece.section]["repealed"]):
+                    raise RefusalError(
+                        f"{where}: the section's own piece says repealed={piece.repealed} "
+                        f"but the section row says {provisions[piece.section]['repealed']}"
+                    )
+                continue
+            parent = by_key.get((piece.section, piece.parent_path))
+            if parent is None:
+                raise RefusalError(f"{where}: its parent {piece.parent_path!r} is not in the batch")
+            if parent.ordinal >= piece.ordinal:
+                raise RefusalError(f"{where}: its parent comes after it in document order")
+            below.setdefault((piece.section, piece.parent_path), []).append(piece)
+
+        # Largest ordinal under each piece, worked from the last piece backwards (children
+        # always have larger ordinals than their parent, checked above).
+        deepest: dict[tuple[str, str], int] = {}
+        for piece in sorted(pieces, key=lambda p: -p.ordinal):
+            key = (piece.section, piece.path)
+            deepest[key] = max(
+                [piece.ordinal]
+                + [deepest[(child.section, child.path)] for child in below.get(key, [])]
+            )
+            where = f"{piece.section}{piece.path}"
+            if piece.last_ordinal < piece.ordinal:
+                raise RefusalError(f"{where}: last_ordinal is below its own ordinal")
+            if piece.last_ordinal != deepest[key]:
+                raise RefusalError(
+                    f"{where}: last_ordinal {piece.last_ordinal} is not the largest ordinal "
+                    f"under it ({deepest[key]})"
+                )
+
+        # piece_text reads a piece as every row from `ordinal` to `last_ordinal`, whoever its
+        # parent is. So that range must hold the piece's own subtree and nothing else: a piece
+        # of another branch (or another section) inside it would be read as part of it. The
+        # subtree's size, worked up from the leaves, against how many ordinals lie in range.
+        size: dict[tuple[str, str], int] = {}
+        for piece in sorted(pieces, key=lambda p: -p.ordinal):
+            key = (piece.section, piece.path)
+            size[key] = 1 + sum(size[(c.section, c.path)] for c in below.get(key, []))
+        in_order = sorted(ordinals)
+        for piece in pieces:
+            key = (piece.section, piece.path)
+            held = bisect_right(in_order, piece.last_ordinal) - bisect_left(in_order, piece.ordinal)
+            if held != size[key]:
+                stranger = CorpusContract._first_stranger(piece, below, in_order)
+                raise RefusalError(
+                    f"{piece.section}{piece.path}: ordinal {stranger} lies between its ordinal "
+                    f"and last_ordinal but is not under it"
+                )
+        return by_key
+
+    @staticmethod
+    def _first_stranger(
+        piece: PieceRecord, below: dict[tuple[str, str], list[PieceRecord]], in_order: list[int]
+    ) -> int | None:
+        """The first ordinal inside the piece's range that is not the piece or under it."""
+        mine: set[int] = set()
+        todo = [piece]
+        while todo:
+            here = todo.pop()
+            mine.add(here.ordinal)
+            todo.extend(below.get((here.section, here.path), []))
+        start = bisect_left(in_order, piece.ordinal)
+        end = bisect_right(in_order, piece.last_ordinal)
+        return next((n for n in in_order[start:end] if n not in mine), None)
+
     def record_references(
         self, document_id: int, rows: list[tuple], *, provenance: Provenance
     ) -> int:
@@ -583,6 +788,87 @@ class CorpusContract:
                 "SELECT 1 FROM provision WHERE document_id=? LIMIT 1", (document_id,)
             ).fetchone()
         )
+
+    def has_pieces(self, document_id: int) -> bool:
+        return bool(
+            self.conn.execute(
+                "SELECT 1 FROM piece WHERE document_id=? LIMIT 1", (document_id,)
+            ).fetchone()
+        )
+
+    def find_piece(self, document_id: int, label: str, path: str) -> sqlite3.Row | None:
+        """The piece at EXACTLY this place of this section, or None. Never a near match:
+        a place that is not a row is not there."""
+        return self.conn.execute(
+            "SELECT piece.* FROM piece JOIN provision ON provision.id = piece.provision_id"
+            " WHERE piece.document_id=? AND provision.label=? AND piece.path=?",
+            (document_id, label, path),
+        ).fetchone()
+
+    def list_piece_paths(self, document_id: int, label: str) -> list[str]:
+        """Every piece path in one section, in document order (for a caller's hint)."""
+        return [
+            row["path"]
+            for row in self.conn.execute(
+                "SELECT piece.path FROM piece JOIN provision ON provision.id = piece.provision_id"
+                " WHERE piece.document_id=? AND provision.label=? ORDER BY piece.ordinal",
+                (document_id, label),
+            )
+        ]
+
+    def piece_children(self, piece: sqlite3.Row) -> list[sqlite3.Row]:
+        """The pieces directly under this one, in order."""
+        return list(
+            self.conn.execute(
+                "SELECT * FROM piece WHERE parent_id=? ORDER BY ordinal", (piece["id"],)
+            )
+        )
+
+    def piece_text(self, piece: sqlite3.Row) -> str:
+        """The piece and everything under it, one line per piece, built from the columns.
+
+        Each row from `ordinal` to `last_ordinal` is a line: its label, one space, its own
+        words. A line is indented four spaces per level below the asked piece, and a piece's
+        heading is its own line in square brackets just before it (the asked piece's own
+        heading is not repeated). A piece with no words and no label prints no line, and its
+        children are not indented for it. The panel splits this string by the labels it
+        finds, so the labels and the depth are what make a subsection read as a list; own
+        words alone would run together as one line.
+        """
+        rows = self.conn.execute(
+            "SELECT id, parent_id, ordinal, kind, label, heading, own_text FROM piece"
+            " WHERE document_id=? AND ordinal BETWEEN ? AND ? ORDER BY ordinal",
+            (piece["document_id"], piece["ordinal"], piece["last_ordinal"]),
+        )
+        depth: dict[int, int] = {}
+        printed: set[int] = set()  # pieces that gave a line, which indent what is under them
+        lines: list[str] = []
+        for row in rows:
+            if row["id"] == piece["id"]:
+                here = 0
+            else:
+                parent = row["parent_id"]
+                if parent not in depth:
+                    # A row in the range whose parent is not the piece or under it: the store
+                    # was written before record_pieces refused such a batch. Its words would
+                    # be read as this piece's, so refuse instead.
+                    raise RefusalError(
+                        f"the stored pieces of document {piece['document_id']} do not nest "
+                        f"(ordinal {row['ordinal']} is inside the range of another piece)"
+                    )
+                here = depth[parent] + (1 if parent in printed else 0)
+            depth[row["id"]] = here
+            indent = "    " * here
+            if row["heading"] and row["id"] != piece["id"]:
+                lines.append(f"{indent}[{row['heading']}]")
+            # A section's own piece with no words of its own gives no line, not a bare label.
+            if row["kind"] == "section" and not row["own_text"]:
+                continue
+            line = f"{row['label']} {row['own_text']}".strip()
+            if line:
+                printed.add(row["id"])
+                lines.append(indent + line)
+        return "\n".join(lines)
 
     def record_check(
         self,

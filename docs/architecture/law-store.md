@@ -22,15 +22,27 @@ and expects **one JSON object on stdout**:
   "documentCurrency": "2026-06-14", "sourceFormat": "xml",
   "label": "20", "heading": "Deductions permitted…", "inforceStart": "…", "lastAmended": null, "repealed": false,
   "text": "…the whole section…", "textLength": 67480,
-  "focus": { "sub": "(1)(a)", "found": true, "snippet": "(a) such part of the capital cost…" },
+  "focus": { "sub": "(1)(a)", "found": true, "path": "(1)(a)", "heading": "Capital cost of property", "snippet": "(a) such part of the capital cost…", "truncated": false },
   "provenance": [ { "source": "…", "sourceRef": "…", "recordedBy": "…", "recordedAt": "…", "confidence": "verified" } ]
 }
 ```
 
-or `{"found": false, "reason": "…"}` with a non-zero exit. Keys: `source` is a registry key
+or `{"found": false, "reason": "…"}` with a non-zero exit. When the section is there but the
+place inside it is not a piece of it, the refusal also carries `"sectionFound": true`, the
+section's own fields (`label`, `heading`, `officialUrl`, `documentCurrency` and the rest of the
+header above), `"focus": { "sub": "(9)(z)", "found": false }` and no words of the Act, and
+`reason` is one fixed sentence (the store's `lookup.py` lists them). When only a formula
+letter is missing and one place fits, `"didYouMean"` names it; it is never answered with.
+Keys: `source` is a registry key
 (`ita` Income Tax Act · `itr` Income Tax Regulations · `cbca` · `abca`), `label` is the
 section label as the store indexes it (`"20"`, `"1100"`, `"Sch. II Class 50"`), `sub` is a
-best-effort paragraph path and `focus.found` says whether it landed.
+place inside the section, written as a path (`(1)(a)`, `(2)[A](c.3)`, `(1)"term"`). Each
+subsection, paragraph, clause and definition the Act marks is a row of its own, so the place
+is either found, with its words and those of everything under it, or refused. Never a
+neighbouring paragraph's words. [tools/law-store/README.md](../../tools/law-store/README.md)
+lists the path forms. The app's route still accepts only part of that grammar (up to four
+bracketed groups of lowercase letters or digits), so a place with a capital letter, a formula
+letter, a defined word or a curly-brace marker in its path cannot be asked through it yet.
 
 When the variable is unset, the route answers 503 with a plain reason and every citation
 stays a link to the official text. Nothing else in the app depends on the store.

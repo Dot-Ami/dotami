@@ -27,9 +27,13 @@ sources:
     legal_basis: >-
       Federal statutes are published by the Department of Justice under the Statutory
       Instruments Act and are reproduced under the Reproduction of Federal Law Order,
-      which permits reproduction without permission provided reasonable care is taken to
-      ensure accuracy and it is not represented as the official version.
-    licence: Reproduction of Federal Law Order (SI/97-5)
+      which lets anyone reproduce them without charge or asking, "provided due diligence is
+      exercised in ensuring the accuracy of the materials reproduced and the reproduction is
+      not represented as an official version" (the order's own words; this file paraphrased
+      them as "reasonable care" until 2026-12). The XML files the builder reads
+      (github.com/justicecanada/laws-lois-xml) are also published under the Open Government
+      Licence - Canada, which asks for its own credit line.
+    licence: Reproduction of Federal Law Order (SI/97-5); Open Government Licence - Canada (the XML files)
     official_version: false
     urls:
       - https://laws-lois.justice.gc.ca/eng/acts/i-3.3/
@@ -49,8 +53,9 @@ sources:
     data_type: federal statute (incorporation and corporate structure)
     kind: structure
     legal_basis: >-
-      Same basis as `ita` — Reproduction of Federal Law Order.
-    licence: Reproduction of Federal Law Order (SI/97-5)
+      Same basis as `ita` — Reproduction of Federal Law Order, and the Open Government
+      Licence - Canada for the XML file.
+    licence: Reproduction of Federal Law Order (SI/97-5); Open Government Licence - Canada (the XML files)
     official_version: false
     urls:
       - https://laws-lois.justice.gc.ca/eng/acts/c-44/
@@ -67,11 +72,12 @@ sources:
     data_type: federal regulation (structural provisions — CCA CLASS DEFINITIONS, Schedule II)
     kind: structure
     legal_basis: >-
-      Same basis as `ita` — Reproduction of Federal Law Order. Registered 2026-09-13 (tracker
+      Same basis as `ita` — Reproduction of Federal Law Order, and the Open Government
+      Licence - Canada for the XML file. Registered 2026-09-13 (tracker
       S2.5.2g) because ITA s.20(1)(a) delegates every capital cost allowance CLASS to these
       Regulations: without them, "computer equipment is Class 50" cannot be verified against
       any law in this store, only against a CRA help page.
-    licence: Reproduction of Federal Law Order (SI/97-5)
+    licence: Reproduction of Federal Law Order (SI/97-5); Open Government Licence - Canada (the XML files)
     official_version: false
     urls:
       - https://laws-lois.justice.gc.ca/eng/regulations/C.R.C.,_c._945/
@@ -102,11 +108,17 @@ sources:
     data_type: provincial statute (incorporation and corporate structure)
     kind: structure
     legal_basis: >-
-      Alberta legislation is published by the King's Printer. Copyright is held by the
-      Crown in right of Alberta; unofficial copies may be reproduced for non-commercial
-      purposes. Registered because an Alberta incorporation is a live option and the
-      federal act alone does not answer it.
-    licence: Alberta King's Printer — Crown copyright, unofficial copy
+      Alberta legislation is published by the King's Printer, and copyright is held by the
+      Crown in right of Alberta. The King's Printer's own Copyright and Permission Statement
+      "permits any person to reproduce Alberta's statutes and regulations without seeking
+      permission and without charge, provided due diligence is exercised to ensure the
+      accuracy of the materials produced, and copyright is acknowledged" in a set format
+      ("© Alberta King's Printer, [year]."). Two other official pages are narrower (the
+      Alberta Gazette page speaks of personal use, the alberta.ca terms of non-commercial
+      use), and the King's Printer has been asked which applies. Until 2026-12 this entry
+      said "non-commercial purposes", which is not in the statement. Registered because an
+      Alberta incorporation is a live option and the federal act alone does not answer it.
+    licence: Alberta King's Printer — Crown copyright; Copyright and Permission Statement, with its acknowledgement
     official_version: false
     urls:
       - https://kings-printer.alberta.ca/1266.cfm?page=B09.cfm
@@ -121,6 +133,10 @@ sources:
       incorporation". NOTE the currency date is ~2.5 years older than the federal acts —
       that is Alberta's actual consolidation date, not a fetch problem.
       An official PDF also exists (documents/Acts/B09.pdf, 1.4 MB) if the HTML view breaks.
+      The King's Printer's site has a robots file that reads `Disallow: /` (read 2026-11-23).
+      On 2026-11-23 the maintainer ruled that the builder keeps reading Alberta's Act from
+      this site while nothing blocks it; if the site blocks it, a person can open the page in
+      DotAmi's own browser instead.
 
   cra-folios:
     key: cra-folios

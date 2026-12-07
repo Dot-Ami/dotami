@@ -15,13 +15,17 @@ claim that does not come back FOUND. A proof that always passes proves nothing.
 USAGE
     python tools/law-store/contract/cite_check.py                  # the built-in claim set
     python tools/law-store/contract/cite_check.py ita:85 cbca:146  # specific citations
+    python tools/law-store/contract/cite_check.py "ita:18(12)(a)"  # a place inside a section
     python tools/law-store/contract/cite_check.py --receipt        # also write a dated receipt
 
 WHAT A PASS DOES AND DOES NOT MEAN
     FOUND     the section exists in the named Act, with the heading shown. That is ALL.
               It does NOT verify any claim about what the section MEANS, and it does not
-              verify anything that depends on reading subsections together.
-    NOT FOUND the section is not in that Act. A citation to it is unsupported.
+              verify anything that depends on reading subsections together. A claim that
+              names a place (ita:18(12)(a)) is FOUND only when that place is a row of the
+              Act's own structure; it says nothing about what the place says.
+    NOT FOUND the section, or the place inside it, is not in that Act. A citation to it
+              is unsupported.
     NO SOURCE that Act is not in the store at all. Nothing can be said about it here.
 """
 
@@ -45,21 +49,34 @@ DEFAULT_CLAIMS: list[tuple[str, str, str]] = [
     ("ita", "125", "small business deduction + business limit"),
     ("ita", "256", "associated corporations"),
     ("ita", "112", "inter-corporate dividend deduction"),
-    ("ita", "149", "149(1)(l) non-profit exemption"),
+    ("ita", "149(1)(l)", "149(1)(l) non-profit exemption"),
     ("ita", "37", "SR&ED deduction"),
-    ("ita", "8", "8(13) employee home-office restriction"),
-    ("ita", "18", "18(12) business home-office restriction"),
+    ("ita", "8(13)", "8(13) employee home-office restriction"),
+    ("ita", "18(12)", "18(12) business home-office restriction"),
     ("ita", "9", "income from business = profit"),
     ("ita", "248", "definitions incl. SR&ED"),
     ("cbca", "146", "unanimous shareholder agreement"),
 ]
 
-# Deliberately false. These MUST NOT be found or the tool is not trustworthy.
+# Deliberately false. These MUST NOT be found or the tool is not trustworthy. The three
+# places are real sections with a place that is not there: the old look-up answered "found"
+# for each of them, with another paragraph's words.
 CONTROLS: list[tuple[str, str, str]] = [
     ("ita", "9999", "invented section number"),
     ("ita", "85.7", "plausible-looking but invented"),
     ("abtax", "125", "Alberta corporate tax act — not in the store"),
+    ("ita", "18(12)(d)", "18(12) holds (a), (b) and (c): no paragraph (d)"),
+    ("ita", "18(12)(a)(iii)", "18(12)(a) holds no subparagraph (iii)"),
+    ("ita", "13(7)(g)(iv)", "13(7)(g) holds no subparagraph (iv)"),
 ]
+
+
+def split_claim(claim: str) -> tuple[str, str]:
+    """A claim is a section label, then optionally a place: ``18(12)(a)`` is label ``18``,
+    place ``(12)(a)``. The place starts at the first bracket; a label holds dots and spaces
+    (``110.6``, ``Sch. II Class 50``) and never a bracket."""
+    cut = claim.find("(")
+    return (claim, "") if cut < 0 else (claim[:cut], claim[cut:])
 
 
 def audit(claims, controls, write_receipt=False):
@@ -84,11 +101,13 @@ def audit(claims, controls, write_receipt=False):
             out(
                 f"  id={row['id']:<3} {row['source_key']:<7} {row['source_format']:<5} "
                 f"current_to={row['currency_iso']:<12} {row['n']:>9,} chars "
-                f"sections_parsed={c.has_provisions(row['id'])}"
+                f"sections_parsed={c.has_provisions(row['id'])} "
+                f"pieces={c.has_pieces(row['id'])}"
             )
         out()
 
-        def check(source_key, label):
+        def check(source_key, claim):
+            label, place = split_claim(claim)
             doc = c.latest_document(source_key)
             if doc is None:
                 return "NO SOURCE", None, None
@@ -98,6 +117,13 @@ def audit(claims, controls, write_receipt=False):
             keys = prov.keys()
             heading = prov["heading"] if "heading" in keys else ""
             repealed = prov["repealed"] if "repealed" in keys else "?"
+            if place:
+                # Exactly this place, never the nearest one: a place that is not a row of the
+                # Act's structure is not found, and so is every place of a copy with no pieces.
+                piece = c.find_piece(doc["id"], label, place)
+                if piece is None:
+                    return "NOT FOUND", None, None
+                repealed = piece["repealed"]
             return "FOUND", heading, repealed
 
         out("CLAIMS")
@@ -135,9 +161,10 @@ def audit(claims, controls, write_receipt=False):
         unproven = notfound + nosource
         out(f"CLAIMS   {'PASS' if not unproven else f'FAILED: {unproven} not proven'}")
         out()
-        out("A FOUND verdict proves the section EXISTS with that heading. It proves nothing")
-        out("about what the section means, and nothing about claims that need several")
-        out("subsections read together. Those are still unverified.")
+        out("A FOUND verdict proves the section (or the place inside it) EXISTS, with the")
+        out("section's heading. It proves nothing about what the section means, and nothing")
+        out("about claims that need several subsections read together. Those are still")
+        out("unverified.")
 
     if write_receipt:
         LOG_DIR.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  An INVENTED Act, in the element names and nesting of the official Justice Canada files, for
+  the selftest. Every word is made up. It is small on purpose: each section holds one shape
+  the real Acts hold, so a rule that breaks on the real files has a case here that breaks too.
+
+    1  subsections with paragraphs, subparagraphs and clauses; a marginal note on a
+       subsection; carried-on words; dates on some units and not others
+    2  two definitions of one term; a definition with insides three levels deep
+    3  formulas: a formula inside a formula, three lines labelled alike under one letter,
+       and a place that sits under a formula letter, (2)[A](c.3)
+    4  live words with a repealed paragraph and a plain-text notice
+    5  a section that is only a repeal notice
+    6  a notice and live words in one Text
+    7  sections quoted inside an amendment, one repeating the label of a real section
+    8  units with no label, a heading inside a section, a wrapper, an element with no case
+    9  paragraph (i) straight after (h), which itself holds a subparagraph (i)
+  Schedule II holds two classes (one a notice only); Schedule III holds an item whose
+  insides are not cut into pieces.
+-->
+<Statute xmlns:lims="http://justice.gc.ca/lims" lims:current-date="2026-03-31" lims:pit-date="2026-03-31">
+<Body>
+<Heading level="1" lims:id="1"><Label>PART I</Label><TitleText>Widgets</TitleText></Heading>
+
+<Section lims:id="100" lims:inforce-start-date="2020-01-01" lims:lastAmendedDate="2025-05-05">
+  <Label>1</Label>
+  <MarginalNote lims:id="101">Tags on widgets</MarginalNote>
+  <Subsection lims:id="102" lims:inforce-start-date="2021-02-02">
+    <Label>(1)</Label>
+    <Text>A maker shall tag each widget if</Text>
+    <Paragraph lims:id="103"><Label>(a)</Label><Text>the widget is round, or</Text></Paragraph>
+    <Paragraph lims:id="104">
+      <Label>(b)</Label>
+      <Text>the widget is blue and</Text>
+      <Subparagraph lims:id="105"><Label>(i)</Label><Text>it hums, or</Text></Subparagraph>
+      <Subparagraph lims:id="106">
+        <Label>(ii)</Label>
+        <Text>it glows</Text>
+        <Clause lims:id="107"><Label>(A)</Label><Text>softly, or</Text></Clause>
+        <Clause lims:id="108"><Label>(B)</Label><Text>brightly,</Text></Clause>
+      </Subparagraph>
+      <ContinuedParagraph lims:id="109"><Text>and the maker is told.</Text></ContinuedParagraph>
+    </Paragraph>
+    <ContinuedSectionSubsection lims:id="110"><Text>and the tag shall stay on the widget.</Text></ContinuedSectionSubsection>
+  </Subsection>
+  <Subsection lims:id="111">
+    <MarginalNote lims:id="112">Spare widgets</MarginalNote>
+    <Label>(2)</Label>
+    <Text>A spare widget is tagged only if</Text>
+    <Paragraph lims:id="113"><Label>(a)</Label><Text>it sits in a box.</Text></Paragraph>
+  </Subsection>
+  <Subsection lims:id="114">
+    <Label>(3)</Label>
+    <Text>A widget is exempt if</Text>
+    <Paragraph lims:id="115"><Label>(a)</Label><Text>it is cracked;</Text></Paragraph>
+    <Paragraph lims:id="116"><Label>(b)</Label><Text>it is painted green; or</Text></Paragraph>
+    <Paragraph lims:id="117"><Label>(c)</Label><Text>it is lost.</Text></Paragraph>
+  </Subsection>
+  <HistoricalNote><HistoricalNoteSubItem lims:id="118">2020, c. 5, s. 1</HistoricalNoteSubItem></HistoricalNote>
+</Section>
+
+<Section lims:id="120" lims:inforce-start-date="2020-01-01" lims:lastAmendedDate="2024-04-04">
+  <Label>2</Label>
+  <MarginalNote lims:id="121">Definitions</MarginalNote>
+  <Subsection lims:id="122">
+    <Label>(1)</Label>
+    <Text>The following definitions apply in this Act.</Text>
+    <Definition lims:id="123"><Text><DefinedTermEn>gadget</DefinedTermEn> means a small widget.</Text></Definition>
+    <Definition lims:id="124">
+      <Text><DefinedTermEn>gadget</DefinedTermEn> means, in section 5,</Text>
+      <Paragraph lims:id="125"><Label>(a)</Label><Text>a widget with a handle; or</Text></Paragraph>
+      <Paragraph lims:id="126"><Label>(b)</Label><Text>a widget without one.</Text></Paragraph>
+    </Definition>
+    <Definition lims:id="127">
+      <Text><DefinedTermEn>sprocket</DefinedTermEn> means a toothed part that</Text>
+      <Paragraph lims:id="128">
+        <Label>(a)</Label>
+        <Text>turns</Text>
+        <Subparagraph lims:id="129"><Label>(i)</Label><Text>slowly, or</Text></Subparagraph>
+        <Subparagraph lims:id="130">
+          <Label>(ii)</Label>
+          <Text>quickly, and</Text>
+          <Clause lims:id="131"><Label>(A)</Label><Text>is oiled.</Text></Clause>
+        </Subparagraph>
+      </Paragraph>
+    </Definition>
+  </Subsection>
+</Section>
+
+<Section lims:id="140" lims:inforce-start-date="2020-01-01" lims:lastAmendedDate="2023-03-03">
+  <Label>3</Label>
+  <MarginalNote lims:id="141">Widget levy</MarginalNote>
+  <Subsection lims:id="142">
+    <Label>(1)</Label>
+    <Text>The levy is the amount determined by the formula</Text>
+    <FormulaGroup lims:id="143">
+      <Formula lims:id="144"><FormulaText>A + B - C</FormulaText></Formula>
+      <FormulaConnector>where</FormulaConnector>
+      <FormulaDefinition lims:id="145"><FormulaTerm>A</FormulaTerm><Text>is the count of tagged widgets;</Text></FormulaDefinition>
+      <FormulaDefinition lims:id="146">
+        <FormulaTerm>B</FormulaTerm>
+        <Text>is the amount determined by the formula</Text>
+        <FormulaGroup lims:id="147">
+          <Formula lims:id="148"><FormulaText>D x E</FormulaText></Formula>
+          <FormulaConnector>where</FormulaConnector>
+          <FormulaDefinition lims:id="149"><FormulaTerm>D</FormulaTerm><Text>is the weight; and</Text></FormulaDefinition>
+          <FormulaDefinition lims:id="150"><FormulaTerm>E</FormulaTerm><Text>is the rate.</Text></FormulaDefinition>
+        </FormulaGroup>
+      </FormulaDefinition>
+      <FormulaDefinition lims:id="151">
+        <FormulaTerm>C</FormulaTerm>
+        <Text>is the total of the following amounts:</Text>
+        <FormulaParagraph lims:id="152"><Label>(a)</Label><Text>the first amount;</Text></FormulaParagraph>
+        <FormulaParagraph lims:id="153">
+          <Label>(b)</Label>
+          <Text>the lines for the year:</Text>
+          <Provision lims:id="154"><Label>nil</Label><Text>for the first line,</Text></Provision>
+          <Provision lims:id="155"><Label>nil</Label><Text>for the second line, and</Text></Provision>
+          <Provision lims:id="156"><Label>nil</Label><Text>for the third line.</Text></Provision>
+        </FormulaParagraph>
+      </FormulaDefinition>
+    </FormulaGroup>
+  </Subsection>
+  <Subsection lims:id="160">
+    <Label>(2)</Label>
+    <Text>The rebate is the amount determined by the formula</Text>
+    <FormulaGroup lims:id="161">
+      <Formula lims:id="162"><FormulaText>A x B</FormulaText></Formula>
+      <FormulaConnector>where</FormulaConnector>
+      <FormulaDefinition lims:id="163">
+        <FormulaTerm>A</FormulaTerm>
+        <Text>is, for a widget,</Text>
+        <FormulaParagraph lims:id="164"><Label>(a)</Label><Text>if it is small, one;</Text></FormulaParagraph>
+        <FormulaParagraph lims:id="165">
+          <Label>(c.3)</Label>
+          <Text>if it is huge,</Text>
+          <FormulaParagraph lims:id="166"><Label>(i)</Label><Text>two, for a round widget, and</Text></FormulaParagraph>
+          <FormulaParagraph lims:id="167"><Label>(ii)</Label><Text>nil, for any other.</Text></FormulaParagraph>
+        </FormulaParagraph>
+      </FormulaDefinition>
+      <FormulaDefinition lims:id="168"><FormulaTerm>B</FormulaTerm><Text>is the rebate rate.</Text></FormulaDefinition>
+    </FormulaGroup>
+  </Subsection>
+</Section>
+
+<Section lims:id="170" lims:inforce-start-date="2020-01-01" lims:lastAmendedDate="2022-02-02">
+  <Label>4</Label>
+  <MarginalNote lims:id="171">Live words with repealed parts</MarginalNote>
+  <Subsection lims:id="172">
+    <Label>(1)</Label>
+    <Text>Live subsection words, including</Text>
+    <Paragraph lims:id="173"><Label>(a)</Label><Text>a live paragraph;</Text></Paragraph>
+    <Paragraph lims:id="174"><Label>(b)</Label><Text><Repealed>[Repealed, 2019, c. 3, s. 4]</Repealed></Text></Paragraph>
+    <Paragraph lims:id="175"><Label>(c)</Label><Text>[Repealed, 2018, c. 9, s. 1]</Text></Paragraph>
+  </Subsection>
+</Section>
+
+<Section lims:id="180" lims:inforce-start-date="2020-01-01" lims:lastAmendedDate="2021-01-01">
+  <Label>5</Label>
+  <MarginalNote lims:id="181">Old rule</MarginalNote>
+  <Text><Repealed>[Repealed, 2020, c. 1, s. 2]</Repealed></Text>
+  <HistoricalNote><HistoricalNoteSubItem lims:id="182">2020, c. 1, s. 2</HistoricalNoteSubItem></HistoricalNote>
+</Section>
+
+<Section lims:id="190" lims:inforce-start-date="2020-01-01" lims:lastAmendedDate="2021-01-01">
+  <Label>6</Label>
+  <MarginalNote lims:id="191">Mixed text</MarginalNote>
+  <Text><Repealed>[Repealed, 2018, c. 5, s. 6]</Repealed> Other live words here.</Text>
+</Section>
+
+<Section lims:id="200" lims:inforce-start-date="2020-01-01" lims:lastAmendedDate="2021-01-01">
+  <Label>7</Label>
+  <MarginalNote lims:id="201">Amending rule</MarginalNote>
+  <Text>This rule amends the Act.</Text>
+  <Subsection lims:id="202">
+    <Label>(1)</Label>
+    <Text>Section 1 is replaced by the following:</Text>
+    <ReadAsText lims:id="203">
+      <Section lims:id="204">
+        <Label>1</Label>
+        <MarginalNote lims:id="205">Quoted heading</MarginalNote>
+        <Text>Quoted tag words.</Text>
+        <Subsection lims:id="206"><Label>(1)</Label><Text>A quoted subsection.</Text></Subsection>
+      </Section>
+    </ReadAsText>
+  </Subsection>
+  <Subsection lims:id="207">
+    <Label>(2)</Label>
+    <Text>The following is added:</Text>
+    <AmendedText lims:id="208">
+      <Section lims:id="209"><Label>&#8220;88</Label><Text>More quoted words.</Text></Section>
+    </AmendedText>
+  </Subsection>
+</Section>
+
+<Section lims:id="210" lims:inforce-start-date="2020-01-01" lims:lastAmendedDate="2021-01-01">
+  <Label>8</Label>
+  <MarginalNote lims:id="211">Odd shapes</MarginalNote>
+  <Text>Lead-in words for the odd shapes.</Text>
+  <Heading lims:id="212"><TitleText>Group heading</TitleText></Heading>
+  <Paragraph lims:id="213"><Text>An unlabelled paragraph.</Text></Paragraph>
+  <Paragraph lims:id="214"><Text>Another unlabelled paragraph.</Text></Paragraph>
+  <SectionPiece lims:id="215"><Paragraph lims:id="216"><Label>(z)</Label><Text>A wrapped paragraph.</Text></Paragraph></SectionPiece>
+  <Oddment lims:id="217">Words in an element nobody modelled.</Oddment>
+</Section>
+
+<Section lims:id="220" lims:inforce-start-date="2020-01-01" lims:lastAmendedDate="2021-01-01">
+  <Label>9</Label>
+  <MarginalNote lims:id="221">Order of letters</MarginalNote>
+  <Subsection lims:id="222">
+    <Label>(1)</Label>
+    <Text>A widget is listed if</Text>
+    <Paragraph lims:id="223"><Label>(g)</Label><Text>it is large;</Text></Paragraph>
+    <Paragraph lims:id="224">
+      <Label>(h)</Label>
+      <Text>it is small, and</Text>
+      <Subparagraph lims:id="225"><Label>(i)</Label><Text>it is inner;</Text></Subparagraph>
+    </Paragraph>
+    <Paragraph lims:id="226"><Label>(i)</Label><Text>it is outer.</Text></Paragraph>
+  </Subsection>
+</Section>
+</Body>
+
+<Schedule>
+  <ScheduleFormHeading lims:id="300"><Label>SCHEDULE II</Label><TitleText>Classes of widgets</TitleText></ScheduleFormHeading>
+  <Heading level="1" lims:id="301"><Label>CLASS 1</Label><TitleText>(4 per cent)</TitleText></Heading>
+  <Provision lims:id="302" lims:inforce-start-date="2018-06-21">
+    <Text>Widgets not otherwise included, including</Text>
+    <Provision lims:id="303"><Label>(a)</Label><Text>a round widget;</Text></Provision>
+    <Provision lims:id="304"><Label>(b)</Label><Text>a blue widget.</Text></Provision>
+  </Provision>
+  <Heading level="1" lims:id="305"><Label>CLASS 2</Label><TitleText>(6 per cent)</TitleText></Heading>
+  <Provision lims:id="306" lims:inforce-start-date="2018-06-21"><Text><Repealed>[Repealed, 2017, c. 7, s. 8]</Repealed></Text></Provision>
+</Schedule>
+<Schedule>
+  <ScheduleFormHeading lims:id="310"><Label>SCHEDULE III</Label></ScheduleFormHeading>
+  <Section lims:id="311">
+    <Label>1</Label>
+    <Text>Schedule item words.</Text>
+    <Subsection lims:id="312"><Label>(1)</Label><Text>A schedule subsection.</Text></Subsection>
+  </Section>
+</Schedule>
+</Statute>
