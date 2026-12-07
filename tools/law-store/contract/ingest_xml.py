@@ -38,6 +38,7 @@ import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -50,12 +51,29 @@ from corpus_contract import (
     Snapshot,
     load_registry,
 )
-from pieces import SectionSource, build_pieces
+from pieces import SectionSource, build_pieces, uncovered_sections
 
 RAW_BASE = "https://raw.githubusercontent.com/justicecanada/laws-lois-xml/main/"
 USER_AGENT = "dotami-law-store/0.1 (legal corpus; +https://github.com/Dot-Ami/dotami)"
 TIMEOUT = 300
 LIMS = "{http://justice.gc.ca/lims}"
+
+# The real Acts nest about eight units deep. A file nested hundreds deep is damaged or made to
+# break the walk; it is refused whole, by name, rather than ending the run with a traceback.
+REFUSED_TOO_DEEP = "REFUSED -- the file nests its elements too deeply to be read; nothing was stored"
+
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def is_iso_date(value: str) -> bool:
+    """True only for YYYY-MM-DD naming a day the calendar has (no 2026-13-45, no 2026-02-30)."""
+    if not _ISO_DATE.fullmatch(value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 @dataclass
@@ -343,6 +361,8 @@ def _parse(key: str, raw: bytes) -> tuple[Parsed | None, str]:
         parsed = parse_act(raw)
     except ElementTree.ParseError as exc:
         return None, f"{key}: XML PARSE FAILED -- {exc}"
+    except RecursionError:
+        return None, f"{key}: {REFUSED_TOO_DEEP}"
     if not parsed.provisions:
         return None, f"{key}: parsed 0 sections -- has the XML schema changed?"
     return parsed, ""
@@ -360,15 +380,28 @@ def ingest(
     # Cut pieces only for the section rows that are kept: a dropped duplicate has no row to
     # hold them. The row's ordinal is unique in the text, so it names the row exactly.
     kept_ordinals = {row[4] for row in kept}
-    built = build_pieces([src for src in parsed.sections if src.ordinal in kept_ordinals])
+    sources = [src for src in parsed.sections if src.ordinal in kept_ordinals]
+    try:
+        built = build_pieces(sources)
+        # The coverage rule, per section: a section whose pieces' words, in order, are not
+        # its own words gets no pieces at all (its row stays). Pieces that read a section out
+        # of order, or lose some of its words, would be worse than none.
+        uncovered = set(uncovered_sections(sources, built.pieces))
+    except RecursionError:
+        return f"{key}: {REFUSED_TOO_DEEP}"
+    pieces = [piece for piece in built.pieces if piece.section not in uncovered]
+    dups = [d for d in built.dups if d[0] not in uncovered]
+    not_cut = [src.label for src in sources if src.label in uncovered]
     dated = sum(1 for row in kept if row[6])
     repealed = sum(1 for row in kept if row[7])
     summary = (
         f"{len(kept)} sections ({dated} with amendment dates, {repealed} repealed)"
         f"{f', {len(dropped)} dup labels dropped: {dropped[:4]}' if dropped else ''}"
-        f", {len(built.pieces)} pieces ({len(built.dups)} dup paths)"
+        f", {len(pieces)} pieces ({len(dups)} dup paths)"
         # An element the walk has no case for is kept as a piece and NAMED here, never lost.
         f"{f', UNHANDLED elements {dict(built.unhandled)}' if built.unhandled else ''}"
+        # A section left uncut is NAMED too, so a file with a new shape is seen.
+        f"{f', {len(not_cut)} sections NOT CUT (pieces do not add up): {not_cut[:6]}' if not_cut else ''}"
     )
 
     if dry_run:
@@ -378,6 +411,13 @@ def ingest(
         )
     if not parsed.currency:
         return f"{key}: REFUSED -- no currency date in the XML; nothing would be quotable"
+    if not is_iso_date(parsed.currency):
+        # The look-up serves the document with the latest date, compared as text, so a date
+        # that is not a date ("zzz" sorts after every year) would push the real one aside.
+        return (
+            f"{key}: REFUSED -- the currency date in the XML, {parsed.currency[:40]!r}, is not a "
+            f"calendar date (YYYY-MM-DD); nothing would be quotable"
+        )
 
     url = RAW_BASE + entry["xml_path"]
     provenance = Provenance(
@@ -417,10 +457,11 @@ def ingest(
                 detail = ", ".join(bits)
             # Pieces already there are left alone (0 stored), so a re-run is not a refusal.
             # They are not re-derived the way provisions are: a store is rebuilt, not upgraded.
-            pieces_stored = corpus.record_pieces(
-                receipt.row_id, built.pieces, provenance=provenance
-            )
-            detail += f", +{pieces_stored} piece rows" if pieces_stored else ", pieces unchanged"
+            pieces_stored = corpus.record_pieces(receipt.row_id, pieces, provenance=provenance)
+            if pieces_stored:
+                detail += f", +{pieces_stored} piece rows"
+            else:
+                detail += ", no pieces to store" if not pieces else ", pieces unchanged"
     except RefusalError as exc:
         return f"{key}: REFUSED -- {exc}"
 

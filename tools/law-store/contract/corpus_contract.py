@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
@@ -151,6 +152,17 @@ class CorpusContract:
                 f"this contract never issues DDL"
             )
         self._conn = sqlite3.connect(self.db_path, isolation_level=None)
+        try:
+            self._check_on_open()
+        except Exception:
+            # A damaged file raises from sqlite3 here, not a RefusalError: close first all the
+            # same, so the caller can still delete or replace the file on Windows.
+            self.close()
+            raise
+        return self
+
+    def _check_on_open(self) -> None:
+        """What open() checks once the file is connected: the version, the schema, the registry."""
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys=ON")  # the quote->document link is load-bearing
         version = self._conn.execute("PRAGMA user_version").fetchone()[0]
@@ -163,7 +175,6 @@ class CorpusContract:
             )
         self._assert_entities_match_schema()
         self._registry = load_registry(self.registry_path)
-        return self
 
     def _assert_entities_match_schema(self) -> None:
         """Refuse to open if ENTITIES has drifted from the provenance CHECK constraint.
@@ -564,8 +575,9 @@ class CorpusContract:
         Refuses: a document that is not XML; a piece whose section is not a row of this
         document; a duplicate path; a duplicate ordinal; a piece with a parent that is not
         in the batch, or that comes after it; a `last_ordinal` below the piece's own or not
-        equal to the largest ordinal among its descendants; a section's own piece whose
-        `repealed` differs from its section row's.
+        equal to the largest ordinal among its descendants; an ordinal between a piece's
+        `ordinal` and `last_ordinal` that is not the piece or under it; a section's own piece
+        whose `repealed` differs from its section row's.
         """
         document = self.get_document(document_id)
         if document is None:
@@ -681,7 +693,41 @@ class CorpusContract:
                     f"{where}: last_ordinal {piece.last_ordinal} is not the largest ordinal "
                     f"under it ({deepest[key]})"
                 )
+
+        # piece_text reads a piece as every row from `ordinal` to `last_ordinal`, whoever its
+        # parent is. So that range must hold the piece's own subtree and nothing else: a piece
+        # of another branch (or another section) inside it would be read as part of it. The
+        # subtree's size, worked up from the leaves, against how many ordinals lie in range.
+        size: dict[tuple[str, str], int] = {}
+        for piece in sorted(pieces, key=lambda p: -p.ordinal):
+            key = (piece.section, piece.path)
+            size[key] = 1 + sum(size[(c.section, c.path)] for c in below.get(key, []))
+        in_order = sorted(ordinals)
+        for piece in pieces:
+            key = (piece.section, piece.path)
+            held = bisect_right(in_order, piece.last_ordinal) - bisect_left(in_order, piece.ordinal)
+            if held != size[key]:
+                stranger = CorpusContract._first_stranger(piece, below, in_order)
+                raise RefusalError(
+                    f"{piece.section}{piece.path}: ordinal {stranger} lies between its ordinal "
+                    f"and last_ordinal but is not under it"
+                )
         return by_key
+
+    @staticmethod
+    def _first_stranger(
+        piece: PieceRecord, below: dict[tuple[str, str], list[PieceRecord]], in_order: list[int]
+    ) -> int | None:
+        """The first ordinal inside the piece's range that is not the piece or under it."""
+        mine: set[int] = set()
+        todo = [piece]
+        while todo:
+            here = todo.pop()
+            mine.add(here.ordinal)
+            todo.extend(below.get((here.section, here.path), []))
+        start = bisect_left(in_order, piece.ordinal)
+        end = bisect_right(in_order, piece.last_ordinal)
+        return next((n for n in in_order[start:end] if n not in mine), None)
 
     def record_references(
         self, document_id: int, rows: list[tuple], *, provenance: Provenance
@@ -790,7 +836,7 @@ class CorpusContract:
         words alone would run together as one line.
         """
         rows = self.conn.execute(
-            "SELECT id, parent_id, kind, label, heading, own_text FROM piece"
+            "SELECT id, parent_id, ordinal, kind, label, heading, own_text FROM piece"
             " WHERE document_id=? AND ordinal BETWEEN ? AND ? ORDER BY ordinal",
             (piece["document_id"], piece["ordinal"], piece["last_ordinal"]),
         )
@@ -802,6 +848,14 @@ class CorpusContract:
                 here = 0
             else:
                 parent = row["parent_id"]
+                if parent not in depth:
+                    # A row in the range whose parent is not the piece or under it: the store
+                    # was written before record_pieces refused such a batch. Its words would
+                    # be read as this piece's, so refuse instead.
+                    raise RefusalError(
+                        f"the stored pieces of document {piece['document_id']} do not nest "
+                        f"(ordinal {row['ordinal']} is inside the range of another piece)"
+                    )
                 here = depth[parent] + (1 if parent in printed else 0)
             depth[row["id"]] = here
             indent = "    " * here

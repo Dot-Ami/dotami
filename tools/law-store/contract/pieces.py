@@ -33,7 +33,12 @@ Rules this module holds to (each has a check in selftest.py):
   * A Section inside another Section is words the Act QUOTES, not a section it HAS: it stays
     as ``quoted-section`` pieces under the piece that quotes it.
   * An element this walk has no case for is not dropped silently: it becomes an
-    ``other:<Tag>`` piece and is counted in ``BuildResult.unhandled``.
+    ``other:<Tag>`` piece and is counted in ``BuildResult.unhandled``. Its words are every
+    word inside it except its label and notes, which go in their own columns as for any unit.
+  * Two shapes the walk cannot put in order are left to the coverage rule instead of cut:
+    words that follow a child unit, and stray words between units. ``uncovered_sections``
+    finds the sections whose pieces do not add up, and the ingest stores NO pieces for them
+    (the section row stays, and a place inside it is refused as not held).
 
 ``build_pieces`` says nothing about what any piece means for anyone. "Repealed" is only what
 the official file marks.
@@ -170,6 +175,41 @@ def _inline(el: Element, acc: _Acc) -> None:
 def inline_text(el: Element) -> tuple[str, list[tuple[int, int, str]]]:
     acc = _Acc()
     _inline(el, acc)
+    return acc.text()
+
+
+# What an element with no case of its own leaves out of its words: the same things a unit
+# keeps apart from its own words (its label and marginal note in their own columns, a note
+# ABOUT it, a heading, a formula letter, a not-in-force note). Written out here rather than
+# borrowed from the coverage check below, which must share no code with the walk.
+NOT_BODY_WORDS = {
+    "Label",
+    "MarginalNote",
+    "HistoricalNote",
+    "Heading",
+    "FormulaTerm",
+    "RelatedOrNotInForce",
+}
+
+
+def _body(el: Element, acc: _Acc) -> None:
+    if el.text:
+        acc.add(el.text)
+    for child in el:
+        if isinstance(child.tag, str) and child.tag not in NOT_BODY_WORDS:
+            start = acc.n
+            _body(child, acc)
+            if child.tag in SPAN_TAGS:
+                acc.spans.append((start, acc.n, child.tag))
+        if child.tail:  # the tail is the parent's words, kept even after a child left out
+            acc.add(child.tail)
+
+
+def body_text(el: Element) -> tuple[str, list[tuple[int, int, str]]]:
+    """Every word inside an element except its label, notes and headings (see NOT_BODY_WORDS).
+    For an element the walk has no case for: its words are kept, its label is not."""
+    acc = _Acc()
+    _body(el, acc)
     return acc.text()
 
 
@@ -326,16 +366,18 @@ class _Builder:
                 )
             else:
                 # No case for this element. Keep its words as a piece and COUNT it, so a new
-                # element in a file is seen rather than lost.
+                # element in a file is seen rather than lost. Its label (if it has one) goes in
+                # the label column and its marginal note in the heading, as for any unit: own
+                # words never hold either.
                 self.unhandled[tag] += 1
                 counters["other"] += 1
                 self.add(
                     owner,
                     child,
                     "other:" + tag,
-                    "",
+                    label_of(child),
                     f"{{other#{counters['other']}}}",
-                    own=inline_text(child),
+                    own=body_text(child),
                 )
 
     def ordinary(self, el: Element, owner: _Node, counters: Counter) -> None:
@@ -392,7 +434,12 @@ class _Builder:
                 # Same rule as in walk(): no case for it, so keep its words and count it.
                 self.unhandled["FormulaGroup/" + child.tag] += 1
                 self.add(
-                    owner, child, "other:" + child.tag, "", seg + "{other}", own=inline_text(child)
+                    owner,
+                    child,
+                    "other:" + child.tag,
+                    label_of(child),
+                    seg + "{other}",
+                    own=body_text(child),
                 )
 
     def formula_definition(self, el: Element, owner: _Node, n: int) -> None:
@@ -488,6 +535,24 @@ def coverage_words(section_el: Element) -> str:
 
     visit(section_el)
     return compact("".join(out))
+
+
+def uncovered_sections(sources: list[SectionSource], pieces: list[PieceRecord]) -> list[str]:
+    """The labels of the sections whose pieces' own words, in order, are NOT the section's.
+
+    The coverage rule, run per section at ingest time. A shape the walk gets wrong (words that
+    follow a child unit, stray words between units) breaks it, and the ingest then stores no
+    pieces for that section rather than pieces that read the section out of order or lose
+    words. Reads the pieces' columns and the XML, never the walk's own state.
+    """
+    own: dict[str, list[str]] = {}
+    for piece in sorted(pieces, key=lambda p: p.ordinal):
+        own.setdefault(piece.section, []).append(piece.own_text)
+    return [
+        src.label
+        for src in sources
+        if compact("".join(own.get(src.label, []))) != coverage_words(src.node)
+    ]
 
 
 def elements_by_xml_id(root: Element) -> tuple[dict[str, Element], list[str]]:

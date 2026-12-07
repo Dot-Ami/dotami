@@ -60,7 +60,12 @@ python tools/law-store/contract/lookup.py --source ita --label 18 --sub "(12)"
 
 `ingest_xml.py` fetches the Income Tax Act, the Income Tax Regulations and the Canada Business Corporations Act
 from Justice Canada into `law.db`. It cuts each into pieces in the same step: the document, its section rows and
-its pieces are written together, so a refused batch leaves nothing behind. `piece_check.py` fetches the same three
+its pieces are written together, so a refused batch leaves nothing behind. Before they are written, each section's
+pieces are checked against the section: their own words, put back in order, must be the section's words. A section
+that fails (words after a list that the cutting would move, stray words between units) gets no pieces; its row stays,
+a place inside it is refused as not held, and the ingest names it and counts it as `NOT CUT`. A law whose currency
+date is not a calendar date (`YYYY-MM-DD`), or whose file nests its elements too deeply to read, is refused by name
+and nothing of it is stored. `piece_check.py` fetches the same three
 files a second time to compare with, or reads saved copies given as `--xml KEY=FILE`. The `Law store` workflow
 runs every step but the last one on a throw-away store.
 
@@ -81,7 +86,11 @@ store is refused, and the refusal says to build it again.
 
 The reason is always one of a fixed few: the section has no such place; no provision has that label; the stored
 copy is not cut into pieces; the insides of that section are not held; the source is not in the registry; no dated
-document is stored; or the store is of an older shape.
+document is stored; the store is of an older shape; the store or its registry could not be read (a damaged file, a
+missing table, YAML that does not parse); or the command line was not one the look-up reads.
+
+Every refusal, whatever the cause, is one line of JSON and exit 1, never a traceback or a usage message. A value
+that starts with `-` is read as the value (`--sub -x` asks for the place `-x`).
 
 ## What is not covered
 

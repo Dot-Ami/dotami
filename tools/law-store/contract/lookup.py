@@ -30,9 +30,12 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from corpus_contract import (
     DB_PATH,
@@ -55,6 +58,15 @@ REASON_NOT_HELD = "Places inside {label} of {name} are not held."
 REASON_REBUILD = "Build the store with these tools to use it."
 REASON_NO_SOURCE = "source '{source}' is not in the legal-basis registry"
 REASON_NO_DOCUMENT = "no dated document ingested for '{source}'"
+# The store file or the registry is there but cannot be read: garbage, cut short, a folder,
+# a table missing, YAML that does not parse. Fixed words, never the library's own message.
+REASON_DAMAGED = "The store or its registry could not be read. Build the store with these tools again."
+# The command line itself was not one the look-up reads (a missing --label, an unknown option).
+REASON_BAD_ARGUMENTS = "The look-up takes --source, --label and an optional --sub, each with one value."
+
+# The options that take a value. A value that starts with "-" ("--sub -x") would be read by
+# argparse as another option, so each is glued to its value ("--sub=-x") before parsing.
+VALUE_OPTIONS = ("--source", "--label", "--sub")
 
 # A formula letter in a place is square-bracketed: (2)[A](c.3). A caller reading the Act's
 # printed page does not see it, so it is the one thing a hint may add.
@@ -181,12 +193,56 @@ def lookup(
     }
 
 
+class _BadArguments(Exception):
+    """argparse wanted to print a usage error and exit 2; the look-up answers in JSON instead."""
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:  # type: ignore[override]
+        raise _BadArguments(message)
+
+
+class _Unreadable(Exception):
+    """The registry parsed, but not into the shape every reader of it expects."""
+
+
+def _glue_values(argv: list[str]) -> list[str]:
+    """``--sub -x`` becomes ``--sub=-x``: the word after a value option IS its value."""
+    out: list[str] = []
+    i = 0
+    while i < len(argv):
+        if argv[i] in VALUE_OPTIONS and i + 1 < len(argv):
+            out.append(f"{argv[i]}={argv[i + 1]}")
+            i += 2
+        else:
+            out.append(argv[i])
+            i += 1
+    return out
+
+
+def _read_registry(path: Path) -> dict[str, dict]:
+    """The registry, refused as unreadable unless it is a mapping of mappings."""
+    try:
+        registry = load_registry(path)
+    except (AttributeError, TypeError) as exc:  # YAML that parsed into a list or a bare word
+        raise _Unreadable(path) from exc
+    if not isinstance(registry, dict) or not all(
+        isinstance(entry, dict) and isinstance(entry.get("urls") or [], list)
+        for entry in registry.values()
+    ):
+        raise _Unreadable(path)
+    return registry
+
+
 def main(argv: list[str], *, db_path: Path = DB_PATH, registry_path: Path = REGISTRY_PATH) -> int:
     """Print the answer as one line of JSON. Exit 0 when found, 1 for every refusal.
 
-    The two paths are only for a test: the command line always reads the store beside this file.
+    Every way it can fail ends the same way: bad arguments, a store that cannot be read, a
+    registry that does not parse. A caller reads one line of JSON, never a traceback or a
+    usage message. The two paths are only for a test: the command line always reads the store
+    beside this file.
     """
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = _Parser(description=__doc__.splitlines()[0])
     parser.add_argument("--source", required=True, help="registry key: ita, itr, cbca, abca")
     parser.add_argument(
         "--label", required=True, help='provision label, e.g. "20" or "Sch. II Class 50"'
@@ -194,15 +250,20 @@ def main(argv: list[str], *, db_path: Path = DB_PATH, registry_path: Path = REGI
     parser.add_argument(
         "--sub", default=None, help='a place inside the section, e.g. "(1)(a)" or "(2)[A](c.3)"'
     )
-    args = parser.parse_args(argv)
     try:
-        registry = load_registry(registry_path)
+        args = parser.parse_args(_glue_values(list(argv)))
+        registry = _read_registry(registry_path)
         with CorpusContract(db_path, registry_path) as contract:
             result = lookup(contract, registry, args.source, args.label, args.sub)
+    except _BadArguments:
+        result = {"found": False, "reason": REASON_BAD_ARGUMENTS}
     except RefusalError as exc:
         # The contract's own refusal (a store of the old shape, none at all), and the one thing
         # to do about it.
         result = {"found": False, "reason": f"{str(exc).rstrip('.')}. {REASON_REBUILD}"}
+    except (sqlite3.Error, yaml.YAMLError, OSError, UnicodeDecodeError, _Unreadable):
+        # A damaged file: the library's message names pages and offsets, not what to do.
+        result = {"found": False, "reason": REASON_DAMAGED}
     json.dump(result, sys.stdout, ensure_ascii=True)  # ASCII-safe: Windows consoles are cp1252
     sys.stdout.write("\n")
     return 0 if result.get("found") else 1

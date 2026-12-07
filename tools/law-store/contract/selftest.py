@@ -19,6 +19,7 @@ import dataclasses
 import io
 import json
 import re
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -40,6 +41,7 @@ from corpus_contract import (
 )
 from ingest_xml import drop_duplicate_labels, ingest, parse_act
 from pieces import (
+    PieceRecord,
     build_pieces,
     compact,
     coverage_words,
@@ -1105,7 +1107,13 @@ REASON_PATTERNS = [
     # The two refusals the look-up has always had for a source that cannot be read at all.
     r"source '.+' is not in the legal-basis registry",
     r"no dated document ingested for '.+'",
+    # A store or registry that is there but cannot be read, and a command line it cannot read.
+    r"The store or its registry could not be read\. Build the store with these tools again\.",
+    r"The look-up takes --source, --label and an optional --sub, each with one value\.",
 ]
+# The same two, written out whole, for the checks that need the exact words.
+REASON_DAMAGED = "The store or its registry could not be read. Build the store with these tools again."
+REASON_BAD_ARGUMENTS = "The look-up takes --source, --label and an optional --sub, each with one value."
 # Words a reason must never hold: it says where the store has nothing, never a verdict on the
 # law, and never a time (a document's date is its own field, not a sentence).
 FORBIDDEN_IN_REASON = (
@@ -1583,6 +1591,448 @@ def _check_pieces() -> list[bool]:
     return out
 
 
+# ---- edge cases: the hunt of 2026-12-06 ---------------------------------------------------
+#
+# Each check below failed on the code before the fix. The XML here is invented, in the official
+# files' element names, like testdata/widget-act.xml: every word is made up.
+
+WIDGET_NAME = "Widget Act (invented)"
+# A clean second section in every small Act below, so the document still has pieces and a place
+# inside an uncut section is refused as "not held", not as "not cut into pieces".
+CLEAN_SECTION = (
+    "<Section><Label>2</Label><Subsection><Label>(1)</Label><Text>clean words</Text></Subsection></Section>"
+)
+
+
+def _small_act(sections: str, current: str = "2026-03-31") -> bytes:
+    """A tiny invented Act: the given Section elements in a Body, dated `current`."""
+    return (
+        '<Statute xmlns:lims="http://justice.gc.ca/lims" lims:current-date="'
+        + current
+        + '"><Body>'
+        + sections
+        + "</Body></Statute>"
+    ).encode("utf-8")
+
+
+def _lookup_safely(argv: list[str], db: Path, registry: Path) -> tuple[int, list[str], str]:
+    """The command line run as a caller meets it: exit code, stdout lines, stderr. Unlike
+    _run_lookup_main it survives argparse's exit and a traceback, which are what is tested."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = lookup_main(argv, db_path=db, registry_path=registry)
+        except SystemExit as exc:  # argparse's own exit (2 for a usage error)
+            code = exc.code if isinstance(exc.code, int) else 2
+        except Exception as exc:  # a traceback is what a caller would have seen
+            code = -1
+            err.write(f"{type(exc).__name__}: {exc}")
+    return code, out.getvalue().splitlines(), err.getvalue()
+
+
+def _one_json_line(lines: list[str]) -> dict | None:
+    """The answer, when stdout is exactly one line of JSON; None otherwise."""
+    if len(lines) != 1:
+        return None
+    try:
+        answer = json.loads(lines[0])
+    except ValueError:
+        return None
+    return answer if isinstance(answer, dict) else None
+
+
+def _widget_store(tmp: Path) -> tuple[Path, Path]:
+    """A temporary store holding the invented Act, cut into pieces."""
+    db, registry = _build_store(tmp)
+    with CorpusContract(db, registry) as corpus:
+        ingest(corpus, "widget", load_registry(registry)["widget"], WIDGET_XML.read_bytes())
+    return db, registry
+
+
+def _check_lookup_bad_arguments() -> tuple[list[bool], list[dict]]:
+    """A value that starts with "-", and a command line the look-up cannot read: one line of
+    JSON and exit 1, never argparse's usage message and exit 2."""
+    cases = [
+        (["--source", "widget", "--label", "1", "--sub", "-x"], f"Section 1 of {WIDGET_NAME} has no place -x."),
+        (
+            ["--source", "widget", "--label", "1", "--sub", "--help"],
+            f"Section 1 of {WIDGET_NAME} has no place --help.",
+        ),
+        (["--source", "widget", "--label", "-x"], f"no provision labelled '-x' in {WIDGET_NAME}"),
+        (["--source", "-widget", "--label", "1"], "source '-widget' is not in the legal-basis registry"),
+        (["--source", "widget"], REASON_BAD_ARGUMENTS),
+        (["--source", "widget", "--label"], REASON_BAD_ARGUMENTS),
+        (["--source", "widget", "--label", "1", "--bogus", "2"], REASON_BAD_ARGUMENTS),
+    ]
+    answers, bad = [], []
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        db, registry = _widget_store(Path(raw_tmp))
+        for argv, reason in cases:
+            code, lines, err = _lookup_safely(argv, db, registry)
+            answer = _one_json_line(lines)
+            if answer is not None:
+                answers.append(answer)
+            if code != 1 or answer is None or answer.get("found") is not False or answer.get("reason") != reason:
+                bad.append(f"{argv[1:]}: exit {code}, {lines[:1] or err.strip()[-50:]}")
+    return [
+        _check(
+            "look-up command: a value starting with '-', and arguments it cannot read, give one line"
+            " of JSON and exit 1",
+            not bad,
+            "; ".join(bad[:2]),
+        )
+    ], answers
+
+
+def _check_lookup_damaged_stores() -> tuple[list[bool], list[dict]]:
+    """A store or registry that is there but cannot be read: one line of JSON, the fixed
+    sentence, exit 1, never a traceback."""
+
+    def garbage(db: Path, _registry: Path) -> None:
+        db.write_bytes(b"these words are not a database at all")
+
+    def cut_short(db: Path, _registry: Path) -> None:
+        whole = db.read_bytes()
+        db.write_bytes(whole[: len(whole) // 2])
+
+    def a_folder(db: Path, _registry: Path) -> None:
+        db.unlink()
+        db.mkdir()
+
+    def no_piece_table(db: Path, _registry: Path) -> None:
+        conn = sqlite3.connect(db)
+        conn.execute("DROP TABLE piece")  # user_version stays 8
+        conn.commit()
+        conn.close()
+
+    def yaml_unclosed(_db: Path, registry: Path) -> None:
+        registry.write_text("::: [unclosed", encoding="utf-8")
+
+    def yaml_a_list(_db: Path, registry: Path) -> None:
+        registry.write_text("- one\n- two\n", encoding="utf-8")
+
+    def not_utf8(_db: Path, registry: Path) -> None:
+        registry.write_bytes(b"\xff\xfe\x00 sources")
+
+    damages = [garbage, cut_short, a_folder, no_piece_table, yaml_unclosed, yaml_a_list, not_utf8]
+    answers, bad = [], []
+    for damage in damages:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as raw_tmp:
+            db, registry = _widget_store(Path(raw_tmp))
+            damage(db, registry)
+            code, lines, err = _lookup_safely(
+                ["--source", "widget", "--label", "1", "--sub", "(1)"], db, registry
+            )
+            answer = _one_json_line(lines)
+            if answer is not None:
+                answers.append(answer)
+            if code != 1 or answer is None or answer.get("reason") != REASON_DAMAGED:
+                bad.append(f"{damage.__name__}: exit {code}, {lines[:1] or err.strip()[-60:]}")
+    return [
+        _check(
+            f"look-up command: a damaged store or registry ({len(damages)} kinds) gives the fixed"
+            " sentence as one line of JSON, exit 1",
+            not bad,
+            "; ".join(bad[:2]),
+        )
+    ], answers
+
+
+def _piece(section: str, path: str, parent: str | None, ordinal: int, last: int):
+    return PieceRecord(
+        section=section,
+        path=path,
+        parent_path=parent,
+        ordinal=ordinal,
+        last_ordinal=last,
+        level=0 if parent is None else path.count("("),
+        kind="section" if parent is None else "subsection",
+        own_text=f"words {ordinal}",
+    )
+
+
+def _check_piece_ranges() -> tuple[list[bool], list[dict]]:
+    """A piece of another branch inside a piece's ordinal range: refused when written, and
+    refused when read from a store written before that refusal existed."""
+    raw = WIDGET_XML.read_bytes()
+    parsed = parse_act(raw)
+    kept, _ = drop_duplicate_labels(parsed.provisions)
+    xml = Snapshot(currency_raw="2026-03-31", currency_iso="2026-03-31", source_format="xml")
+    # '(2)' hangs under the section but sits inside the range of '(1)'.
+    same_section = [
+        _piece("1", "", None, 1, 4),
+        _piece("1", "(1)", "", 2, 4),
+        _piece("1", "(2)", "", 3, 3),
+        _piece("1", "(1)(a)", "(1)", 4, 4),
+    ]
+    # Section 2's own piece sits inside the range of section 1's.
+    two_sections = [_piece("1", "", None, 1, 3), _piece("1", "(1)", "", 3, 3), _piece("2", "", None, 2, 2)]
+    answers: list[dict] = []
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        db, registry = _build_store(Path(raw_tmp))
+        with CorpusContract(db, registry) as corpus:
+            doc = corpus.record_document(
+                "widget", "https://example.invalid/w", parsed.text, snapshot=xml, provenance=PIECE_PROV
+            )
+            corpus.record_provisions(doc.row_id, kept, provenance=PIECE_PROV)
+            out = [
+                _refused_for(
+                    "a piece of another branch inside a piece's ordinal range",
+                    lambda: corpus.record_pieces(doc.row_id, same_section, provenance=PIECE_PROV),
+                    "is not under it",
+                ),
+                _refused_for(
+                    "another section's piece inside a section's ordinal range",
+                    lambda: corpus.record_pieces(doc.row_id, two_sections, provenance=PIECE_PROV),
+                    "is not under it",
+                ),
+            ]
+            out.append(
+                _check("the two refused batches left no piece behind", corpus.row_counts()["piece"] == 0)
+            )
+            # A store written before the refusal: the same rows put in by hand. (Code without the
+            # refusal has already stored them above, so they are only put in when absent.)
+            section_id = corpus.find_provision(doc.row_id, "1")["id"]
+            ids: dict[str, int] = {}
+            for piece in same_section if corpus.row_counts()["piece"] == 0 else []:
+                cursor = corpus.conn.execute(
+                    "INSERT INTO piece (document_id, provision_id, path, parent_id, ordinal,"
+                    " last_ordinal, level, kind, own_text, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        doc.row_id,
+                        section_id,
+                        piece.path,
+                        ids.get(piece.parent_path) if piece.parent_path is not None else None,
+                        piece.ordinal,
+                        piece.last_ordinal,
+                        piece.level,
+                        piece.kind,
+                        piece.own_text,
+                        "2026-12-06",
+                    ),
+                )
+                ids[piece.path] = int(cursor.lastrowid)
+            try:
+                corpus.piece_text(corpus.find_piece(doc.row_id, "1", "(1)"))
+                read = "answered"
+            except RefusalError:
+                read = "refused"
+            except Exception as exc:  # the crash this guards against
+                read = type(exc).__name__
+            out.append(
+                _check(
+                    "piece_text refuses a range that holds another branch's piece (an old store)",
+                    read == "refused",
+                    read,
+                )
+            )
+        code, lines, err = _lookup_safely(["--source", "widget", "--label", "1", "--sub", "(1)"], db, registry)
+        answer = _one_json_line(lines)
+        if answer is not None:
+            answers.append(answer)
+        out.append(
+            _check(
+                "look-up command: that old store gives a refusal as one line of JSON, exit 1",
+                code == 1
+                and answer is not None
+                and answer.get("found") is False
+                and str(answer.get("reason", "")).endswith("Build the store with these tools to use it."),
+                str(answer.get("reason") if answer else (lines[:1] or err.strip()[-60:])),
+            )
+        )
+    return out, answers
+
+
+def _ingest_small(raw: bytes) -> tuple[str, Path, Path, Path]:
+    """Ingest an invented Act into a new temporary store (the caller removes the folder)."""
+    tmp = Path(tempfile.mkdtemp())
+    db, registry = _build_store(tmp)
+    with CorpusContract(db, registry) as corpus:
+        try:
+            message = ingest(corpus, "widget", load_registry(registry)["widget"], raw)
+        except Exception as exc:  # what the old code did with some of these files
+            message = f"RAISED {type(exc).__name__}"
+    return message, tmp, db, registry
+
+
+def _check_coverage_gate() -> list[bool]:
+    """Words a section's pieces would put out of order or lose: the section gets no pieces, is
+    named by the ingest, and a place inside it is refused as not held. Words of an element with
+    no case carry no label or note."""
+    not_held = f"Places inside 1 of {WIDGET_NAME} are not held."
+    shapes = {
+        "words after a child unit": (
+            "<Section><Label>1</Label><Subsection><Label>(1)</Label><Text>first words</Text>"
+            "<Paragraph><Label>(a)</Label><Text>child words</Text></Paragraph>"
+            "<Text>words after the child</Text></Subsection></Section>"
+        ),
+        "stray words between units": (
+            "<Section><Label>1</Label><Subsection><Label>(1)</Label><Text>first words</Text>"
+            "</Subsection>stray words here</Section>"
+        ),
+    }
+    out = []
+    for name, section in shapes.items():
+        message, tmp, db, registry = _ingest_small(_small_act(section + CLEAN_SECTION))
+        try:
+            reg = load_registry(registry)
+            with CorpusContract(db, registry) as corpus:
+                doc = corpus.latest_document("widget")
+                inside = lookup_module.lookup(corpus, reg, "widget", "1", "(1)") if doc else {}
+                whole = lookup_module.lookup(corpus, reg, "widget", "1") if doc else {}
+                clean = corpus.list_piece_paths(doc["id"], "2") if doc else []
+            out.append(
+                _check(
+                    f"ingest, {name}: the section is named as not cut, gets no pieces, and a place"
+                    " inside it is refused as not held",
+                    "1 sections NOT CUT" in message
+                    and inside.get("found") is False
+                    and inside.get("reason") == not_held
+                    and whole.get("found") is True
+                    and clean == ["", "(1)"],
+                    f"{message[-70:]} | {inside.get('reason')}",
+                )
+            )
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # An element with no case, and a FormulaGroup child with no case, each with a label (and a
+    # note): the words are kept without them, and the section's words still add up.
+    odd = (
+        "<Section><Label>1</Label><Text>lead words</Text>"
+        "<Wrapper><Label>(q)</Label><MarginalNote>a note</MarginalNote><Text>wrapped words</Text></Wrapper>"
+        "<FormulaGroup><Formula><FormulaText>A + B</FormulaText></Formula>"
+        "<Oddity><Label>(k)</Label><Text>odd formula words</Text></Oddity></FormulaGroup></Section>"
+    )
+    raw = _small_act(odd + CLEAN_SECTION)
+    message, tmp, db, registry = _ingest_small(raw)
+    try:
+        with CorpusContract(db, registry) as corpus:
+            rows = [
+                (row["kind"], row["label"], row["heading"], row["own_text"])
+                for row in corpus.conn.execute(
+                    "SELECT kind, label, heading, own_text FROM piece WHERE kind LIKE 'other:%' ORDER BY ordinal"
+                )
+            ]
+            own = "".join(
+                row["own_text"]
+                for row in corpus.conn.execute(
+                    "SELECT own_text FROM piece JOIN provision ON provision.id = piece.provision_id"
+                    " WHERE provision.label='1' ORDER BY piece.ordinal"
+                )
+            )
+        section_el = parse_act(raw).sections[0].node
+        out += [
+            _check(
+                "an element with no case keeps its words without its label or note (label and note in"
+                " their own columns)",
+                rows
+                == [
+                    ("other:Wrapper", "(q)", "a note", "wrapped words"),
+                    ("other:Oddity", "(k)", None, "odd formula words"),
+                ],
+                str(rows),
+            ),
+            _check(
+                "coverage holds for that section, and the ingest cuts it",
+                compact(own) == coverage_words(section_el) and "NOT CUT" not in message,
+                f"{compact(own)!r} vs {coverage_words(section_el)!r}",
+            ),
+        ]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return out
+
+
+def _check_too_deep() -> list[bool]:
+    """Nesting deep enough to exhaust Python's recursion: the law is refused by name, nothing is
+    stored, nothing is raised. A moderately deep file is still cut."""
+    def nested(depth: int) -> str:
+        unit = "<Paragraph><Label>(a)</Label><Text>deep words</Text>"
+        return "<Section><Label>1</Label>" + unit * depth + "</Paragraph>" * depth + "</Section>"
+
+    out = []
+    message, tmp, db, registry = _ingest_small(_small_act(nested(3000) + CLEAN_SECTION))
+    try:
+        with CorpusContract(db, registry) as corpus:
+            counts = corpus.row_counts()
+        out.append(
+            _check(
+                "ingest: a file nested 3,000 units deep is refused by name, with nothing stored",
+                "REFUSED" in message
+                and "too deeply" in message
+                and counts["document"] == counts["provision"] == counts["piece"] == 0,
+                f"{message[-70:]} {counts}",
+            )
+        )
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    message, tmp, db, registry = _ingest_small(_small_act(nested(40) + CLEAN_SECTION))
+    shutil.rmtree(tmp, ignore_errors=True)
+    out.append(
+        _check(
+            "ingest: a file nested 40 deep is still cut",
+            message.startswith("widget: stored") and "NOT CUT" not in message,
+            message[-70:],
+        )
+    )
+    return out
+
+
+def _check_currency_dates() -> list[bool]:
+    """The currency date the file gives must be a calendar date, or the law is refused: a word
+    such as "zzz" sorts after every year and would become the document the look-up serves."""
+    out = []
+    for value in ("zzz", "2026-13-45", "2026-02-30", "26-03-31"):
+        message, tmp, db, registry = _ingest_small(_small_act(CLEAN_SECTION, current=value))
+        try:
+            with CorpusContract(db, registry) as corpus:
+                documents = corpus.row_counts()["document"]
+            out.append(
+                _check(
+                    f"ingest: currency date {value!r} is refused, with nothing stored",
+                    "REFUSED" in message and "not a calendar date" in message and documents == 0,
+                    message[-70:],
+                )
+            )
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    message, tmp, db, registry = _ingest_small(_small_act(CLEAN_SECTION, current="2026-02-28T00:00:00"))
+    try:
+        with CorpusContract(db, registry) as corpus:
+            latest = corpus.latest_document("widget")
+        out.append(
+            _check(
+                "ingest: a real date (with a time after it) is stored as YYYY-MM-DD",
+                latest is not None and latest["currency_iso"] == "2026-02-28",
+                message[-60:],
+            )
+        )
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return out
+
+
+def _check_edge_cases() -> list[bool]:
+    out, answers = _check_lookup_bad_arguments()
+    more, damaged = _check_lookup_damaged_stores()
+    ranges, old_store = _check_piece_ranges()
+    out += more + ranges
+    reasons = [a["reason"] for a in answers + damaged + old_store if not a.get("found")]
+    stray = [r for r in reasons if not _reason_is_a_template(r)]
+    out.append(
+        _check(
+            "look-up: every reason in the edge cases is one of the fixed sentences",
+            len(reasons) >= 15 and not stray,
+            f"{len(reasons)} reasons; stray: {stray[:2]}",
+        )
+    )
+    out += _check_coverage_gate()
+    out += _check_too_deep()
+    out += _check_currency_dates()
+    return out
+
+
 def run() -> int:
     passed: list[bool] = []
     with tempfile.TemporaryDirectory() as raw_tmp:
@@ -1825,6 +2275,7 @@ def run() -> int:
         passed.extend(_check_repeal_flag())
         passed.extend(_check_nested_sections())
         passed.extend(_check_pieces())
+        passed.extend(_check_edge_cases())
 
         # --- schema-version guard -------------------------------------------------
         conn = sqlite3.connect(db)

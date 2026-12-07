@@ -183,6 +183,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the stored text of every Act, every section row, migrations 0001 to 0007, `parse_provisions.py`,
   `extract_references.py`, and every TypeScript file. A store built before this must be built again with these tools
   ([tools/law-store/README.md](tools/law-store/README.md), [law-store.md](docs/architecture/law-store.md)).
+  Since 2026-12-06 a section whose pieces do not add up gets none; bad dates and too-deep or damaged files are refused.
 - **Idea files: the layout, and the code that writes and reads one, with no screen yet** (story S2.5.51, pull request 2,
   tasks 51a and 51c; the maintainer's picks of 2026-11-29). One idea saved as a `.dotami-idea` file of its own, built from
   the backup file's parts with its own first line (`DOTAMI-IDEA`), a header that holds none of the person's words, a
