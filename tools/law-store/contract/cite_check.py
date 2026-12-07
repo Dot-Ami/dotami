@@ -17,6 +17,7 @@ USAGE
     python tools/law-store/contract/cite_check.py ita:85 cbca:146  # specific citations
     python tools/law-store/contract/cite_check.py "ita:18(12)(a)"  # a place inside a section
     python tools/law-store/contract/cite_check.py --receipt        # also write a dated receipt
+    python tools/law-store/contract/cite_check.py --db built/law.db  # a store built at another path
 
 WHAT A PASS DOES AND DOES NOT MEAN
     FOUND     the section exists in the named Act, with the heading shown. That is ALL.
@@ -79,7 +80,7 @@ def split_claim(claim: str) -> tuple[str, str]:
     return (claim, "") if cut < 0 else (claim[:cut], claim[cut:])
 
 
-def audit(claims, controls, write_receipt=False):
+def audit(claims, controls, write_receipt=False, db_path=None):
     lines: list[str] = []
 
     def out(s=""):
@@ -90,7 +91,7 @@ def audit(claims, controls, write_receipt=False):
     out(f"cite_check run {stamp}")
     out("=" * 72)
 
-    with CorpusContract().open() as c:
+    with (CorpusContract(db_path) if db_path else CorpusContract()).open() as c:
         out(f"store row counts: {c.row_counts()}")
         out()
         out("documents actually in the store:")
@@ -179,6 +180,15 @@ def audit(claims, controls, write_receipt=False):
 
 def main(argv: list[str]) -> int:
     write_receipt = "--receipt" in argv
+    argv = list(argv)
+    db_path = None
+    if "--db" in argv:  # a store built elsewhere (build.py --out PATH); else the one beside the tools
+        at = argv.index("--db")
+        if at + 1 >= len(argv):
+            print("--db needs a path")
+            return 2
+        db_path = Path(argv[at + 1])
+        del argv[at : at + 2]
     args = [a for a in argv if not a.startswith("--")]
     if args:
         claims = []
@@ -190,7 +200,7 @@ def main(argv: list[str]) -> int:
             claims.append((source_key, label, "(supplied on the command line)"))
     else:
         claims = DEFAULT_CLAIMS
-    return audit(claims, CONTROLS, write_receipt)
+    return audit(claims, CONTROLS, write_receipt, db_path)
 
 
 if __name__ == "__main__":

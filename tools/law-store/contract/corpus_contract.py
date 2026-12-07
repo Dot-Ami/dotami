@@ -51,7 +51,7 @@ CONFIDENCES = ("verified", "inferred", "guess")
 # Which schema this contract speaks. Named rather than written twice as a literal: the
 # check and its error message drifting apart is the same class of bug as ENTITIES drifting
 # from the provenance CHECK, and this store has already had that one twice.
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 class RefusalError(Exception):
@@ -102,8 +102,8 @@ class ProbeFields:
 class Snapshot:
     """What we know about one fetched version, apart from its text.
 
-    These three always travel together and come from the same fetch, so they are one
-    argument rather than three -- which is what the argument-count rule was pointing at.
+    These travel together and describe the same version, so they are one argument rather
+    than several -- which is what the argument-count rule was pointing at.
     `source_format` records WHICH pipeline produced the row; see `latest_document` for why
     that has to be explicit rather than inferred from dates.
     """
@@ -111,6 +111,9 @@ class Snapshot:
     currency_raw: str = ""
     currency_iso: str = ""
     source_format: str = "html"
+    # The "current to" date the source's own page printed, read by build.py (migration 0009).
+    # Empty means no page was read; it is stored as NULL, never copied from the file's date.
+    page_date: str = ""
 
 
 @dataclass(frozen=True)
@@ -317,7 +320,7 @@ class CorpusContract:
             cursor = self.conn.execute(
                 "INSERT INTO document (source_key, url, kind, jurisdiction, currency_raw,"
                 " currency_iso, text, content_sha256, byte_length, fetched_at, created_at,"
-                " source_format) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                " source_format, page_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     source_key,
                     url,
@@ -331,6 +334,7 @@ class CorpusContract:
                     stamp,
                     stamp,
                     snapshot.source_format,
+                    snapshot.page_date or None,
                 ),
             )
             row_id = int(cursor.lastrowid)
@@ -788,6 +792,16 @@ class CorpusContract:
                 "SELECT 1 FROM provision WHERE document_id=? LIMIT 1", (document_id,)
             ).fetchone()
         )
+
+    def count_rows(self, document_id: int) -> tuple[int, int]:
+        """How many section rows and piece rows one document has: what build.py prints."""
+        sections = self.conn.execute(
+            "SELECT COUNT(*) FROM provision WHERE document_id=?", (document_id,)
+        ).fetchone()[0]
+        pieces = self.conn.execute(
+            "SELECT COUNT(*) FROM piece WHERE document_id=?", (document_id,)
+        ).fetchone()[0]
+        return int(sections), int(pieces)
 
     def has_pieces(self, document_id: int) -> bool:
         return bool(

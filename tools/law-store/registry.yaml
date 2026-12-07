@@ -9,6 +9,13 @@
 # date on the page. That date — not our download date — is what a citation carries.
 
 # `urls` is the citable landing page (and where the currency line lives).
+# `xml_url` is the XML file on the Department of Justice's own site (not an official version); build.py
+# reads it first. `xml_path` is the same file's place in the Department's GitHub copy
+# (github.com/justicecanada/laws-lois-xml), read only when the site cannot be: the GitHub copy
+# can lag the site by months. The build's provenance says which one was read.
+# `xml_id` is the number the file gives itself in its <Identification> (ConsolidatedNumber for an Act,
+# InstrumentNumber for a regulation); build.py refuses a file that names another number, so a
+# wrong file is never stored under this law's name.
 # `text_url` is where the actual body of the law is, when they differ -- verified
 # 2026-08-14: the CBCA landing page is a 4 KB table of contents with no statutory text,
 # while FullText.html is 474 KB and carries the same currency line. Storing the landing
@@ -16,7 +23,9 @@
 
 sources:
   ita:
+    xml_url: https://laws-lois.justice.gc.ca/eng/XML/I-3.3.xml
     xml_path: eng/acts/I-3.3.xml
+    xml_id: I-3.3
     key: ita
     name: Income Tax Act (Canada)
     citation: R.S.C., 1985, c. 1 (5th Supp.)
@@ -30,8 +39,9 @@ sources:
       which lets anyone reproduce them without charge or asking, "provided due diligence is
       exercised in ensuring the accuracy of the materials reproduced and the reproduction is
       not represented as an official version" (the order's own words; this file paraphrased
-      them as "reasonable care" until 2026-12). The XML files the builder reads
-      (github.com/justicecanada/laws-lois-xml) are also published under the Open Government
+      them as "reasonable care" until 2026-12). The XML files the builder reads (from the
+      Department's own site, `xml_url`, or its copy at github.com/justicecanada/laws-lois-xml,
+      `xml_path`, when the site cannot be read) are also published under the Open Government
       Licence - Canada, which asks for its own credit line.
     licence: Reproduction of Federal Law Order (SI/97-5); Open Government Licence - Canada (the XML files)
     official_version: false
@@ -44,7 +54,9 @@ sources:
       on 2026-04-01". Amendments land on a budget cycle — this source WILL move.
 
   cbca:
+    xml_url: https://laws-lois.justice.gc.ca/eng/XML/C-44.xml
     xml_path: eng/acts/C-44.xml
+    xml_id: C-44
     key: cbca
     name: Canada Business Corporations Act
     citation: R.S.C., 1985, c. C-44
@@ -63,7 +75,9 @@ sources:
     currency_selector: "Act current to"
 
   itr:
+    xml_url: https://laws-lois.justice.gc.ca/eng/XML/C.R.C.,_c._945.xml
     xml_path: eng/regulations/C.R.C.,_c._945.xml
+    xml_id: "C.R.C., c. 945"
     key: itr
     name: Income Tax Regulations
     citation: C.R.C., c. 945

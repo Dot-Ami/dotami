@@ -2,13 +2,15 @@ r"""piece_check -- prove the stored pieces of the real federal laws, against the
 
     python tools/law-store/contract/piece_check.py
     python tools/law-store/contract/piece_check.py --xml itr=saved/C.R.C.,_c._945.xml
+    python tools/law-store/contract/piece_check.py --db built/law.db --xml ita=kept/ita.xml
 
 The selftest proves the piece-cutting on an invented Act. This proves it on the three real
 laws (``ita``, ``cbca``, ``itr``), which hold shapes the invented one cannot: three repeated
 places, plain-text repeal notices, labels like ``3000 to 3002``. It needs a store already built
-by ``ingest_xml.py``, and the official XML to compare against: fetched the way the ingest
-fetches it, or read from a saved file given with ``--xml KEY=FILE`` (used for a run that must
-not touch the network).
+by ``build.py`` (``--db PATH``, else the store beside these tools), and the official XML to
+compare against: read the way the build reads it (``ingest_xml.fetch_official``: the
+Department's own site, else its GitHub copy), or from a saved file given with
+``--xml KEY=FILE`` (``build.py --keep`` writes the very files it built from).
 
 A source with no document, or a document with section rows and no pieces, is a FAILURE, never
 a skip: a check that passes because there was nothing to check proves nothing. So is an XML
@@ -50,8 +52,8 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from corpus_contract import CorpusContract, RefusalError, load_registry  # noqa: E402
-from ingest_xml import _fetch, parse_act  # noqa: E402  (_fetch: the ingest's one network call)
+from corpus_contract import DB_PATH, CorpusContract, RefusalError, load_registry  # noqa: E402
+from ingest_xml import fetch_official, parse_act  # noqa: E402  (the build's own read of a file)
 from lookup import lookup  # noqa: E402
 from pieces import (  # noqa: E402
     compact,
@@ -117,13 +119,16 @@ class Report:
 
 
 def _read_xml(key: str, entry: dict, saved: dict[str, Path]) -> tuple[bytes | None, str]:
-    """The official XML: a saved file when one was given, else fetched as the ingest does."""
+    """The official XML: a saved file when one was given, else read the way the build reads it."""
     if key in saved:
         try:
             return saved[key].read_bytes(), ""
         except OSError as exc:
             return None, f"cannot read {saved[key]}: {exc}"
-    return _fetch(key, entry)
+    fetched = fetch_official(key, entry)
+    if fetched.raw is not None:
+        print(f"  --  {key}: the file to compare with was read from {fetched.origin.url}")
+    return fetched.raw, fetched.why
 
 
 def _last_ordinals_hold(rows) -> list[str]:
@@ -421,11 +426,11 @@ def _named_cases(report: Report, corpus, registry: dict, docs: dict) -> None:
         )
 
 
-def audit(saved: dict[str, Path]) -> int:
+def audit(saved: dict[str, Path], db_path: Path = DB_PATH) -> int:
     report = Report()
     registry = load_registry()
     docs: dict = {}
-    with CorpusContract() as corpus:
+    with CorpusContract(db_path) as corpus:
         for key in LAWS:
             print()
             doc = corpus.latest_document(key) if key in registry else None
@@ -456,16 +461,20 @@ def audit(saved: dict[str, Path]) -> int:
 
 def main(argv: list[str]) -> int:
     saved: dict[str, Path] = {}
+    db_path = DB_PATH
     args = list(argv)
     while args:
         arg = args.pop(0)
+        if arg == "--db" and args:
+            db_path = Path(args.pop(0))
+            continue
         if arg != "--xml" or not args or "=" not in args[0]:
-            print("usage: piece_check.py [--xml KEY=FILE ...]", file=sys.stderr)
+            print("usage: piece_check.py [--db PATH] [--xml KEY=FILE ...]", file=sys.stderr)
             return 2
         key, _, name = args.pop(0).partition("=")
         saved[key] = Path(name)
     try:
-        return audit(saved)
+        return audit(saved, db_path)
     except RefusalError as exc:
         print(f"FAIL  the store could not be opened: {exc}")
         print("RESULT FAILED")

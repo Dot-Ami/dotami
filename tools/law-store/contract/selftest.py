@@ -23,6 +23,8 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -1103,6 +1105,7 @@ REASON_PATTERNS = [
     r"The stored copy of .+ is not cut into pieces, so a place inside a section cannot be"
     r" looked up\.",
     r"Places inside .+ of .+ are not held\.",
+    r"The stored copy of .+ has no sections, so nothing in it can be looked up\.",
     r".+ Build the store with these tools to use it\.",
     # The two refusals the look-up has always had for a source that cannot be read at all.
     r"source '.+' is not in the legal-basis registry",
@@ -1431,9 +1434,9 @@ def _check_lookup_other_stores() -> tuple[list[bool], list[dict]]:
                 )
             )
         # A store of the old shape: the contract refuses to open it, and the look-up says so
-        # and says what to do.
+        # and says what to do. Version 8 is the shape before the page date (migration 0009).
         conn = sqlite3.connect(db)
-        conn.execute("PRAGMA user_version=7")
+        conn.execute("PRAGMA user_version=8")
         conn.commit()
         conn.close()
         code, answer, _ = _run_lookup_main(
@@ -1446,7 +1449,7 @@ def _check_lookup_other_stores() -> tuple[list[bool], list[dict]]:
                 code == 1
                 and answer["found"] is False
                 and answer["reason"]
-                == "store is schema v7, this contract speaks v8."
+                == "store is schema v8, this contract speaks v9."
                 " Build the store with these tools to use it.",
                 str(answer.get("reason")),
             )
@@ -1701,7 +1704,7 @@ def _check_lookup_damaged_stores() -> tuple[list[bool], list[dict]]:
 
     def no_piece_table(db: Path, _registry: Path) -> None:
         conn = sqlite3.connect(db)
-        conn.execute("DROP TABLE piece")  # user_version stays 8
+        conn.execute("DROP TABLE piece")  # user_version stays 9
         conn.commit()
         conn.close()
 
@@ -2018,7 +2021,8 @@ def _check_edge_cases() -> list[bool]:
     more, damaged = _check_lookup_damaged_stores()
     ranges, old_store = _check_piece_ranges()
     out += more + ranges
-    reasons = [a["reason"] for a in answers + damaged + old_store if not a.get("found")]
+    half_loaded = _half_loaded_answers()
+    reasons = [a["reason"] for a in answers + damaged + old_store + half_loaded if not a.get("found")]
     stray = [r for r in reasons if not _reason_is_a_template(r)]
     out.append(
         _check(
@@ -2030,6 +2034,807 @@ def _check_edge_cases() -> list[bool]:
     out += _check_coverage_gate()
     out += _check_too_deep()
     out += _check_currency_dates()
+    return out
+
+
+# --- C1: one build, two dates, honest exit codes ------------------------------------------
+#
+# Every check below runs inside _guarded, so on code that lacks what it tests (no build.py, no
+# page_date, no run()) it is a named FAIL, not a crash that hides the other checks.
+
+REASON_NO_PROVISIONS = "The stored copy of {name} has no sections, so nothing in it can be looked up."
+
+# Two invented federal laws, an invented provincial one read from HTML, and an index that is
+# registered as not ingestible. No address here is real: every read goes to _network below.
+BUILD_REGISTRY_YAML = """sources:
+  alpha:
+    key: alpha
+    name: Alpha Act (invented)
+    kind: structure
+    jurisdiction: CA
+    urls:
+      - https://example.invalid/alpha/
+    currency_selector: "Act current to"
+    xml_url: https://example.invalid/XML/alpha.xml
+    xml_path: eng/acts/alpha.xml
+    xml_id: A-1
+  beta:
+    key: beta
+    name: Beta Regulations (invented)
+    kind: structure
+    jurisdiction: CA
+    urls:
+      - https://example.invalid/beta/
+    currency_selector: "Regulations are current to"
+    xml_url: https://example.invalid/XML/beta.xml
+    xml_path: eng/regulations/beta.xml
+    xml_id: "B.R.C., c. 2"
+  province:
+    key: province
+    name: Provincial Act (invented)
+    kind: structure
+    jurisdiction: CA-AB
+    urls:
+      - https://example.invalid/province
+    text_url: https://example.invalid/province/text
+    currency_selector: "Current as of"
+  index:
+    key: index
+    name: An index page (invented)
+    kind: interpretation
+    jurisdiction: CA
+    urls:
+      - https://example.invalid/index
+    ingestible: false
+"""
+GITHUB = "https://raw.githubusercontent.com/justicecanada/laws-lois-xml/main/"
+ALPHA_PAGE, BETA_PAGE = "https://example.invalid/alpha/", "https://example.invalid/beta/"
+ALPHA_XML, BETA_XML = "https://example.invalid/XML/alpha.xml", "https://example.invalid/XML/beta.xml"
+TWO_SECTIONS = (
+    "<Section><Label>1</Label><Subsection><Label>(1)</Label><Text>first words</Text></Subsection>"
+    "<Subsection><Label>(2)</Label><Text>second words</Text></Subsection></Section>" + CLEAN_SECTION
+)
+
+
+def _federal(sections: str, current: str, number: str, *, regulation: bool = False) -> bytes:
+    """A small invented federal file that names itself, as the real ones do, in <Identification>:
+    an Act by its consolidated number, a regulation by its instrument number."""
+    if regulation:
+        root, ident = "Regulation", f"<InstrumentNumber>{number}</InstrumentNumber>"
+    else:
+        root, ident = "Statute", f"<Chapter><ConsolidatedNumber>{number}</ConsolidatedNumber></Chapter>"
+    return (
+        f'<{root} xmlns:lims="http://justice.gc.ca/lims" lims:current-date="{current}">'
+        f"<Identification><ShortTitle>Invented</ShortTitle>{ident}</Identification>"
+        f"<Body>{sections}</Body></{root}>"
+    ).encode("utf-8")
+
+
+def _alpha(current: str = "2026-03-31", sections: str = TWO_SECTIONS) -> bytes:
+    return _federal(sections, current, "A-1")
+
+
+def _beta(current: str = "2026-04-30", sections: str = CLEAN_SECTION) -> bytes:
+    return _federal(sections, current, "B.R.C., c. 2", regulation=True)
+
+def _page(line: str) -> bytes:
+    """An invented landing page with one "current to" line in it."""
+    return f"<html><body><h1>Invented</h1><p>{line} and last amended on 2026-01-02</p></body></html>".encode()
+
+
+class _FakeResponse:
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def read(self, n: int = -1) -> bytes:
+        return self._body if n is None or n < 0 else self._body[:n]
+
+    def __enter__(self) -> "_FakeResponse":
+        return self
+
+    def __exit__(self, *_exc: object) -> bool:
+        return False
+
+
+@contextlib.contextmanager
+def _network(answers: dict):
+    """Stands in for the network: each address answers bytes, raises, or (a list) answers in
+    turn. Any other address fails as unreachable, so the selftest never reads the real one.
+    Patches urllib itself, so old and new code are both caught by it."""
+    real = urllib.request.urlopen
+    asked: list[str] = []
+
+    def fake(request, timeout=None):  # noqa: ARG001 -- same shape as urlopen
+        url = getattr(request, "full_url", request)
+        asked.append(url)
+        answer = answers.get(url, urllib.error.URLError("no network in the selftest"))
+        if isinstance(answer, list):
+            answer = answer.pop(0) if len(answer) > 1 else answer[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return _FakeResponse(answer)
+
+    urllib.request.urlopen = fake
+    try:
+        yield asked
+    finally:
+        urllib.request.urlopen = real
+
+
+def _guarded(name: str, fn) -> bool:
+    """fn() -> (ok, detail). An exception is a FAIL with its name, never a crash."""
+    try:
+        ok, detail = fn()
+    except Exception as exc:  # what the code before C1 does with most of these
+        ok, detail = False, f"raised {type(exc).__name__}: {str(exc)[:80]}"
+    return _check(name, ok, detail)
+
+
+def _good_network(**changes) -> dict:
+    """Both invented laws reachable on the site, their pages current to a date after the files'."""
+    answers = {
+        ALPHA_PAGE: _page("Act current to 2026-04-30"),
+        BETA_PAGE: _page("Regulations are current to 2026-04-30"),
+        ALPHA_XML: _alpha(),
+        BETA_XML: _beta(),
+    }
+    answers.update(changes)
+    return answers
+
+
+def _run_build(tmp: Path, answers: dict, argv: list[str] | None = None, patch=None,
+               registry_text: str = BUILD_REGISTRY_YAML):
+    """Run build.py's build() against invented sources. (exit, printed lines, out path, asked)."""
+    import build as build_module  # imported here: before C1 there is no build.py
+
+    registry = tmp / "build-registry.yaml"
+    registry.write_text(registry_text, encoding="utf-8")
+    out = tmp / "built" / "law.db"
+    out.parent.mkdir(exist_ok=True)
+    opts = build_module.parse_args(["--out", str(out), *(argv or [])])
+    lines: list[str] = []
+    real = build_module.ingest_checked
+    if patch is not None:
+        build_module.ingest_checked = patch(real)
+    try:
+        with _network(answers) as asked:
+            code = build_module.build(opts, registry_path=registry, say=lines.append)
+    finally:
+        build_module.ingest_checked = real
+    return code, lines, out, asked
+
+
+def _failed_cleanly(code: int, lines: list[str], out: Path, saying: str) -> tuple[bool, str]:
+    """Exit 1, the reason named, nothing at the finished path, the store left as .failed."""
+    failed = out.with_name(out.name + ".failed")
+    partial = out.with_name(out.name + ".partial")
+    ok = (
+        code == 1
+        and any(saying in line for line in lines)
+        and not out.exists()
+        and failed.exists()
+        and not partial.exists()
+    )
+    named = [line for line in lines if saying in line] or lines[-3:]
+    return ok, f"exit {code}, finished store there: {out.exists()}, .failed: {failed.exists()}; {named[:1]}"
+
+
+def _in_tmp(fn):
+    """Runs fn(tmp) in a fresh folder that is removed afterwards."""
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        return fn(tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+_TIME_OF_DAY = re.compile(r"\b\d{1,2}:\d{2}\b|T\d{2}:\d{2}|recorded_?at", re.IGNORECASE)
+
+
+def _check_build() -> list[bool]:
+    out: list[bool] = []
+    all_lines: list[str] = []
+
+    def happy(tmp: Path):
+        code, lines, built, _ = _run_build(tmp, _good_network())
+        all_lines.extend(lines)
+        reg = load_registry(tmp / "build-registry.yaml")
+        with CorpusContract(built, tmp / "build-registry.yaml") as corpus:
+            answer = lookup_module.lookup(corpus, reg, "alpha", "1", "(2)")
+            prov = corpus.provenance_for("document", corpus.latest_document("alpha")["id"])
+        alpha = next((line for line in lines if line.startswith("alpha:")), "")
+        ok = (
+            code == 0
+            and built.exists()
+            and not built.with_name("law.db.partial").exists()
+            and not built.with_name("law.db.failed").exists()
+            and "page date 2026-04-30 (read from the page before and after the file)" in alpha
+            and "file date 2026-03-31" in alpha
+            and "2 sections" in alpha
+            and "file from laws-lois" not in alpha  # the invented site is not named as Justice's
+            and ALPHA_XML in alpha
+            and answer["found"] is True
+            and answer["pageDate"] == "2026-04-30"
+            and answer["fileDate"] == "2026-03-31"
+            and answer["documentCurrency"] == "2026-03-31"
+            and prov[0]["source_ref"] == ALPHA_XML
+            and "own site" in (prov[0]["note"] or "")
+            and "byte-identical" not in (prov[0]["note"] or "")
+        )
+        return ok, f"exit {code}; {alpha[:110]}"
+
+    out.append(_guarded("build: every source stored, dated from its page; the look-up gives pageDate and"
+                        " fileDate", lambda: _in_tmp(happy)))
+
+    def left_out(tmp: Path):
+        code, lines, _, _ = _run_build(tmp, _good_network())
+        province = [line for line in lines if line.startswith("province:")]
+        index = [line for line in lines if line.startswith("index:")]
+        ok = code == 0 and province and "NOT BUILT YET" in province[0] and index and "not ingestible" in index[0]
+        return bool(ok), f"{province[:1]} {index[:1]}"
+
+    out.append(_guarded("build: the provincial (HTML) source is named as not built yet, not silently left out",
+                        lambda: _in_tmp(left_out)))
+
+    def existing(tmp: Path):
+        target = tmp / "built" / "law.db"
+        target.parent.mkdir()
+        target.write_bytes(b"an earlier store")
+        code, lines, _, asked = _run_build(tmp, _good_network())
+        ok = code == 1 and target.read_bytes() == b"an earlier store" and not asked
+        return ok, f"exit {code}, network reads {len(asked)}; {lines[:1]}"
+
+    out.append(_guarded("build: refuses a path that exists, reads nothing, leaves the file as it was",
+                        lambda: _in_tmp(existing)))
+
+    def fallback(tmp: Path):
+        answers = _good_network(
+            **{ALPHA_XML: urllib.error.HTTPError(ALPHA_XML, 503, "unavailable", {}, None),
+               GITHUB + "eng/acts/alpha.xml": _alpha()}
+        )
+        code, lines, built, _ = _run_build(tmp, answers)
+        with CorpusContract(built, tmp / "build-registry.yaml") as corpus:
+            prov = corpus.provenance_for("document", corpus.latest_document("alpha")["id"])
+        note = prov[0]["note"] or ""
+        alpha = next((line for line in lines if line.startswith("alpha:")), "")
+        ok = (code == 0 and "GitHub copy" in alpha and prov[0]["source_ref"].startswith(GITHUB)
+              and "GitHub copy" in note and "503" in note and "byte-identical" not in note)
+        return ok, f"exit {code}; {note[:100]}"
+
+    out.append(_guarded("build: the site fails, the GitHub copy is read, and provenance says so and why",
+                        lambda: _in_tmp(fallback)))
+
+    def dropped(tmp: Path):
+        def patch(real):
+            def skip_alpha(corpus, key, *args, **kwargs):
+                if key == "alpha":
+                    return True, "alpha: (planted) reported stored, and never written"
+                return real(corpus, key, *args, **kwargs)
+            return skip_alpha
+        code, lines, built, _ = _run_build(tmp, _good_network(), patch=patch)
+        all_lines.extend(lines)
+        return _failed_cleanly(code, lines, built, "alpha: no dated document for it is in the store")
+
+    out.append(_guarded("build (planted): a source dropped from the build is found missing, exit 1, .failed",
+                        lambda: _in_tmp(dropped)))
+
+    def no_date(tmp: Path):
+        code, lines, built, _ = _run_build(tmp, _good_network(**{ALPHA_PAGE: _page("Act as published")}))
+        all_lines.extend(lines)
+        return _failed_cleanly(code, lines, built, "shows no 'Act current to' date")
+
+    out.append(_guarded("build (planted): a page with no date fails the build, exit 1, .failed",
+                        lambda: _in_tmp(no_date)))
+
+    def moved(tmp: Path):
+        pages = [_page("Act current to 2026-04-30"), _page("Act current to 2026-05-15")]
+        code, lines, built, _ = _run_build(tmp, _good_network(**{ALPHA_PAGE: pages}))
+        all_lines.extend(lines)
+        return _failed_cleanly(code, lines, built, "changed while the file was read (before 2026-04-30,"
+                                                   " after 2026-05-15)")
+
+    out.append(_guarded("build (planted): the page's date differs before and after the file, exit 1",
+                        lambda: _in_tmp(moved)))
+
+    def later_file(tmp: Path):
+        code, lines, built, _ = _run_build(
+            tmp, _good_network(**{BETA_XML: _beta(current="2026-05-01")})
+        )
+        all_lines.extend(lines)
+        return _failed_cleanly(code, lines, built, "beta: the file says current to 2026-05-01, later than"
+                                                   " its page's 2026-04-30")
+
+    out.append(_guarded("build (planted): a file dated after its page is refused, exit 1",
+                        lambda: _in_tmp(later_file)))
+
+    def unreachable(tmp: Path):
+        code, lines, built, _ = _run_build(tmp, _good_network(**{ALPHA_XML: urllib.error.URLError("down")}))
+        all_lines.extend(lines)
+        ok, detail = _failed_cleanly(code, lines, built, "alpha: UNREACHABLE")
+        named = [line for line in lines if "alpha: UNREACHABLE" in line]
+        both = bool(named) and ALPHA_XML in named[0] and GITHUB + "eng/acts/alpha.xml" in named[0]
+        return ok and both, detail
+
+    out.append(_guarded("build: a file neither the site nor the GitHub copy gives fails, both named",
+                        lambda: _in_tmp(unreachable)))
+
+    def zero_sections(tmp: Path):
+        code, lines, built, _ = _run_build(tmp, _good_network(**{BETA_XML: _beta(sections="")}))
+        return _failed_cleanly(code, lines, built, "beta: parsed 0 sections")
+
+    out.append(_guarded("build: a file of 0 sections fails the build by name", lambda: _in_tmp(zero_sections)))
+
+    def saved(tmp: Path):
+        folder = tmp / "private-folder"
+        folder.mkdir()
+        alpha_file = folder / "alpha-copy.xml"
+        alpha_file.write_bytes(_alpha())
+        beta_file = folder / "beta-copy.xml"
+        beta_file.write_bytes(_beta())
+        # Only beta's page may be read; nothing of alpha's, and neither file.
+        answers = {BETA_PAGE: _page("Regulations are current to 2026-04-30")}
+        code, lines, built, asked = _run_build(
+            tmp, answers,
+            ["--saved", f"alpha={alpha_file}", "--page-date", "alpha=2026-04-30", f"--saved=beta={beta_file}"],
+        )
+        with CorpusContract(built, tmp / "build-registry.yaml") as corpus:
+            prov = corpus.provenance_for("document", corpus.latest_document("alpha")["id"])
+        alpha = next((line for line in lines if line.startswith("alpha:")), "")
+        beta = next((line for line in lines if line.startswith("beta:")), "")
+        ok = (
+            code == 0
+            and asked == [BETA_PAGE]
+            and "given on the command line" in alpha
+            and "read from the page once" in beta
+            and prov[0]["source_ref"] == "saved:alpha-copy.xml"
+            and "private-folder" not in (prov[0]["note"] or "") + prov[0]["source_ref"]
+        )
+        return ok, f"exit {code}, read {asked}; {alpha[:80]}"
+
+    out.append(_guarded("build --saved: no read of a saved file; its page date given or read once, and said",
+                        lambda: _in_tmp(saved)))
+
+    def keep(tmp: Path):
+        kept = tmp / "kept"
+        code, _lines, _, _ = _run_build(tmp, _good_network(), ["--keep", str(kept)])
+        ok = code == 0 and (kept / "alpha.xml").read_bytes() == _alpha()
+        return ok, f"exit {code}"
+
+    out.append(_guarded("build --keep: writes the very bytes each law was built from", lambda: _in_tmp(keep)))
+
+    def bad_command_lines():
+        import build as build_module
+
+        wrong = []
+        for argv in (["--saved", "alpha=x.xml"], ["--out", "x.db", "--page-date", "alpha=2026-04-30"],
+                     ["--out", "x.db", "--saved", "alpha=x", "--page-date", "alpha=2026-02-30"],
+                     ["--out", "x.db", "--bogus"]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                if build_module.main(argv) != 2:
+                    wrong.append(argv)
+        return not wrong, f"not exit 2: {wrong[:1]}"
+
+    out.append(_guarded("build: a command line it cannot read exits 2 (no --out, a page date with no saved"
+                        " file, a bad date, an unknown option)", bad_command_lines))
+
+    def no_times():
+        timed = [line for line in all_lines if _TIME_OF_DAY.search(line)]
+        return bool(all_lines) and not timed, f"{len(all_lines)} lines; timed: {timed[:1]}"
+
+    out.append(_guarded("build: nothing it prints holds a time of day or recorded_at (NO TIMES)", no_times))
+    return out
+
+
+def _planted_ingest(store):
+    """A stand-in for ingest_checked that stores alpha its own way (store(corpus, page_date)) and
+    reports it stored, so only the build's own end check can find what is missing."""
+
+    def patch(real):
+        def planted(corpus, key, *args, **kwargs):
+            if key != "alpha":
+                return real(corpus, key, *args, **kwargs)
+            return store(real, corpus, key, args, kwargs)
+        return planted
+
+    return patch
+
+
+def _bare_document(corpus, page_date: str) -> int:
+    """An alpha document with a date and a page date, and nothing under it."""
+    receipt = corpus.record_document(
+        "alpha", ALPHA_XML, "1 (1) planted words",
+        snapshot=Snapshot(currency_raw="2026-03-31", currency_iso="2026-03-31", source_format="xml",
+                          page_date=page_date),
+        provenance=PROV,
+    )
+    return receipt.row_id
+
+
+def _check_build_end_check() -> list[bool]:
+    """The build's last step reads each source back from the store. Each way a source can be
+    half there must be named by that step itself, not by the ingest's report."""
+    out: list[bool] = []
+
+    def no_sections(real, corpus, key, args, kwargs):
+        _bare_document(corpus, kwargs["page_date"])
+        return True, "alpha: (planted) stored with no section rows"
+
+    def no_pieces(real, corpus, key, args, kwargs):
+        doc_id = _bare_document(corpus, kwargs["page_date"])
+        corpus.record_provisions(doc_id, [("1", "planted", 0, 20, 0)], provenance=PROV)
+        return True, "alpha: (planted) stored with section rows and no pieces"
+
+    def no_page_date(real, corpus, key, args, kwargs):
+        return real(corpus, key, *args, **{**kwargs, "page_date": ""})
+
+    for name, store, saying in (
+        ("a document with no section rows", no_sections, "alpha: its document has no section rows"),
+        ("a document with sections and no pieces", no_pieces, "alpha: its document has no pieces"),
+        ("a document stored with no page date", no_page_date, "alpha: its document carries no page date"),
+    ):
+        def case(tmp: Path, store=store, saying=saying):
+            code, lines, built, _ = _run_build(tmp, _good_network(), patch=_planted_ingest(store))
+            return _failed_cleanly(code, lines, built, saying)
+
+        out.append(_guarded(f"build (planted): {name}, reported stored, is found by the end check, exit 1",
+                            lambda case=case: _in_tmp(case)))
+    return out
+
+
+# What the real registry must say for each federal law: the Department's own file, and the number
+# the file gives itself. A missing xml_url would fall back to the GitHub copy without a word.
+FEDERAL_FILES = {"ita": "I-3.3", "cbca": "C-44", "itr": "C.R.C., c. 945"}
+JUSTICE_XML = "https://laws-lois.justice.gc.ca/eng/XML/"
+
+
+def _check_real_registry() -> list[bool]:
+    def reads():
+        import build as build_module
+        from corpus_contract import REGISTRY_PATH
+
+        registry = load_registry(REGISTRY_PATH)
+        wrong = []
+        for key, number in FEDERAL_FILES.items():
+            entry = registry.get(key) or {}
+            url = entry.get("xml_url") or ""
+            # The file on the site is named after the law's number ("C.R.C.,_c._945.xml").
+            if url != JUSTICE_XML + number.replace(" ", "_") + ".xml":
+                wrong.append(f"{key}: xml_url {url!r}")
+            if str(entry.get("xml_id", "")) != number:
+                wrong.append(f"{key}: xml_id {entry.get('xml_id')!r}")
+            if not str(entry.get("xml_path", "")).endswith("/" + url.rsplit("/", 1)[-1]):
+                wrong.append(f"{key}: xml_path {entry.get('xml_path')!r} is not the same file")
+            if build_module.check_entry(key, entry):
+                wrong.append(f"{key}: {build_module.check_entry(key, entry)}")
+        built = sorted(build_module.xml_sources(registry))
+        if built != sorted(FEDERAL_FILES):
+            wrong.append(f"the build reads {built}")
+        return not wrong, "; ".join(wrong)[:150]
+
+    return [_guarded("registry: each federal law has its xml_url on laws-lois.justice.gc.ca/eng/XML/ and the"
+                     " xml_id its file names itself by", reads)]
+
+
+def _check_build_identity_and_cleanup() -> list[bool]:
+    out: list[bool] = []
+
+    def swapped(tmp: Path):
+        # The site answers alpha's address with beta's file: a wrong law, not a wrong date.
+        code, lines, built, _ = _run_build(tmp, _good_network(**{ALPHA_XML: _beta()}))
+        return _failed_cleanly(code, lines, built, "alpha: the file is not Alpha Act (invented): its"
+                                                   " Identification names B.R.C., c. 2")
+
+    out.append(_guarded("build (planted): another law's file under a key is refused by name, exit 1",
+                        lambda: _in_tmp(swapped)))
+
+    def twice(tmp: Path):
+        alpha_file = tmp / "alpha-copy.xml"
+        alpha_file.write_bytes(_alpha())
+        argv = ["--saved", f"alpha={alpha_file}", "--page-date", "alpha=2026-04-30",
+                "--saved", f"beta={alpha_file}", "--page-date", "beta=2026-04-30"]
+        code, lines, built, _ = _run_build(tmp, {}, argv)
+        return _failed_cleanly(code, lines, built, "beta: the file is not Beta Regulations (invented): its"
+                                                   " Identification names A-1")
+
+    out.append(_guarded("build --saved (planted): one law's file given for two keys is refused for the other",
+                        lambda: _in_tmp(twice)))
+
+    def nameless(tmp: Path):
+        code, lines, built, _ = _run_build(tmp, _good_network(**{ALPHA_XML: _small_act(TWO_SECTIONS)}))
+        return _failed_cleanly(code, lines, built, "alpha: the file is not Alpha Act (invented): its"
+                                                   " Identification names no number")
+
+    out.append(_guarded("build (planted): a file that names no number is refused", lambda: _in_tmp(nameless)))
+
+    def entry_without(field_line: str, saying: str):
+        def case(tmp: Path):
+            text = BUILD_REGISTRY_YAML.replace(field_line, "")
+            code, lines, built, asked = _run_build(tmp, _good_network(), registry_text=text)
+            ok, detail = _failed_cleanly(code, lines, built, saying)
+            return ok and BETA_XML not in asked and GITHUB + "eng/regulations/beta.xml" not in asked, detail
+        return case
+
+    out.append(_guarded("build (planted): an entry with no xml_url is refused before any read, not read from"
+                        " GitHub", lambda: _in_tmp(entry_without(
+                            "    xml_url: https://example.invalid/XML/beta.xml\n", "beta: no xml_url registered"))))
+    out.append(_guarded("build (planted): an entry with no xml_id is refused before any read", lambda: _in_tmp(
+        entry_without('    xml_id: "B.R.C., c. 2"\n', "beta: no xml_id registered"))))
+
+    def stray_date(tmp: Path):
+        # A "current to" line with no date, and a later date close by: never the date to cite.
+        page = b"<html><body><p>Act current to the latest consolidation. Last amended on 2026-11-30.</p></body></html>"
+        code, lines, built, _ = _run_build(tmp, _good_network(**{ALPHA_PAGE: page}))
+        return _failed_cleanly(code, lines, built, "shows no 'Act current to' date")
+
+    out.append(_guarded("build (planted): a 'current to' line with no date is refused, not read as a date"
+                        " printed after it", lambda: _in_tmp(stray_date)))
+
+    def two_dates(tmp: Path):
+        page = (b"<html><body><p>Act current to 2026-04-30</p><p>Act current to 2026-09-01</p></body></html>")
+        code, lines, built, _ = _run_build(tmp, _good_network(**{ALPHA_PAGE: page}))
+        return _failed_cleanly(code, lines, built, "with 2 different dates (2026-04-30, 2026-09-01)")
+
+    out.append(_guarded("build (planted): a page printing two different 'current to' dates is refused",
+                        lambda: _in_tmp(two_dates)))
+
+    def interrupted(tmp: Path):
+        def patch(real):
+            def stop(corpus, key, *args, **kwargs):
+                if key == "beta":
+                    raise KeyboardInterrupt
+                return real(corpus, key, *args, **kwargs)
+            return stop
+        try:
+            code, lines, built, _ = _run_build(tmp, _good_network(), patch=patch)
+        except KeyboardInterrupt:
+            return False, "Ctrl-C escaped build(): a traceback, and law.db.partial left behind"
+        return _failed_cleanly(code, lines, built, "interrupted (Ctrl-C)")
+
+    out.append(_guarded("build (planted): Ctrl-C mid-build is a named failure, set aside as .failed, exit 1",
+                        lambda: _in_tmp(interrupted)))
+
+    def failed_stuck(tmp: Path):
+        # An old .failed that cannot be replaced (here a folder with a file in it).
+        stuck = tmp / "built" / "law.db.failed"
+        stuck.mkdir(parents=True)
+        (stuck / "kept.txt").write_text("someone's", encoding="utf-8")
+        code, lines, built, _ = _run_build(tmp, _good_network(**{ALPHA_PAGE: _page("Act as published")}))
+        partial = built.with_name("law.db.partial")
+        ok = (code == 1 and not built.exists() and not partial.exists()
+              and any(line.startswith("FAILED") for line in lines)
+              and any("could not be put at" in line and "removed" in line for line in lines)
+              and (stuck / "kept.txt").exists())
+        return ok, f"exit {code}, .partial left: {partial.exists()}; {lines[-1:]}"
+
+    out.append(_guarded("build (planted): an old .failed that cannot be replaced: exit 1, reasons printed,"
+                        " no .partial left to block the next build", lambda: _in_tmp(failed_stuck)))
+
+    def rename_fails(tmp: Path):
+        import build as build_module
+
+        stuck = tmp / "built" / "law.db.failed"
+        stuck.mkdir(parents=True)
+        (stuck / "kept.txt").write_text("someone's", encoding="utf-8")
+        class _NoRename:
+            """build.py's view of os, with a rename that always fails; nothing else is touched."""
+
+            def __getattr__(self, name):
+                return getattr(real_os, name)
+
+            @staticmethod
+            def rename(*_args, **_kwargs):
+                raise PermissionError(13, "Permission denied (planted)")
+
+        real_os = build_module.os
+        build_module.os = _NoRename()
+        try:
+            code, lines, built, _ = _run_build(tmp, _good_network())
+        finally:
+            build_module.os = real_os
+        partial = built.with_name("law.db.partial")
+        ok = (code == 1 and not built.exists() and not partial.exists()
+              and any("could not be moved to" in line for line in lines))
+        return ok, f"exit {code}, .partial left: {partial.exists()}; {lines[-1:]}"
+
+    out.append(_guarded("build (planted): the finished store cannot be moved into place nor to .failed: exit 1,"
+                        " no .partial left", lambda: _in_tmp(rename_fails)))
+    return out
+
+
+def _check_page_dates() -> list[bool]:
+    import build as build_module
+
+    out = []
+    cases = [
+        (_page("Act current to 2026-11-12"), "Act current to", "2026-11-12"),
+        (_page("Regulations are current to\n  2026-11-12 "), "Regulations are current to", "2026-11-12"),
+        (_page("Current as of September 02, 2026"), "Current as of", "2026-09-02"),
+        (_page("Act current to 2026-13-45"), "Act current to", ""),
+        (_page("Act last amended on 2026-06-18"), "Act current to", ""),
+        (b"", "Act current to", ""),
+        # No date of its own, then some other date nearby: not the page's date.
+        (b"<p>Act current to the latest consolidation. Last amended on 2026-11-30.</p>", "Act current to", ""),
+        (b"<p>Act current to 2026-04-30</p><p>Act current to 2026-09-01</p>", "Act current to", ""),
+        (b"<p>Act current to 2026-04-30</p><p>Act current to 2026-04-30</p>", "Act current to", "2026-04-30"),
+    ]
+    wrong = [(c[1], c[2]) for c in cases if build_module.page_date_from_html(c[0], c[1])[0] != c[2]]
+    out.append(_check("build: the page's date is read from its own line, and only a calendar date", not wrong,
+                      str(wrong[:2])))
+    return out
+
+
+def _half_loaded_answers() -> list[dict]:
+    """The look-up asked about a document stored with no section rows (for the reasons check)."""
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        db, registry = _build_store(Path(raw_tmp))
+        with CorpusContract(db, registry) as corpus:
+            corpus.record_document(
+                "ita", "https://example/ita", TEXT_V1,
+                snapshot=Snapshot(currency_raw="2026-06-17", currency_iso="2026-06-17"), provenance=PROV,
+            )
+        code, answer, _ = _run_lookup_main(["--source", "ita", "--label", "85"], db, registry)
+    answer["_exit"] = code
+    return [answer]
+
+
+def _check_lookup_dates_and_half_loaded() -> list[bool]:
+    out = []
+
+    def half_loaded():
+        answer = _half_loaded_answers()[0]
+        want = REASON_NO_PROVISIONS.format(name="Income Tax Act")
+        return answer["_exit"] == 1 and answer["found"] is False and answer["reason"] == want, str(
+            answer.get("reason"))
+
+    out.append(_guarded("look-up (planted): a stored document with no section rows is refused with its own"
+                        " reason, exit 1", half_loaded))
+
+    def page_date_null():
+        with tempfile.TemporaryDirectory() as raw_tmp:
+            db, registry = _widget_store(Path(raw_tmp))
+            code, answer, _ = _run_lookup_main(["--source", "widget", "--label", "1"], db, registry)
+        ok = (code == 0 and "pageDate" in answer and answer["pageDate"] is None
+              and answer["fileDate"] == answer["documentCurrency"] == "2026-03-31")
+        return ok, f"pageDate {answer.get('pageDate', 'absent')!r}, fileDate {answer.get('fileDate', 'absent')!r}"
+
+    out.append(_guarded("look-up: with no page read, pageDate is null (never the file's date); fileDate and"
+                        " documentCurrency are the file's", page_date_null))
+
+    def page_date_stored():
+        with tempfile.TemporaryDirectory() as raw_tmp:
+            db, registry = _build_store(Path(raw_tmp))
+            with CorpusContract(db, registry) as corpus:
+                receipt = corpus.record_document(
+                    "ita", "https://example/ita", TEXT_V1,
+                    snapshot=Snapshot(currency_raw="2026-06-17", currency_iso="2026-06-17", page_date="2026-11-12"),
+                    provenance=PROV,
+                )
+                corpus.record_provisions(receipt.row_id, [("85", "Rollover", 0, len(TEXT_V1), 0)], provenance=PROV)
+                missing = lookup_module.lookup(corpus, load_registry(registry), "ita", "86")
+            code, answer, _ = _run_lookup_main(["--source", "ita", "--label", "85"], db, registry)
+        ok = (code == 0 and answer["pageDate"] == "2026-11-12" and answer["fileDate"] == "2026-06-17"
+              and answer["documentCurrency"] == "2026-06-17" and missing.get("pageDate") == "2026-11-12")
+        return ok, f"pageDate {answer.get('pageDate')!r}, fileDate {answer.get('fileDate')!r}"
+
+    out.append(_guarded("look-up: the page's date and the file's are both carried, apart", page_date_stored))
+
+    def new_store_v9():
+        import new_store
+
+        with tempfile.TemporaryDirectory() as raw_tmp:
+            target = Path(raw_tmp) / "made.db"
+            new_store.create(target)
+            conn = sqlite3.connect(target)
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            columns = [row[1] for row in conn.execute("PRAGMA table_info(document)")]
+            conn.close()
+        return version == 9 and "page_date" in columns, f"v{version}, page_date column: {'page_date' in columns}"
+
+    out.append(_guarded("new_store: a new store is schema v9 with the page-date column", new_store_v9))
+    return out
+
+
+def _ingest_main(answers: dict, *, refuse_pieces: bool = False) -> tuple[int, str]:
+    """ingest_xml.py's own main() on the invented widget, against a temporary store. (exit, output)."""
+    import ingest_xml
+
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        db, registry = _build_store(tmp)
+
+        class _Refusing(CorpusContract):
+            def record_pieces(self, *_args, **_kwargs):
+                raise RefusalError("(planted) the batch of pieces does not add up")
+
+        contract_class = _Refusing if refuse_pieces else CorpusContract
+        real_contract, real_registry, real_argv = ingest_xml.CorpusContract, ingest_xml.load_registry, sys.argv
+        ingest_xml.CorpusContract = lambda *a, **k: contract_class(db, registry)
+        ingest_xml.load_registry = lambda *a, **k: load_registry(registry)
+        sys.argv = ["ingest_xml.py", "widget"]
+        printed = io.StringIO()
+        try:
+            with _network(answers), contextlib.redirect_stdout(printed):
+                code = ingest_xml.main()
+        finally:
+            ingest_xml.CorpusContract, ingest_xml.load_registry, sys.argv = real_contract, real_registry, real_argv
+        return code, printed.getvalue().strip()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _check_ingest_exit_codes() -> list[bool]:
+    widget_url = GITHUB + "eng/acts/W-1.xml"  # the selftest registry names only a GitHub path for it
+    cases = [
+        ("unreachable", {}, False, 1),
+        ("a file that does not parse", {widget_url: b"<Statute><Body>"}, False, 1),
+        ("0 sections", {widget_url: _small_act("")}, False, 1),
+        ("a refused batch", {widget_url: WIDGET_XML.read_bytes()}, True, 1),
+        ("a law stored", {widget_url: WIDGET_XML.read_bytes()}, False, 0),
+    ]
+    out = []
+    for name, answers, refuse, want in cases:
+        out.append(_guarded(
+            f"ingest_xml.py: exit {want} for {name}",
+            lambda answers=answers, refuse=refuse, want=want: (
+                lambda result: (result[0] == want, f"exit {result[0]}: {result[1][-70:]}")
+            )(_ingest_main(answers, refuse_pieces=refuse)),
+        ))
+    return out
+
+
+def _check_same_fetch() -> list[bool]:
+    """piece_check reads the file the way the build does: the site first, the GitHub copy after."""
+
+    def site_first():
+        import piece_check
+
+        entry = {"xml_url": "https://example.invalid/XML/alpha.xml", "xml_path": "eng/acts/alpha.xml"}
+        with _network({"https://example.invalid/XML/alpha.xml": b"<site/>"}) as asked:
+            with contextlib.redirect_stdout(io.StringIO()):  # it names where it read from
+                raw, why = piece_check._read_xml("alpha", entry, {})
+        return raw == b"<site/>" and asked == ["https://example.invalid/XML/alpha.xml"], f"{raw!r} {why[:60]}"
+
+    def no_claim():
+        with tempfile.TemporaryDirectory() as raw_tmp:
+            db, registry = _widget_store(Path(raw_tmp))
+            with CorpusContract(db, registry) as corpus:
+                prov = corpus.provenance_for("document", corpus.latest_document("widget")["id"])
+        note = prov[0]["note"] or ""
+        return "byte-identical" not in note and "not an official version" in note, note[:90]
+
+    return [
+        _guarded("piece_check: reads the file from the registry's xml_url first, as the build does", site_first),
+        _guarded("ingest: provenance claims no byte-identical match it did not measure", no_claim),
+    ]
+
+
+def _check_workflow() -> list[bool]:
+    """The workflow builds with build.py and still runs the checks after it."""
+    path = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "law-store.yml"
+
+    def reads():
+        text = path.read_text(encoding="utf-8")
+        ok = ("contract/build.py --out" in text and "new_store.py" not in text and "ingest_xml.py" not in text
+              and "cite_check.py" in text and "piece_check.py" in text and "schedule:" not in text)
+        return ok, str(path.name)
+
+    return [_guarded("workflow: builds the store with build.py, then runs cite_check and piece_check", reads)]
+
+
+def _check_c1() -> list[bool]:
+    out = _check_lookup_dates_and_half_loaded()
+    out += _check_ingest_exit_codes()
+    out += _check_same_fetch()
+    try:
+        out += _check_page_dates()
+    except Exception as exc:  # before C1 there is no build module to read a page with
+        out.append(_check("build: the page's date is read from its own line, and only a calendar date", False,
+                          f"raised {type(exc).__name__}"))
+    out += _check_build()
+    out += _check_build_end_check()
+    out += _check_build_identity_and_cleanup()
+    out += _check_real_registry()
+    out += _check_workflow()
     return out
 
 
@@ -2276,6 +3081,7 @@ def run() -> int:
         passed.extend(_check_nested_sections())
         passed.extend(_check_pieces())
         passed.extend(_check_edge_cases())
+        passed.extend(_check_c1())
 
         # --- schema-version guard -------------------------------------------------
         conn = sqlite3.connect(db)

@@ -58,6 +58,10 @@ REASON_NOT_HELD = "Places inside {label} of {name} are not held."
 REASON_REBUILD = "Build the store with these tools to use it."
 REASON_NO_SOURCE = "source '{source}' is not in the legal-basis registry"
 REASON_NO_DOCUMENT = "no dated document ingested for '{source}'"
+# A document stored with no section rows: half loaded (stored by a tool that does not cut it
+# into sections, or before its sections were written). Nothing in it can be found, so it is
+# refused whole rather than answered with "no provision labelled ..." for every label.
+REASON_NO_PROVISIONS = "The stored copy of {name} has no sections, so nothing in it can be looked up."
 # The store file or the registry is there but cannot be read: garbage, cut short, a folder,
 # a table missing, YAML that does not parse. Fixed words, never the library's own message.
 REASON_DAMAGED = "The store or its registry could not be read. Build the store with these tools again."
@@ -83,6 +87,22 @@ def did_you_mean(paths: list[str], sub: str) -> str | None:
     return matches.pop() if len(matches) == 1 else None
 
 
+def _dates(document) -> dict[str, Any]:
+    """The document's two dates (migration 0009), kept apart.
+
+    ``pageDate`` is the "current to" date the source's own page printed when the store was
+    built (build.py): the date to cite. ``fileDate`` is the date inside the file, which can be
+    months older. ``documentCurrency`` keeps its old meaning (the file's date), so a caller
+    that reads it is unchanged. ``pageDate`` is null when no page was read, never filled in from
+    the file's date.
+    """
+    return {
+        "documentCurrency": document["currency_iso"],
+        "pageDate": document["page_date"],
+        "fileDate": document["currency_iso"],
+    }
+
+
 def _header(source: str, entry: dict, document, provision) -> dict[str, Any]:
     """What every answer about a section carries, found or refused."""
     return {
@@ -92,7 +112,7 @@ def _header(source: str, entry: dict, document, provision) -> dict[str, Any]:
         "officialUrl": (entry.get("urls") or [None])[0],
         "textUrl": entry.get("text_url"),
         "documentId": document["id"],
-        "documentCurrency": document["currency_iso"],
+        **_dates(document),
         "sourceFormat": document["source_format"],
         "label": provision["label"],
         "heading": provision["heading"],
@@ -133,12 +153,14 @@ def lookup(
     document = contract.latest_document(source)
     if document is None:
         return {"found": False, "reason": REASON_NO_DOCUMENT.format(source=source)}
+    if not contract.has_provisions(document["id"]):
+        return {"found": False, "reason": REASON_NO_PROVISIONS.format(name=name), **_dates(document)}
     provision = contract.find_provision(document["id"], label)
     if provision is None:
         return {
             "found": False,
             "reason": REASON_NO_SECTION.format(label=label, name=name),
-            "documentCurrency": document["currency_iso"],
+            **_dates(document),
         }
     header = _header(source, entry, document, provision)
 
