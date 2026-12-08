@@ -1,5 +1,17 @@
-# The law store's builder tools (tools/law-store/). They are not part of the app, so this runs only
-# when they change, and it isn't a required check.
+# The law store's builder tools (tools/law-store/). They are not part of the app, so the checks run
+# only when they change, and they aren't a required check.
+#
+# Three jobs, each with its own permissions and its own concurrency group:
+#   checks        on a push or pull request that touches the tools: contents: read, nothing more.
+#   weekly        on the weekly schedule, or run by hand with job "weekly": builds, checks, compares the
+#                 sites with tools/law-store/sources.lock.json (freshness.py), and keeps one issue labelled
+#                 law-store up to date (issue.py). The only job that may write issues.
+#   refresh-lock  run by hand only, with job "refresh-lock": builds, writes a new lock and opens a pull
+#                 request with it. The maintainer reads and merges it; nothing merges on its own.
+#
+# GitHub turns a workflow's schedule off after 60 days with no activity in a public repository; the
+# weekly job then stops without a word. Turning it back on is one click on the workflow's page (Actions,
+# Law store, Enable workflow), and any commit to the repository counts as activity.
 name: Law store
 
 on:
@@ -13,10 +25,16 @@ on:
     paths:
       - "tools/law-store/**"
       - ".github/workflows/law-store.yml"
-
-concurrency:
-  group: law-store-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  schedule:
+    # Once a week, on a Monday morning (UTC). The cron needs an hour; nothing shown to a person does.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "weekly: the weekly check now. refresh-lock: build, write a new lock, open a pull request."
+        type: choice
+        options: [weekly, refresh-lock]
+        default: weekly
 
 permissions:
   contents: read
@@ -24,8 +42,15 @@ permissions:
 jobs:
   checks:
     name: Selftest, citation check and piece check
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Its own group, so a weekly run never cancels a pull request's checks or the other way round.
+    concurrency:
+      group: law-store-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -72,3 +97,163 @@ jobs:
         if: github.event_name == 'push'
         continue-on-error: true
         run: python tools/law-store/contract/build.py --out "$RUNNER_TEMP/alberta.db" --skip ita --skip itr --skip cbca
+
+  weekly:
+    name: Weekly check (build, checks, freshness, the law-store issue)
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.job == 'weekly')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Its own group: two weekly runs never write to the issue at once, and none is cancelled part way.
+    concurrency:
+      group: law-store-weekly
+      cancel-in-progress: false
+    # Job level only: the only job in this repository's law-store workflow that may write issues.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the tools' dependency
+        run: pip install --require-hashes -r tools/law-store/requirements.txt
+
+      # Every step below runs whatever the one before it did (continue-on-error), so the issue names each
+      # failure on its own line; the last step turns the run red if any of them failed.
+      - name: Selftest
+        id: selftest
+        continue-on-error: true
+        run: python tools/law-store/contract/selftest.py
+
+      # All four laws: the three federal ones into the store the checks read, Alberta's in a store of its
+      # own, so a refusal from the King's Printer's site never stops the federal build or the checks.
+      - name: Build the store (the three federal laws)
+        id: build
+        continue-on-error: true
+        run: python tools/law-store/contract/build.py --out tools/law-store/law.db --skip abca
+
+      - name: Build Alberta's Act (its own store)
+        id: build_abca
+        continue-on-error: true
+        run: python tools/law-store/contract/build.py --out "$RUNNER_TEMP/alberta.db" --skip ita --skip itr --skip cbca
+
+      - name: Citation check
+        id: cite
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: python tools/law-store/contract/cite_check.py
+
+      - name: Piece check
+        id: piece
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: python tools/law-store/contract/piece_check.py
+
+      # Compares each law's page date and file with the committed lock (validators first, the file's
+      # sha256 only when they differ). Exit 1 on MOVED, UNREACHABLE, NOT-IN-LOCK or LOCK-MISSING.
+      - name: Freshness (each law against tools/law-store/sources.lock.json)
+        id: freshness
+        continue-on-error: true
+        run: python tools/law-store/contract/freshness.py --json "$RUNNER_TEMP/freshness.json"
+
+      # One issue labelled law-store: opened when something is red and none is open, commented on only when
+      # the state changed, closed when all is well. The step outcomes come in through env, never into the
+      # script's text.
+      - name: The law-store issue
+        id: issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SELFTEST: ${{ steps.selftest.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          BUILD_ABCA: ${{ steps.build_abca.outcome }}
+          CITE: ${{ steps.cite.outcome }}
+          PIECE: ${{ steps.piece.outcome }}
+        run: |
+          failed=()
+          name() { [ "$2" = success ] || failed+=(--failed "$1 ($2)"); }
+          name "Selftest" "$SELFTEST"
+          name "Build of the three federal laws" "$BUILD"
+          name "Build of Alberta's Act (the King's Printer's page)" "$BUILD_ABCA"
+          name "Citation check" "$CITE"
+          name "Piece check" "$PIECE"
+          python tools/law-store/contract/issue.py --freshness "$RUNNER_TEMP/freshness.json" "${failed[@]}"
+
+      - name: Red if anything failed
+        if: always()
+        env:
+          OUTCOMES: >-
+            ${{ steps.selftest.outcome }} ${{ steps.build.outcome }} ${{ steps.build_abca.outcome }}
+            ${{ steps.cite.outcome }} ${{ steps.piece.outcome }} ${{ steps.freshness.outcome }}
+            ${{ steps.issue.outcome }}
+        run: |
+          for outcome in $OUTCOMES; do
+            if [ "$outcome" != success ]; then
+              echo "::error::a step of the weekly check did not succeed ($outcome); the law-store issue names it"
+              exit 1
+            fi
+          done
+
+  refresh-lock:
+    name: Refresh the lock (build, write tools/law-store/sources.lock.json, open a pull request)
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'refresh-lock'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: law-store-refresh-lock
+      cancel-in-progress: false
+    # Job level only: it pushes one branch and opens one pull request. It never merges.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the tools' dependency
+        run: pip install --require-hashes -r tools/law-store/requirements.txt
+
+      # All four laws, from their own sites, in one build: the lock is written only when every one was
+      # built from its official address (build.py --write-lock refuses otherwise, and nothing is opened).
+      - name: Build and write the lock
+        run: >-
+          python tools/law-store/contract/build.py --out "$RUNNER_TEMP/law.db"
+          --write-lock tools/law-store/sources.lock.json
+
+      - name: The lock's own check (every law SAME against the lock just written)
+        run: python tools/law-store/contract/freshness.py
+
+      # A pull request opened with this job's token starts no workflow of its own: to run the checks on
+      # it, close and reopen it. The repository must allow Actions to create pull requests (Settings,
+      # Actions, General). The commit is signed off for the DCO check.
+      - name: Open a pull request with the new lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          BASE: ${{ github.ref_name }}
+        run: |
+          if git diff --quiet -- tools/law-store/sources.lock.json; then
+            echo "The lock is unchanged: no pull request."
+            exit 0
+          fi
+          branch="law-store/refresh-lock-$RUN_ID"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add tools/law-store/sources.lock.json
+          git commit -s -m "Law store: refresh the lock from the sites as read by this run"
+          git push origin "$branch"
+          body="Written by the Law store workflow's refresh-lock run $RUN_ID: build.py read every law from its"
+          body="$body own site, built the store and wrote this lock from the bytes it read. Read the diff (page"
+          body="$body dates, sizes, hashes) before merging; merging is the maintainer's click."
+          gh pr create --base "$BASE" --head "$branch" \
+            --title "Law store: refresh the lock (tools/law-store/sources.lock.json)" --body "$body"

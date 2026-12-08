@@ -106,3 +106,12 @@ reason, says a person can open the page in DotAmi's own browser, never retries, 
 the federal laws are still built and reported on their own lines. `--skip abca` builds without reading that site (the
 pull-request checks do); the look-up then answers "no dated document ingested for 'abca'". Requests carry no contact
 address.
+
+Since 2026-12-08 a weekly check says when a law moved. `tools/law-store/sources.lock.json` (committed, written only
+by `build.py --write-lock`) holds what the last accepted build read: each law's page date and its file's address,
+ETag, Last-Modified (as a fingerprint), length and sha256. `freshness.py` compares the sites with it, validators
+first and the file's hash only when they differ or are missing, and says SAME, PAGE-DATE-ONLY (the page's date
+moved, the file did not: not red), MOVED, UNREACHABLE, NOT-IN-LOCK or LOCK-MISSING. The `Law store` workflow runs it
+weekly with the build and the checks and keeps one issue labelled `law-store` up to date (`issue.py`): opened when
+something is red, commented on only when the state changes, closed when all is well. A manual run opens a pull
+request with a refreshed lock; merging it is the maintainer's click.

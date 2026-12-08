@@ -57,6 +57,18 @@ A ``--skip`` naming a source that is not registered is a command line it cannot 
 A registered source with neither an XML file nor a text layout is named as not built. One
 registered as not ingestible is named and skipped.
 
+``--write-lock PATH`` (ticket C3) also writes the lock that ``freshness.py`` compares with each week
+(``tools/law-store/sources.lock.json``, see ``lock.py``): per source, the page's date and, for the file
+the build read (a federal law's XML, Alberta's page), its address, ETag, Last-Modified (as a
+fingerprint), length and sha256, all from the very bytes and response of this build. It is written only
+when every source was built, and only when each file was read from its official address (the
+registry's ``xml_url``, or Alberta's ``text_url``): a federal file that came from the GitHub copy fails
+the build with that reason, because the lock would then describe a file the weekly check never reads.
+``--write-lock`` cannot be given with ``--saved`` or ``--skip`` (exit 2): a saved file has no response to
+take validators from, and a lock with a source left out would make every weekly check red. The lock is
+written after the store is at ``PATH``; if writing it fails the build says so and exits 1, with the
+store left at ``PATH`` and the old lock untouched.
+
 Exit codes: 0 built; 1 refused or failed (one reason per source); 2 a command line it cannot
 read. Nothing printed carries a time of day: the dates are the page's and the file's, and the
 provenance rows' ``recorded_at`` is never printed here.
@@ -78,7 +90,9 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import ingest_xml  # noqa: E402
 import kings_printer  # noqa: E402
+import lock as lock_file  # noqa: E402
 from corpus_contract import (  # noqa: E402
     REGISTRY_PATH,
     CorpusContract,
@@ -102,7 +116,7 @@ from new_store import create  # noqa: E402
 
 USAGE = (
     "usage: build.py --out PATH [--saved KEY=FILE ...] [--page-date KEY=YYYY-MM-DD ...] [--keep DIR]"
-    " [--skip KEY ...]"
+    " [--skip KEY ...] [--write-lock PATH]"
 )
 # The parsers for sources read from an HTML page rather than an XML file, by the registry's text_layout.
 TEXT_LAYOUTS = {kings_printer.LAYOUT: kings_printer}
@@ -124,6 +138,7 @@ class Options:
     page_dates: dict[str, str] = field(default_factory=dict)
     keep: Path | None = None
     skip: list[str] = field(default_factory=list)
+    write_lock: Path | None = None
 
 
 def parse_args(argv: list[str]) -> Options:
@@ -136,11 +151,12 @@ def parse_args(argv: list[str]) -> Options:
     page_dates: dict[str, str] = {}
     keep: Path | None = None
     skip: list[str] = []
+    write_lock: Path | None = None
     args = list(argv)
     while args:
         arg = args.pop(0)
         name, eq, value = arg.partition("=")
-        if name not in ("--out", "--saved", "--page-date", "--keep", "--skip"):
+        if name not in ("--out", "--saved", "--page-date", "--keep", "--skip", "--write-lock"):
             raise _BadCommandLine(f"not an option the build reads: {arg!r}")
         if not eq:
             if not args:
@@ -152,6 +168,10 @@ def parse_args(argv: list[str]) -> Options:
             out = Path(value)
         elif name == "--keep":
             keep = Path(value)
+        elif name == "--write-lock":
+            if write_lock is not None:
+                raise _BadCommandLine("--write-lock is given once")
+            write_lock = Path(value)
         elif name == "--skip":
             if not value:
                 raise _BadCommandLine("--skip needs a source key")
@@ -172,7 +192,12 @@ def parse_args(argv: list[str]) -> Options:
     if stray:
         # A page date typed by hand is only for a saved file; a live read always reads the page.
         raise _BadCommandLine(f"--page-date is only for a source given with --saved: {stray}")
-    return Options(out, saved, page_dates, keep, skip)
+    if write_lock is not None and (saved or skip):
+        # The lock must describe what the weekly check reads: every source, from its own site.
+        raise _BadCommandLine(
+            "--write-lock is written from a build that reads every source from its site: not with --saved or --skip"
+        )
+    return Options(out, saved, page_dates, keep, skip, write_lock)
 
 
 # --- the two dates -------------------------------------------------------------------------
@@ -317,6 +342,10 @@ class SourceResult:
     pieces_required: bool = True
     # True for a source read from one HTML page: no file of its own, so no file date.
     from_page: bool = False
+    # What the lock records (build.py --write-lock): where the date was read, and the file read.
+    page_address: str = ""
+    file_address: str = ""
+    file_raw: bytes | None = field(default=None, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -392,6 +421,10 @@ def build_source(
         return result
     result.page_date = page
     result.origin = f"{fetched.origin.label} ({fetched.origin.url})"
+    result.page_address = (entry.get("urls") or [""])[0]
+    result.file_address = fetched.origin.url
+    if opts.write_lock is not None:  # kept only for the lock: the ITA's file is 14 MB
+        result.file_raw = fetched.raw
     # The file must be the law its key names: a saved copy of another Act, or a site answering
     # with the wrong file, would otherwise be stored and cited under this law's name.
     own = " ".join(str(entry["xml_id"]).split())
@@ -604,6 +637,9 @@ def build_text_source(
         )
         how = "read from the saved page itself"
     result.origin = f"{origin.label} ({origin.url})"
+    result.page_address = result.file_address = origin.url
+    if opts.write_lock is not None:
+        result.file_raw = raw
     parser = TEXT_LAYOUTS[entry["text_layout"]]
     try:
         page = parser.read_page(raw)
@@ -741,6 +777,9 @@ def build(
                     results.append(crashed)
             for result in results:
                 check_stored(corpus, result)
+            if opts.write_lock is not None:
+                for result in results:
+                    check_lockable(registry[result.key], result)
     except KeyboardInterrupt:
         # Ctrl-C is a failed build too: named, set aside, so the next build is not blocked.
         stopped = "the build was interrupted (Ctrl-C) before it finished"
@@ -780,7 +819,52 @@ def build(
         return 1
     left = f"; left out by --skip: {', '.join(skipped)}" if skipped else ""
     say(f"BUILT {out}: {len(keys)} sources, each dated from its own page{left}")
+    if opts.write_lock is not None:
+        try:
+            lock_file.write(opts.write_lock, lock_entries(results, registry))
+        except OSError as exc:
+            say(f"FAILED -- the store is built at {out}, but the lock could not be written to {opts.write_lock}"
+                f" ({exc.strerror or exc}); the old lock, if any, is as it was")
+            return 1
+        say(f"LOCK written to {opts.write_lock}: {len(results)} sources, from the bytes this build read")
     return 0
+
+
+# --- the lock (ticket C3) ---------------------------------------------------------------------
+
+
+def official_address(entry: dict) -> str:
+    """The address the weekly check reads for a source's file: the XML on the site, or the page."""
+    if is_text_source(entry):
+        return entry.get("text_url") or ""
+    return entry.get("xml_url") or ""
+
+
+def check_lockable(entry: dict, result: SourceResult) -> None:
+    """A source the lock can describe: read from its official address, with its bytes in hand."""
+    if not result.ok:
+        return
+    want = official_address(entry)
+    if result.file_raw is None or not want:
+        result.reasons.append("--write-lock: the build holds no file read from its official address for it")
+    elif result.file_address != want:
+        result.reasons.append(
+            f"--write-lock: its file was read from {result.file_address}, not from {want}, the address the weekly"
+            " check reads; the lock would describe another file. Build again when the site answers"
+        )
+
+
+def lock_entries(results: list[SourceResult], registry: dict[str, dict]) -> dict[str, dict]:
+    """The lock's entry for each source built, from the bytes read and the response that carried them."""
+    entries = {}
+    for result in results:
+        validators = ingest_xml.RESPONSE_VALIDATORS.get(result.file_address)
+        entries[result.key] = {
+            "name": registry[result.key].get("name", result.key),
+            "page": {"address": result.page_address, "date": result.page_date},
+            "file": lock_file.file_entry(result.file_address, result.file_raw or b"", validators),
+        }
+    return entries
 
 
 def _set_aside(partial: Path, failed: Path, out: Path, say: Callable[[str], None]) -> None:
