@@ -1069,6 +1069,37 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with two planted controls).
 
 ### Changed
+- **The law store is built with one command, dated from each Act's own page, and a failed build says why and exits 1**
+  (2026-12-06, builder tools only; nothing changes in a released build, where the route answers 503 without a store;
+  stage 0, ticket C, part 1). What was wrong: the store's date came from inside the XML file, which can be months
+  behind the Act's own page, and the file was read from the GitHub copy, which can lag the site (the Income Tax Act
+  read from the GitHub copy on 2026-11-21 was current to 2026-10-29; read from the Department's own site on 2026-12-06
+  it is current to 2026-11-12). A fetch that failed, a file that did not parse, a file of 0 sections and a refused
+  batch all ended `ingest_xml.py` with exit 0, so the workflow went on as though the law were there. Now
+  `tools/law-store/contract/build.py --out PATH` builds the whole store: for the Income Tax Act, its Regulations and
+  the Canada Business Corporations Act it reads the "current to" line on the Act's page, the XML file from the
+  Department's own site (`laws-lois.justice.gc.ca/eng/XML/`, a new registry field `xml_url`; the GitHub copy only when
+  the site fails, and the provenance row says which and why), then the page again. It refuses a law whose page shows
+  no date (a "current to" line with no date of its own, or two different ones), whose page date changed between the
+  two reads, whose file is dated after its page, or whose file names itself by another number than the registry's new
+  `xml_id` (another law's file, saved or fetched, is never stored under this law's name). It finishes only when
+  every law is stored, dated from its page, with section rows and pieces; otherwise the store is left as
+  `PATH.failed`, never at `PATH`, and it exits 1 with one reason per law (Ctrl-C too; when an old `.failed` cannot
+  be replaced, the failed store is removed, so no `PATH.partial` blocks the next build). `--saved KEY=FILE` builds
+  from a saved copy, with `--page-date` or one read of the page. Each document now keeps two dates
+  (`migrations/0009_page_date.sql`, schema version 9): the look-up answers with `pageDate` (the date to cite) and
+  `fileDate`, and `documentCurrency` keeps its meaning (the file's date). The look-up refuses a stored document with
+  no sections with its own reason.
+  `ingest_xml.py` exits 1 on each of those four failures, and `piece_check.py` reads the file the same way the build
+  does. Built on 2026-12-06: the Act 762 sections and 41,126 pieces (page 2026-11-12, file 2026-11-12), the
+  Regulations 583 and 13,242 (page 2026-11-12, file 2026-11-12), the corporations Act 306 and 2,455 (page 2026-11-12,
+  file 2026-03-31); `cite_check.py` and `piece_check.py` pass on it. `selftest.py` goes from 189 to 230 checks; 41 of
+  them fail on the code before this change. **What did not change:** how an Act's words are stored and cut into
+  pieces, migrations 0001 to 0008, the app and its route, and `documentCurrency`. **What it does not do:** build
+  Alberta's Act (it says "NOT BUILT YET"; its sections need a parser of their own, the next part), carry the notices,
+  or check each week whether a law moved (the part after). A store built before this must be built again; the look-up
+  refuses it with "Build the store with these tools to use it."
+  ([tools/law-store/README.md](tools/law-store/README.md), [law-store.md](docs/architecture/law-store.md)).
 - **The law store's look-up now refuses a place that is not there, instead of answering with another paragraph's
   words** (2026-11-23, builder tools only; nothing changes in a released build, where the route
   answers 503 without a store). What was wrong: `lookup.py --sub` walked marks in a

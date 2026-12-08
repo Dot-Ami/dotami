@@ -4,15 +4,20 @@ Run: ``python tools/law-store/contract/ingest_xml.py ita``
      ``python ... --all``            every registered source with an ``xml_path``
      ``python ... ita --dry-run``
 
-SOURCE, and why we trust it (checked 2026-08-19):
-  1. The Government of Canada's Open Government Portal (open.canada.ca) links directly to
-     ``github.com/justicecanada/laws-lois-xml`` as that dataset's own resource.
-  2. LICENSE.md is the Open Government Licence - Canada, (c) Government of Canada.
-  3. s.85(1) of the Income Tax Act pulled from that XML is BYTE-IDENTICAL to the text we
-     had already stored from laws-lois.justice.gc.ca directly.
-Stated honestly: the GitHub org carries no "verified" badge. (3) is what actually settles
-it -- a provenance claim can be faked, a byte-identical match against the official site
-cannot. Anything that stops matching is a reason to stop ingesting, not to shrug.
+``contract/build.py`` is the one command that builds a whole store; it calls this module for
+each federal law and adds the date the law's own page prints. Run alone, this stores a law
+with no page date. Either way it exits 1 when any law named was not stored: the file could
+not be read, did not parse, held 0 sections, or its batch was refused.
+
+SOURCE (the registry's ``xml_url``, since 2026-12): the XML on the Department of Justice's own
+site, ``laws-lois.justice.gc.ca/eng/XML/...``. When that read fails, the copy the Department
+publishes on GitHub (``github.com/justicecanada/laws-lois-xml``, ``xml_path``) is read instead,
+and the provenance row says which of the two was read. The GitHub copy can lag the site by
+months (seen 2026-11-23), so it is the fallback and never the first choice. Why the GitHub
+copy was trusted at all (checked 2026-08-19): the Open Government Portal links to it as the
+dataset's own resource, and its LICENSE.md is the Open Government Licence - Canada. On that
+date s.85(1) of the Income Tax Act from it matched the text then stored from the site; that
+one match is not re-measured on each run, so no run claims it.
 
 WHY XML RATHER THAN THE HTML WE SCRAPED FIRST: the XML carries per-SECTION
 ``lims:lastAmendedDate`` and ``lims:inforce-start-date``, plus explicit ``<Repealed>``.
@@ -36,7 +41,9 @@ from __future__ import annotations
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -54,6 +61,8 @@ from corpus_contract import (
 from pieces import SectionSource, build_pieces, uncovered_sections
 
 RAW_BASE = "https://raw.githubusercontent.com/justicecanada/laws-lois-xml/main/"
+# Larger than the Income Tax Act's file (14 MB) with room to grow; a body past this is refused.
+MAX_BYTES = 64_000_000
 USER_AGENT = "dotami-law-store/0.1 (legal corpus; +https://github.com/Dot-Ami/dotami)"
 TIMEOUT = 300
 LIMS = "{http://justice.gc.ca/lims}"
@@ -330,25 +339,92 @@ def drop_duplicate_labels(provisions: list[tuple]) -> tuple[list[tuple], list[st
     return kept, dropped
 
 
+@dataclass(frozen=True)
+class Origin:
+    """Where one file's bytes were read: the address, and a note for its provenance row."""
+
+    url: str
+    note: str
+    label: str = ""  # a short name for the build's output, e.g. "laws-lois.justice.gc.ca"
+
+
+# The notes the provenance rows carry. Each says only what this run did: neither claims the
+# bytes match another copy, because no run measures that.
+NOTE_SITE = (
+    "Justice Canada's XML, read from the Department's own site ({host}, the registry's xml_url);"
+    " not an official version"
+)
+NOTE_GITHUB = (
+    "Justice Canada's XML, read from its GitHub copy (github.com/justicecanada/laws-lois-xml)"
+    " because the Department's own site could not be read ({why}); the GitHub copy can lag"
+    " the site; not an official version"
+)
+NOTE_GITHUB_ONLY = (
+    "Justice Canada's XML, read from its GitHub copy (github.com/justicecanada/laws-lois-xml);"
+    " no site address is registered for it; not an official version"
+)
+NOTE_SAVED = (
+    "Justice Canada's XML, read from a saved copy ({name}) given to the build; where that copy"
+    " was downloaded is not recorded; not an official version"
+)
+NOTE_UNSAID = "Justice Canada's XML; the caller did not say where it was read; not an official version"
+
+
+def http_get(url: str, timeout: int = TIMEOUT) -> bytes:
+    """The one place the law-store tools read the network. No contact address in the header."""
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        body = response.read(MAX_BYTES + 1)
+    if len(body) > MAX_BYTES:
+        raise ValueError(f"more than {MAX_BYTES:,} bytes")
+    return body
+
+
 def fetch_xml(xml_path: str) -> bytes:
-    request = urllib.request.Request(RAW_BASE + xml_path, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-        return response.read()
+    """The GitHub copy of one file (kept for callers that name the path)."""
+    return http_get(RAW_BASE + xml_path)
 
 
-def _fetch(key: str, entry: dict) -> tuple[bytes | None, str]:
-    """The network half, apart from everything else: (bytes, "") or (None, why).
+@dataclass(frozen=True)
+class Fetched:
+    """One official file: its bytes and where they came from, or why there are none."""
 
-    Split from ingest() so that ingest() takes the file's bytes and a test can run it with
-    no network at all. This is also the only place that touches the network.
+    raw: bytes | None
+    origin: Origin | None
+    why: str = ""
+
+
+def fetch_official(
+    key: str, entry: dict, get: Callable[[str], bytes] = http_get
+) -> Fetched:
+    """The file from the Department's own site (``xml_url``), else its GitHub copy (``xml_path``).
+
+    The build and piece_check both read through here, so they read the same file the same way.
+    ``get`` is the network call, passed in so a test can answer with invented bytes.
     """
-    xml_path = entry.get("xml_path")
-    if not xml_path:
-        return None, f"{key}: no xml_path registered -- stays on the HTML pipeline"
-    try:
-        return fetch_xml(xml_path), ""
-    except (urllib.error.URLError, OSError, ValueError) as exc:
-        return None, f"{key}: UNREACHABLE {type(exc).__name__} -- {exc}"
+    xml_url = entry.get("xml_url") or ""
+    xml_path = entry.get("xml_path") or ""
+    if not xml_url and not xml_path:
+        return Fetched(None, None, f"{key}: no xml_url or xml_path registered -- not an XML source")
+    failures = []
+    if xml_url:
+        try:
+            host = urllib.parse.urlsplit(xml_url).netloc
+            return Fetched(get(xml_url), Origin(xml_url, NOTE_SITE.format(host=host), host))
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            failures.append(f"{xml_url}: {type(exc).__name__} -- {exc}")
+    if xml_path:
+        url = RAW_BASE + xml_path
+        try:
+            raw = get(url)
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            failures.append(f"{url}: {type(exc).__name__} -- {exc}")
+        else:
+            if not xml_url:  # a registry entry with no site address names only the GitHub copy
+                return Fetched(raw, Origin(url, NOTE_GITHUB_ONLY, "GitHub copy"))
+            why = failures[0].split(": ", 1)[1][:120]
+            return Fetched(raw, Origin(url, NOTE_GITHUB.format(why=why), "GitHub copy (the site failed)"))
+    return Fetched(None, None, f"{key}: UNREACHABLE -- " + "; ".join(failures))
 
 
 def _parse(key: str, raw: bytes) -> tuple[Parsed | None, str]:
@@ -369,12 +445,36 @@ def _parse(key: str, raw: bytes) -> tuple[Parsed | None, str]:
 
 
 def ingest(
-    corpus: CorpusContract, key: str, entry: dict, raw: bytes, *, dry_run: bool = False
+    corpus: CorpusContract,
+    key: str,
+    entry: dict,
+    raw: bytes,
+    *,
+    dry_run: bool = False,
+    origin: Origin | None = None,
+    page_date: str = "",
 ) -> str:
     """Store one Act from its XML bytes: the document, its section rows and its pieces."""
+    return ingest_checked(
+        corpus, key, entry, raw, dry_run=dry_run, origin=origin, page_date=page_date
+    )[1]
+
+
+def ingest_checked(
+    corpus: CorpusContract,
+    key: str,
+    entry: dict,
+    raw: bytes,
+    *,
+    dry_run: bool = False,
+    origin: Origin | None = None,
+    page_date: str = "",
+) -> tuple[bool, str]:
+    """As ``ingest``, with whether it worked: (True, line) when stored (or, on a dry run, parsed),
+    (False, line) for every refusal. The line is the same one ``ingest`` returns."""
     parsed, problem = _parse(key, raw)
     if parsed is None:
-        return problem
+        return False, problem
 
     kept, dropped = drop_duplicate_labels(parsed.provisions)
     # Cut pieces only for the section rows that are kept: a dropped duplicate has no row to
@@ -388,7 +488,7 @@ def ingest(
         # of order, or lose some of its words, would be worse than none.
         uncovered = set(uncovered_sections(sources, built.pieces))
     except RecursionError:
-        return f"{key}: {REFUSED_TOO_DEEP}"
+        return False, f"{key}: {REFUSED_TOO_DEEP}"
     pieces = [piece for piece in built.pieces if piece.section not in uncovered]
     dups = [d for d in built.dups if d[0] not in uncovered]
     not_cut = [src.label for src in sources if src.label in uncovered]
@@ -405,28 +505,31 @@ def ingest(
     )
 
     if dry_run:
-        return (
+        return True, (
             f"{key}: {len(parsed.text):,} chars, currency={parsed.currency or 'NONE'}, "
             f"{summary} [dry-run]"
         )
     if not parsed.currency:
-        return f"{key}: REFUSED -- no currency date in the XML; nothing would be quotable"
+        return False, f"{key}: REFUSED -- no currency date in the XML; nothing would be quotable"
     if not is_iso_date(parsed.currency):
         # The look-up serves the document with the latest date, compared as text, so a date
         # that is not a date ("zzz" sorts after every year) would push the real one aside.
-        return (
+        return False, (
             f"{key}: REFUSED -- the currency date in the XML, {parsed.currency[:40]!r}, is not a "
             f"calendar date (YYYY-MM-DD); nothing would be quotable"
         )
 
-    url = RAW_BASE + entry["xml_path"]
+    if origin is None:
+        address = entry.get("xml_url") or RAW_BASE + entry.get("xml_path", "")
+        origin = Origin(address, NOTE_UNSAID)
+    url = origin.url
     provenance = Provenance(
         source=key,
         recorded_by="ingest_xml",
         source_ref=url,
         source_captured_at=parsed.currency,
         confidence="verified",
-        note="Justice Canada's published XML, not an official version; byte-identical to laws-lois",
+        note=origin.note,
     )
     try:
         # One transaction for the document, its section rows and its pieces: if the pieces
@@ -438,7 +541,10 @@ def ingest(
                 url,
                 parsed.text,
                 snapshot=Snapshot(
-                    currency_raw=parsed.currency, currency_iso=parsed.currency, source_format="xml"
+                    currency_raw=parsed.currency,
+                    currency_iso=parsed.currency,
+                    source_format="xml",
+                    page_date=page_date,
                 ),
                 provenance=provenance,
             )
@@ -463,10 +569,38 @@ def ingest(
             else:
                 detail += ", no pieces to store" if not pieces else ", pieces unchanged"
     except RefusalError as exc:
-        return f"{key}: REFUSED -- {exc}"
+        return False, f"{key}: REFUSED -- {exc}"
 
     verb = "stored" if receipt.created else "unchanged"
-    return f"{key}: {verb} doc={receipt.row_id}, {len(parsed.text):,} chars, {summary}, {detail}"
+    return True, f"{key}: {verb} doc={receipt.row_id}, {len(parsed.text):,} chars, {summary}, {detail}"
+
+
+def run(
+    corpus: CorpusContract,
+    registry: dict[str, dict],
+    keys: list[str],
+    *,
+    dry_run: bool = False,
+    get: Callable[[str], bytes] = http_get,
+) -> int:
+    """Fetch and ingest each key, one line each. 1 when any was not stored, else 0.
+
+    Until 2026-12 every outcome exited 0, so a CI step that fetched nothing, or a file of 0
+    sections, went on as though the law were there.
+    """
+    failed = 0
+    for key in keys:
+        fetched = fetch_official(key, registry[key], get)
+        if fetched.raw is None:
+            print(fetched.why)
+            failed += 1
+            continue
+        ok, line = ingest_checked(
+            corpus, key, registry[key], fetched.raw, dry_run=dry_run, origin=fetched.origin
+        )
+        print(line)
+        failed += 0 if ok else 1
+    return 1 if failed else 0
 
 
 def main() -> int:
@@ -476,18 +610,17 @@ def main() -> int:
     if not args:
         print("usage: ingest_xml.py <source-key> [--dry-run] | --all [--dry-run]")
         return 1
-    keys = [k for k, v in registry.items() if v.get("xml_path")] if args[0] == "--all" else args
+    keys = (
+        [k for k, v in registry.items() if v.get("xml_url") or v.get("xml_path")]
+        if args[0] == "--all"
+        else args
+    )
     unknown = [k for k in keys if k not in registry]
     if unknown:
         print(f"not registered: {unknown} -- no entry, no ingestion", file=sys.stderr)
         return 1
     with CorpusContract() as corpus:
-        for key in keys:
-            raw, problem = _fetch(key, registry[key])
-            print(
-                problem if raw is None else ingest(corpus, key, registry[key], raw, dry_run=dry_run)
-            )
-    return 0
+        return run(corpus, registry, keys, dry_run=dry_run)
 
 
 if __name__ == "__main__":

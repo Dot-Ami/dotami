@@ -19,7 +19,7 @@ and expects **one JSON object on stdout**:
   "found": true,
   "source": "ita", "sourceName": "Income Tax Act (Canada)", "citation": "R.S.C., 1985, c. 1 (5th Supp.)",
   "officialUrl": "https://laws-lois.justice.gc.ca/eng/acts/i-3.3/",
-  "documentCurrency": "2026-06-14", "sourceFormat": "xml",
+  "documentCurrency": "2026-10-29", "pageDate": "2026-11-12", "fileDate": "2026-10-29", "sourceFormat": "xml",
   "label": "20", "heading": "Deductions permitted…", "inforceStart": "…", "lastAmended": null, "repealed": false,
   "text": "…the whole section…", "textLength": 67480,
   "focus": { "sub": "(1)(a)", "found": true, "path": "(1)(a)", "heading": "Capital cost of property", "snippet": "(a) such part of the capital cost…", "truncated": false },
@@ -27,7 +27,13 @@ and expects **one JSON object on stdout**:
 }
 ```
 
-or `{"found": false, "reason": "…"}` with a non-zero exit. When the section is there but the
+`pageDate` is the "current to" date the Act's own page printed when the store was built: the date
+to cite. `fileDate` is the date inside the XML file, which can be months older; `documentCurrency` is the
+same file date, kept under its old name so nothing that reads it changes. When no page was read for a document,
+`pageDate` is `null`, never the file's date. `recordedAt` in `provenance` carries a time of day: it is for the
+store's own audit and is never shown on the screen.
+
+A refusal is `{"found": false, "reason": "…"}` with a non-zero exit. When the section is there but the
 place inside it is not a piece of it, the refusal also carries `"sectionFound": true`, the
 section's own fields (`label`, `heading`, `officialUrl`, `documentCurrency` and the rest of the
 header above), `"focus": { "sub": "(9)(z)", "found": false }` and no words of the Act, and
@@ -59,3 +65,13 @@ reusable store is welcome as a separate project that implements the contract abo
 Since 2026-11-04 the tools that build and check that store are in this repo, in
 [`tools/law-store/`](../../tools/law-store/README.md). The built store is still not, and the app still
 reaches it only through `LAW_STORE_PATH`.
+
+Since 2026-12-06 one command builds it: `python tools/law-store/contract/build.py --out <path>/law.db`. It reads
+each federal law's page for its date, the XML file from the Department of Justice's own site (its GitHub copy only
+when the site fails), and the page again; it refuses a law whose page shows no date (or two different ones), whose
+page date moved during the read, whose file is dated after its page, or whose file names itself by another number
+than the registry's `xml_id` (another law's file). It exits 0 only when every law is stored, dated from its page, with
+sections and pieces; otherwise it exits 1 with one reason per law and leaves the store as `law.db.failed`, never at
+the path the app reads. Exit 2 is a command line it cannot read. Alberta's Act is not built by it yet. A store built
+before that date (schema version 8) is refused by the look-up with "Build the store with these tools to use it.",
+and so is a stored document that has no sections, with its own reason.

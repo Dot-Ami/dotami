@@ -26,6 +26,9 @@ test-results
 # The law store's builder tools: Python's cache and cite_check's receipts (law.db is covered by *.db above).
 __pycache__/
 tools/law-store/receipts/
+# A store build.py is still writing, or one that failed (law.db.partial, law.db.failed).
+*.db.partial
+*.db.failed
 
 # third-party notices, written by desktop/notices.mjs on every build
 /THIRD-PARTY-NOTICES.txt
