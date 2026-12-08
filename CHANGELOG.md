@@ -162,6 +162,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   put it back.
 
 ### Added
+- **A weekly check now says when a law in the law store moved on its site, and keeps one issue about it**
+  (2026-12-08, builder tools and the `Law store` workflow only; nothing changes on any screen). A new committed lock,
+  `tools/law-store/sources.lock.json`, holds what the last accepted build read: each law's page date, and its file's
+  address, ETag, Last-Modified (kept as a fingerprint, since the header carries a time of day), length and sha256.
+  Only `build.py --write-lock` writes it, from the bytes that build read (not with `--saved` or `--skip`; a file read
+  from the GitHub copy fails the build). `freshness.py` compares the sites with it, validators first and the file's
+  hash only when they differ or are missing (Alberta's page sends none, so it is hashed; it is otherwise read only to
+  its date block), and says SAME, PAGE-DATE-ONLY (the page's date moved, the file did not: said, not red), MOVED
+  (with both page dates), UNREACHABLE, NOT-IN-LOCK or LOCK-MISSING, exit 1 on the last four. `issue.py` keeps one
+  issue labelled `law-store` through `gh`: opened when something is red, commented on only when the recorded state
+  changed, closed when all is well; `--dry-run` makes no call. The workflow gains a weekly schedule and a manual run:
+  the `weekly` job (alone with `issues: write`, in its own concurrency group) builds, runs every check, then the
+  freshness check and the issue step, and goes red on any failure; a manual `refresh-lock` run builds, writes a new
+  lock and opens a pull request for the maintainer to merge. GitHub turns a schedule off after 60 days without
+  activity; the workflow says so. The first lock was made from the sites as read on 2026-12-08 (federal pages
+  current to 2026-11-12, Alberta's page current as of 2026-09-02), and a check against it right after said SAME for
+  all four ([tools/law-store/README.md](tools/law-store/README.md), [law-store.md](docs/architecture/law-store.md)).
+  A file cut off before the length its site declared is UNREACHABLE (and never written into a lock), not MOVED;
+  `issue.py` takes the freshness result's own red, a broken lock, no law checked or an unknown state as red, and never
+  closes the issue on them; a lock that is not UTF-8, is nested too deeply or holds an entry that is not an object is
+  LOCK-MISSING, not a crash. Selftest 270 → 305 checks; all new ones fail on the code before this change, and the
+  three workflow checks each catch a planted fault (the weekly job on a pull request, a pull-request build reading
+  Alberta, a push to main from refresh-lock).
 - **The law store now holds Alberta's Business Corporations Act, section by section, and every answer with words
   carries the notice picked for its source** (2026-12-07, builder tools only; nothing changes on any screen).
   `build.py` reads the King's Printer's page once, takes its "Current as of" date from the same bytes, and cuts the

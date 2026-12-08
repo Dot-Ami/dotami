@@ -1,0 +1,62 @@
+{
+  "about": "Written by build.py --write-lock from the bytes that build read; read by freshness.py. Do not edit by hand: refresh it with the Law store workflow's refresh-lock run, which opens a pull request.",
+  "lock_version": 1,
+  "sources": {
+    "abca": {
+      "name": "Business Corporations Act (Alberta)",
+      "page": {
+        "address": "https://kings-printer.alberta.ca/1266.cfm?display=html&isbncln=9780779760664&leg_type=Acts&page=B09.cfm",
+        "date": "2026-09-02"
+      },
+      "file": {
+        "address": "https://kings-printer.alberta.ca/1266.cfm?display=html&isbncln=9780779760664&leg_type=Acts&page=B09.cfm",
+        "etag": null,
+        "last_modified": null,
+        "length": 859258,
+        "sha256": "d75c3aabd1c424618bce0c21f2fe4d9326c3cae52a1ba8bfe46e69d85d7c3699"
+      }
+    },
+    "cbca": {
+      "name": "Canada Business Corporations Act",
+      "page": {
+        "address": "https://laws-lois.justice.gc.ca/eng/acts/c-44/",
+        "date": "2026-11-12"
+      },
+      "file": {
+        "address": "https://laws-lois.justice.gc.ca/eng/XML/C-44.xml",
+        "etag": "\"090256715eadc1:0\"",
+        "last_modified": "sha256:c18e4bff4614ebdae38af0cc6da0c253f177e45840f3e5863af0886dc61db83b",
+        "length": 978825,
+        "sha256": "bd7200fc3bf720ca4d09516ca7de46d777d4d30b5017c1e94c13963e788c3f94"
+      }
+    },
+    "ita": {
+      "name": "Income Tax Act (Canada)",
+      "page": {
+        "address": "https://laws-lois.justice.gc.ca/eng/acts/i-3.3/",
+        "date": "2026-11-12"
+      },
+      "file": {
+        "address": "https://laws-lois.justice.gc.ca/eng/XML/I-3.3.xml",
+        "etag": "\"08c474aad7ddd1:0\"",
+        "last_modified": "sha256:01fc7dd85fe564980b45d6e26fa493a92ba81a119f3ac7300b06b211c3a2efdd",
+        "length": 14083018,
+        "sha256": "eb8e12f8ca7d6f25278d63632b179f3e00c5256f21a458ef7eb90e3f7da758f2"
+      }
+    },
+    "itr": {
+      "name": "Income Tax Regulations",
+      "page": {
+        "address": "https://laws-lois.justice.gc.ca/eng/regulations/C.R.C.,_c._945/",
+        "date": "2026-11-12"
+      },
+      "file": {
+        "address": "https://laws-lois.justice.gc.ca/eng/XML/C.R.C.,_c._945.xml",
+        "etag": "\"0b9784bad7ddd1:0\"",
+        "last_modified": "sha256:2ae3623b350878b6270ce1d816c3257254e4081fcb8d2a569e52a6003d9c1555",
+        "length": 5696729,
+        "sha256": "4c061021dbffea855d5b3cbef5b1e94c78018f826f9acdd9c357de3d4459ca20"
+      }
+    }
+  }
+}

@@ -7,6 +7,10 @@ here goes into the installer.
 | Path | What it is |
 | --- | --- |
 | `contract/build.py` | The one command that builds a whole store: the three federal laws and Alberta's Act, each dated from its own page, or a named reason and exit 1 |
+| `contract/freshness.py` | The weekly check: compares each law's page date and file with `sources.lock.json` and says SAME, PAGE-DATE-ONLY, MOVED, UNREACHABLE, NOT-IN-LOCK or LOCK-MISSING |
+| `contract/issue.py` | Keeps one GitHub issue labelled `law-store` in step with the weekly check, through the `gh` command |
+| `contract/lock.py` | Reads and writes the lock. Standard library only, no network |
+| `sources.lock.json` | The lock: what the last accepted build read, per law. Written only by `build.py --write-lock` |
 | `contract/kings_printer.py` | Reads Alberta's Act from the King's Printer's HTML page: its date, its words, its sections. Standard library only, no database |
 | `contract/corpus_contract.py` | The only writer and reader. Refuses undated documents, unregistered sources, quotes outside their section, a batch of pieces that does not add up, and deletes |
 | `contract/selftest.py` | Proves each refusal fires, and that the pieces and the look-up are right. Offline, on a temporary store and on an invented Act |
@@ -17,6 +21,7 @@ here goes into the installer.
 | `contract/lookup.py` | One provision's words, or one place inside it, as JSON, for "Show the words". Refuses a place that is not there |
 | `contract/new_store.py` | Makes an empty `law.db` from `migrations/` |
 | `testdata/widget-act.xml` | An invented Act, in the official file's element names, that the selftest cuts and asks about. It holds no law |
+| `testdata/fake_gh.py` | A stand-in for the `gh` command that the selftest puts on PATH to test `issue.py`. It never reaches GitHub |
 | `testdata/invented-kings-printer.html` | An invented page in the shape of the King's Printer's, that the selftest parses, plants faults in and builds. It holds no law |
 | `registry.yaml` | Every source with its legal basis. No entry, no ingestion |
 
@@ -59,6 +64,8 @@ python tools/law-store/contract/build.py --out tools/law-store/law.db --skip abc
 python tools/law-store/contract/cite_check.py
 python tools/law-store/contract/piece_check.py
 python tools/law-store/contract/lookup.py --source ita --label 18 --sub "(12)"
+python tools/law-store/contract/freshness.py                       # each law against sources.lock.json
+python tools/law-store/contract/issue.py --freshness out.json --dry-run
 ```
 
 ## Building the store: `build.py`
@@ -99,6 +106,7 @@ and where the file came from. It prints no time of day: the provenance rows keep
 | `--saved KEY=FILE` | Use a saved copy of that law's XML instead of reading it (may repeat). Only the file's name goes into the provenance |
 | `--page-date KEY=YYYY-MM-DD` | For a `--saved` law only: the page's date, given by hand. Without it the page is read once. The output says which |
 | `--keep DIR` | Also write each file read into `DIR/KEY.xml` (Alberta's page into `DIR/abca.html`), so `piece_check.py --xml` can check against the very bytes built from |
+| `--write-lock PATH` | Also write the lock (see "The weekly check") from the bytes this build read. Not with `--saved` or `--skip` (exit 2); a federal file read from the GitHub copy fails the build. Written after the store is at `PATH` |
 | `--skip KEY` | Leave a registered source out on purpose (may repeat). The output says `SKIPPED`; the store holds no document for it, so the look-up answers "no dated document ingested" for it. A key that is not registered is exit 2 |
 
 Exit codes: 0 built; 1 refused or failed; 2 a command line it cannot read. **Alberta missing is exit 1**: when its
@@ -157,6 +165,55 @@ the XML file (`lims:current-date`), which can be months older: on 2026-11-17 the
 alone) has `pageDate: null`; it is never filled in from the file's date. A document read from an HTML page (Alberta's
 Act, `sourceFormat: "html"`) has no file of its own: its `fileDate` is `null`, and `documentCurrency` and `pageDate`
 are both the page's date, read from the same bytes as its words.
+
+## The weekly check: the lock, `freshness.py` and the issue
+
+**The lock.** `sources.lock.json` is committed. For each law the build reads it holds the page's date and, for the
+file the build read (a federal law's XML on the Department's site, Alberta's page), its address, its ETag, its
+Last-Modified, its length in bytes and its sha256. It is written only by `build.py --write-lock PATH`, from the very
+bytes and response that build read; nobody edits it by hand. Last-Modified is kept as a fingerprint
+(`sha256:` and the hash of the header's exact words), because the header carries a time of day: it compares just as
+exactly and shows none. The King's Printer sends neither ETag nor Last-Modified, so Alberta's are `null`.
+
+**`freshness.py`** compares each law now with the lock. It reads the page's date (a federal law's own page; Alberta's
+`text_url` page, only as far as its date block), then the file's validators (a HEAD of the federal XML; for Alberta
+the headers of the same read). Only when the validators differ from the lock's or are missing is the whole file read
+and its sha256 compared. Each law gets one state:
+
+| State | Means | Red? |
+| --- | --- | --- |
+| `SAME` | The page's date and the file are as in the lock | no |
+| `PAGE-DATE-ONLY` | The page's date moved and the file did not. Said, with both dates. The federal pages share one date across the site (on 2026-12-06 all three read 2026-11-12 while their files had not changed for months), so a moved date alone is not a change of law | no |
+| `MOVED` | The file's bytes changed. Both page dates are given, the lock's and now | yes |
+| `UNREACHABLE` | The page or the file could not be read (a 403 and a 429 are named; a file cut off before the length the site declared is this, never `MOVED`), or the page shows no date | yes |
+| `NOT-IN-LOCK` | The lock has no entry for the law, or locks it at another address than the one the check reads | yes |
+| `LOCK-MISSING` | No lock, or a file that is not one. Nothing is read from the network | yes |
+
+Exit 0 when every law is `SAME` or `PAGE-DATE-ONLY`, 1 otherwise, 2 for a command line it cannot read. `--lock PATH`
+and `--registry PATH` point elsewhere; `--json PATH` also writes the result as JSON for the issue step (`--json -`
+prints only the JSON). It prints dates only, never Last-Modified, and its requests carry no contact address (the
+selftest fails if an email address or a link comes back into any header). A site that vouches with its validators is
+trusted: a lock whose sha256 was changed by hand while its ETag still matches is not caught until the file moves.
+
+**`issue.py`** keeps one issue, found by the label `law-store` among the open issues (the lowest number when there are
+several). When something is red (a law not `SAME` or `PAGE-DATE-ONLY`, a check named with `--failed`, no freshness
+result, or one that is red by its own `red` or `lockProblem` or names no law at all) and no issue is open, it
+creates the label if missing and opens one with a fixed title; when one is open, it comments only if the state
+changed. When all is well it comments and closes the open issue, and with none open it
+does nothing. Each text it writes carries the state as one line, `<!-- law-store-state: {...} -->` (each law's state
+and page dates, and the failed checks' names), and the last such line in the issue is what it compares with; a
+person's comment is passed over. Each failed check and each law not `SAME` is a line of its own. It works only
+through the `gh` command; `--dry-run` makes no `gh` call and prints what it would do and the text it would write.
+The selftest runs it against `testdata/fake_gh.py` and refuses to run it at all if `gh` is not that stand-in.
+
+**The workflow** (`.github/workflows/law-store.yml`) runs the `weekly` job once a week and when run by hand with job
+`weekly`: the selftest, the build of the three federal laws, Alberta's build in a store of its own (a refusal from
+its site never stops the rest), the citation and piece checks, `freshness.py`, then `issue.py` with the name of every
+step that failed, and it goes red if any did. That job alone has `issues: write`, set on the job, in its own
+concurrency group. A run by hand with job `refresh-lock` builds all four laws with `--write-lock`, checks the new lock,
+and opens a pull request with it (`contents: write`, `pull-requests: write`, on that job only); the maintainer merges
+it. The pull-request checks keep `contents: read` only. GitHub turns a schedule off after 60 days without activity
+in the repository; the workflow's page then offers to turn it back on.
 
 ## Ingesting one law: `ingest_xml.py`
 

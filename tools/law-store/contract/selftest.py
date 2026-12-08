@@ -2823,7 +2823,7 @@ def _check_workflow() -> list[bool]:
     def reads():
         text = path.read_text(encoding="utf-8")
         ok = ("contract/build.py --out" in text and "new_store.py" not in text and "ingest_xml.py" not in text
-              and "cite_check.py" in text and "piece_check.py" in text and "schedule:" not in text)
+              and "cite_check.py" in text and "piece_check.py" in text)
         return ok, str(path.name)
 
     return [_guarded("workflow: builds the store with build.py, then runs cite_check and piece_check", reads)]
@@ -3372,6 +3372,889 @@ def _check_c2() -> list[bool]:
     return out
 
 
+# --- C3: the lock, the weekly freshness check, and the one issue -----------------------------
+#
+# Like C1's and C2's, every check runs inside _guarded and imports freshness, issue and lock inside it:
+# on the code before C3 each is a FAIL by its own name, never a crash that hides the rest. The network
+# is a stand-in (_web) that answers GET and HEAD with headers and streams its bodies, so a check can see
+# how much of a page was read; the GitHub command is a stand-in too (testdata/fake_gh.py), put first on
+# PATH, and a check refuses to run issue.py at all unless `gh` resolves to it.
+
+# A Last-Modified with a time of day in it: it must never come back in anything printed or locked.
+LM_ALPHA = "Tue, 05 May 2026 06:41:09 GMT"
+LM_BETA = "Wed, 06 May 2026 07:12:30 GMT"
+ETAG_ALPHA, ETAG_BETA = '"alpha-1"', '"beta-1"'
+
+
+@dataclasses.dataclass
+class _Answer:
+    body: bytes = b""
+    headers: dict = dataclasses.field(default_factory=dict)
+
+
+class _StreamResponse:
+    """A response read in parts, as a real one is: read(n) gives the next n bytes, and `served` counts them."""
+
+    def __init__(self, answer: _Answer, method: str) -> None:
+        import email.message
+
+        self._body = b"" if method == "HEAD" else answer.body
+        self.headers = email.message.Message()
+        for name, value in answer.headers.items():
+            self.headers[name] = value
+        self.served = 0
+
+    def read(self, n: int = -1) -> bytes:
+        rest = self._body[self.served:]
+        chunk = rest if n is None or n < 0 else rest[:n]
+        self.served += len(chunk)
+        return chunk
+
+    def close(self) -> None:
+        pass
+
+    def __enter__(self) -> "_StreamResponse":
+        return self
+
+    def __exit__(self, *_exc: object) -> bool:
+        return False
+
+
+@contextlib.contextmanager
+def _web(answers: dict):
+    """Stands in for the network for C3. ``answers`` maps an address, or (METHOD, address), to an _Answer,
+    bytes, or an exception. Any other address is unreachable. Yields (asked, responses): every
+    (method, address) asked in order, and each response by address, to count the bytes served."""
+    real = urllib.request.urlopen
+    asked: list[tuple[str, str]] = []
+    responses: dict[str, list[_StreamResponse]] = {}
+
+    def fake(request, timeout=None):  # noqa: ARG001 -- same shape as urlopen
+        url = getattr(request, "full_url", request)
+        method = request.get_method() if hasattr(request, "get_method") else "GET"
+        asked.append((method, url))
+        HEADERS_SENT.extend(getattr(request, "header_items", lambda: [])())
+        answer = answers.get((method, url), answers.get(url, urllib.error.URLError("no network in the selftest")))
+        if isinstance(answer, list):
+            answer = answer.pop(0) if len(answer) > 1 else answer[0]
+        if isinstance(answer, Exception):
+            raise answer
+        if isinstance(answer, bytes):
+            answer = _Answer(answer, {"Content-Length": str(len(answer))})
+        response = _StreamResponse(answer, method)
+        responses.setdefault(url, []).append(response)
+        return response
+
+    urllib.request.urlopen = fake
+    try:
+        yield asked, responses
+    finally:
+        urllib.request.urlopen = real
+
+
+def _http_error(url: str, code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(url, code, "invented", {}, None)
+
+
+def _xml_answer(raw: bytes, etag: str | None, last_modified: str | None) -> _Answer:
+    headers = {"Content-Length": str(len(raw))}
+    if etag:
+        headers["ETag"] = etag
+    if last_modified:
+        headers["Last-Modified"] = last_modified
+    return _Answer(raw, headers)
+
+
+def _c3_network(changes: dict | None = None) -> dict:
+    """The C2 sources, the two XML files with an ETag and Last-Modified, the provincial page with none
+    (as the King's Printer sends none, 2026-12-07)."""
+    answers = _c2_network()
+    answers[ALPHA_XML] = _xml_answer(_alpha(), ETAG_ALPHA, LM_ALPHA)
+    answers[BETA_XML] = _xml_answer(_beta(), ETAG_BETA, LM_BETA)
+    answers[PRAIRIE_TEXT] = _Answer(_fixture(), {})  # chunked, no validators
+    answers.update(changes or {})
+    return answers
+
+
+def _lock_build(tmp: Path, answers: dict, extra: list[str] | None = None):
+    """build.py --write-lock against invented sources: (exit, lines, lock path, store path)."""
+    import build as build_module
+
+    registry = tmp / "build-registry.yaml"
+    registry.write_text(BUILD_REGISTRY_C2, encoding="utf-8")
+    out = tmp / "built" / "law.db"
+    out.parent.mkdir(exist_ok=True)
+    lock_path = tmp / "sources.lock.json"
+    opts = build_module.parse_args(["--out", str(out), "--write-lock", str(lock_path), *(extra or [])])
+    lines: list[str] = []
+    with _web(answers):
+        code = build_module.build(opts, registry_path=registry, say=lines.append)
+    return code, lines, lock_path, out
+
+
+def _fresh(tmp: Path, answers: dict, lock_path: Path):
+    """freshness.main against invented sources: (exit, lines, json result, asked, responses)."""
+    import freshness
+
+    registry = tmp / "build-registry.yaml"
+    registry.write_text(BUILD_REGISTRY_C2, encoding="utf-8")
+    out_json = tmp / "freshness.json"
+    if out_json.exists():
+        out_json.unlink()
+    lines: list[str] = []
+    with _web(answers) as (asked, responses):
+        code = freshness.main(["--lock", str(lock_path), "--registry", str(registry), "--json", str(out_json)],
+                              say=lines.append)
+    result = json.loads(out_json.read_text(encoding="utf-8")) if out_json.exists() else {}
+    return code, lines, result, asked, responses
+
+
+def _states(result: dict) -> dict:
+    return {s["key"]: s["state"] for s in result.get("sources", [])}
+
+
+def _with_lock(tmp: Path, change) -> Path:
+    """A lock built from the good network, then changed by change(data) and written to a second file."""
+    code, lines, lock_path, _out = _lock_build(tmp, _c3_network())
+    if code != 0:
+        raise AssertionError(f"the lock build failed: {lines[-3:]}")
+    data = json.loads(lock_path.read_text(encoding="utf-8"))
+    change(data)
+    planted = tmp / "planted.lock.json"
+    planted.write_text(json.dumps(data), encoding="utf-8")
+    return planted
+
+
+def _fresh_against(tmp: Path, answers: dict, change=lambda data: None):
+    return _fresh(tmp, answers, _with_lock(tmp, change))
+
+
+def _check_lock_build() -> list[bool]:
+    import hashlib
+
+    out: list[bool] = []
+
+    def writes(tmp: Path):
+        import lock
+
+        code, lines, lock_path, built = _lock_build(tmp, _c3_network())
+        text = lock_path.read_text(encoding="utf-8") if lock_path.exists() else ""
+        data = lock.load(lock_path) if text else {}
+        alpha, prairie = data.get("alpha", {}), data.get("prairie", {})
+        ok = (
+            code == 0 and built.exists() and sorted(data) == ["alpha", "beta", "prairie"]
+            and alpha["file"]["sha256"] == hashlib.sha256(_alpha()).hexdigest()
+            and alpha["file"]["length"] == len(_alpha()) and alpha["file"]["address"] == ALPHA_XML
+            and alpha["file"]["etag"] == ETAG_ALPHA
+            and alpha["file"]["last_modified"] == "sha256:" + hashlib.sha256(LM_ALPHA.encode()).hexdigest()
+            and alpha["page"] == {"address": ALPHA_PAGE, "date": "2026-04-30"}
+            and prairie["file"]["sha256"] == hashlib.sha256(_fixture()).hexdigest()
+            and prairie["file"]["etag"] is None and prairie["file"]["last_modified"] is None
+            and prairie["page"] == {"address": PRAIRIE_TEXT, "date": "2026-03-04"}
+            and "06:41" not in text and not _TIME_OF_DAY.search(text)
+            and any(line.startswith("LOCK written to") for line in lines)
+        )
+        return ok, f"exit {code}; keys {sorted(data)}; {lines[-1][:90] if lines else ''}"
+
+    out.append(_guarded("build --write-lock: per source the page date and the file's address, ETag, Last-Modified"
+                        " (a fingerprint, no time of day), length and sha256 of the bytes read",
+                        lambda: _in_tmp(writes)))
+
+    def refused_options():
+        import build as build_module
+
+        refused = []
+        for extra in (["--saved", "alpha=x.xml"], ["--skip", "prairie"]):
+            try:
+                build_module.parse_args(["--out", "x.db", "--write-lock", "l.json", *extra])
+            except build_module._BadCommandLine:  # noqa: SLF001
+                refused.append(extra[0])
+        # Alone it is read: before C3 the option itself is refused, so the two refusals above prove nothing.
+        alone = build_module.parse_args(["--out", "x.db", "--write-lock", "l.json"])
+        ok = refused == ["--saved", "--skip"] and str(getattr(alone, "write_lock", "")) == "l.json"
+        return ok, f"refused: {refused}; alone: {getattr(alone, 'write_lock', None)}"
+
+    out.append(_guarded("build --write-lock: refused with --saved or --skip (exit 2), so a lock always holds every"
+                        " source as read from its site", refused_options))
+
+    def github_copy(tmp: Path):
+        import ingest_xml
+
+        answers = _c3_network({ALPHA_XML: urllib.error.URLError("the site is down"),
+                                 ingest_xml.RAW_BASE + "eng/acts/alpha.xml": _alpha()})
+        code, lines, lock_path, built = _lock_build(tmp, answers)
+        ok = (code == 1 and not lock_path.exists() and not built.exists()
+              and any("--write-lock" in line and "not from" in line for line in lines))
+        named = [line for line in lines if "--write-lock" in line]
+        return ok, f"exit {code}; lock written: {lock_path.exists()}; {named[:1]}"
+
+    out.append(_guarded("build --write-lock (planted): a file read from the GitHub copy fails the build, and no lock"
+                        " is written", lambda: _in_tmp(github_copy)))
+    return out
+
+
+def _check_freshness_states() -> list[bool]:
+    out: list[bool] = []
+    printed: list[str] = []
+
+    def same(tmp: Path):
+        code, lines, lock_path, _ = _lock_build(tmp, _c3_network())
+        code, lines, result, asked, responses = _fresh(tmp, _c3_network(), lock_path)
+        printed.extend(lines)
+        ok = (
+            code == 0 and _states(result) == {"alpha": "SAME", "beta": "SAME", "prairie": "SAME"}
+            and ("HEAD", ALPHA_XML) in asked and ("GET", ALPHA_XML) not in asked  # validators, not the bytes
+            and ("GET", PRAIRIE_TEXT) in asked and ("GET", PRAIRIE_LANDING) not in asked
+            and result.get("red") is False and lines[-1].startswith("FRESH")
+        )
+        return ok, f"exit {code}; {_states(result)}; {lines[-1] if lines else ''}"
+
+    out.append(_guarded("freshness: SAME for every source against a lock just written; the XML files are not"
+                        " downloaded when their validators match; Alberta's page read from text_url",
+                        lambda: _in_tmp(same)))
+
+    def same_by_hash(tmp: Path):
+        bare = _c3_network({("HEAD", ALPHA_XML): _Answer(b"", {})})
+        code, lines, result, asked, _ = _fresh_against(tmp, bare)
+        alpha = next(s for s in result["sources"] if s["key"] == "alpha")
+        ok = (code == 0 and alpha["state"] == "SAME" and alpha["file"] == "same (sha256)"
+              and ("GET", ALPHA_XML) in asked)
+        return ok, f"exit {code}; {alpha['state']} {alpha['file']}: {alpha['why'][:80]}"
+
+    out.append(_guarded("freshness: validators missing on the site, so the file is read whole and its sha256"
+                        " compared (SAME)", lambda: _in_tmp(same_by_hash)))
+
+    def head_refused(tmp: Path):
+        refuses = _c3_network({("HEAD", BETA_XML): _http_error(BETA_XML, 405)})
+        code, lines, result, asked, _ = _fresh_against(tmp, refuses)
+        return (code == 0 and _states(result)["beta"] == "SAME" and ("GET", BETA_XML) in asked,
+                f"exit {code}; {_states(result)}")
+
+    out.append(_guarded("freshness: a site that refuses HEAD (405) is read with GET and hashed",
+                        lambda: _in_tmp(head_refused)))
+
+    def page_date_only(tmp: Path):
+        moved = _c3_network({ALPHA_PAGE: _page("Act current to 2026-05-15")})
+        code, lines, result, _, _ = _fresh_against(tmp, moved)
+        alpha = next((line for line in lines if line.startswith("alpha:")), "")
+        ok = (code == 0 and _states(result)["alpha"] == "PAGE-DATE-ONLY" and result["red"] is False
+              and "lock 2026-04-30, now 2026-05-15" in alpha and "not red" in alpha)
+        return ok, f"exit {code}; {alpha[:110]}"
+
+    out.append(_guarded("freshness: PAGE-DATE-ONLY when only the page's date moved (exit 0, both dates said)",
+                        lambda: _in_tmp(page_date_only)))
+
+    def moved_same_dates(tmp: Path):
+        # The same page date and the same file date, other bytes: the case a date-only check misses.
+        other = _alpha(sections=TWO_SECTIONS.replace("</Text>", " amended.</Text>", 1))
+        changed = _c3_network({ALPHA_XML: _xml_answer(other, '"alpha-2"', LM_ALPHA)})
+        code, lines, result, _, _ = _fresh_against(tmp, changed)
+        alpha = next((line for line in lines if line.startswith("alpha:")), "")
+        ok = (other != _alpha() and code == 1 and _states(result)["alpha"] == "MOVED" and result["red"] is True
+              and "page date in the lock 2026-04-30, now 2026-04-30" in alpha and "sha256" in alpha)
+        return ok, f"exit {code}; {alpha[:120]}"
+
+    out.append(_guarded("freshness: MOVED (exit 1) for the same dates with different bytes, both page dates given",
+                        lambda: _in_tmp(moved_same_dates)))
+
+    def wrong_hash(tmp: Path):
+        def plant(data):
+            data["sources"]["prairie"]["file"]["sha256"] = "0" * 64
+
+        code, lines, result, _, _ = _fresh_against(tmp, _c3_network(), plant)
+        return code == 1 and _states(result)["prairie"] == "MOVED", f"exit {code}; {_states(result)}"
+
+    out.append(_guarded("freshness (planted): a lock with a wrong hash for Alberta's page is MOVED (no validators to"
+                        " vouch, so the page is hashed)", lambda: _in_tmp(wrong_hash)))
+
+    def unreachable(tmp: Path):
+        down = _c3_network({
+            ALPHA_PAGE: _http_error(ALPHA_PAGE, 503),
+            ("HEAD", BETA_XML): urllib.error.URLError("no route"),
+            PRAIRIE_TEXT: _http_error(PRAIRIE_TEXT, 403),
+        })
+        code, lines, result, _, _ = _fresh_against(tmp, down)
+        prairie = next((line for line in lines if line.startswith("prairie:")), "")
+        ok = (code == 1 and set(_states(result).values()) == {"UNREACHABLE"} and "HTTP 403" in prairie)
+        return ok, f"exit {code}; {_states(result)}; {prairie[:90]}"
+
+    out.append(_guarded("freshness: UNREACHABLE (exit 1) for a page that fails, a file whose HEAD fails, and a 403",
+                        lambda: _in_tmp(unreachable)))
+
+    def no_date(tmp: Path):
+        blank = _c3_network({ALPHA_PAGE: b"<html><body><p>Act current to the latest consolidation.</p></body></html>"})
+        code, lines, result, _, _ = _fresh_against(tmp, blank)
+        return code == 1 and _states(result)["alpha"] == "UNREACHABLE", f"exit {code}; {_states(result)}"
+
+    out.append(_guarded("freshness (planted): a page with no date is red (UNREACHABLE), never SAME",
+                        lambda: _in_tmp(no_date)))
+
+    def not_in_lock(tmp: Path):
+        def drop(data):
+            del data["sources"]["beta"]
+            data["sources"]["alpha"]["file"]["address"] = "https://example.invalid/old/alpha.xml"
+
+        code, lines, result, asked, _ = _fresh_against(tmp, _c3_network(), drop)
+        ok = (code == 1 and _states(result) == {"alpha": "NOT-IN-LOCK", "beta": "NOT-IN-LOCK", "prairie": "SAME"}
+              and not [a for a in asked if a[1] in (BETA_PAGE, BETA_XML, ALPHA_PAGE, ALPHA_XML)])
+        return ok, f"exit {code}; {_states(result)}"
+
+    out.append(_guarded("freshness: NOT-IN-LOCK (exit 1) for a source missing from the lock or locked at another"
+                        " address, with no read of it", lambda: _in_tmp(not_in_lock)))
+
+    def lock_missing(tmp: Path):
+        code, lines, result, asked, _ = _fresh(tmp, _c3_network(), tmp / "no-such.lock.json")
+        broken = tmp / "broken.lock.json"
+        broken.write_text("{ not json", encoding="utf-8")
+        code2, _lines2, result2, asked2, _ = _fresh(tmp, _c3_network(), broken)
+        ok = (code == 1 and code2 == 1 and not asked and not asked2
+              and set(_states(result).values()) == {"LOCK-MISSING"}
+              and set(_states(result2).values()) == {"LOCK-MISSING"}
+              and result["lockProblem"])
+        return ok, f"exit {code}/{code2}; asked {len(asked)}/{len(asked2)}; {_states(result)}"
+
+    out.append(_guarded("freshness: LOCK-MISSING (exit 1) for no lock and for a broken one, with nothing read from"
+                        " the network", lambda: _in_tmp(lock_missing)))
+
+    def start_only(tmp: Path):
+        # The site sends an ETag for the page this time, and the lock holds it: the page is read only to its date.
+        tagged = _Answer(_fixture(), {"ETag": '"prairie-1"'})
+
+        def tag(data):
+            data["sources"]["prairie"]["file"]["etag"] = '"prairie-1"'
+
+        code, lines, result, _, responses = _fresh_against(tmp, _c3_network({PRAIRIE_TEXT: tagged}), tag)
+        served = responses[PRAIRIE_TEXT][-1].served
+        ok = code == 0 and _states(result)["prairie"] == "SAME" and served < len(_fixture()) // 2
+        return ok, f"exit {code}; served {served:,} of {len(_fixture()):,} bytes"
+
+    out.append(_guarded("freshness: Alberta's page is read only to its date block when the validators vouch for"
+                        " the rest", lambda: _in_tmp(start_only)))
+
+    def no_times():
+        joined = "\n".join(printed)
+        return bool(printed) and not _TIME_OF_DAY.search(joined) and "GMT" not in joined, f"{len(printed)} lines"
+
+    out.append(_guarded("freshness: nothing it prints holds a time of day; Last-Modified is never shown (NO TIMES)",
+                        no_times))
+    return out
+
+
+def _dirty_header_values(values: list[str]) -> list[str]:
+    return [value for value in values if not _header_is_clean(value)]
+
+
+def _check_freshness_headers() -> list[bool]:
+    def clean(tmp: Path):
+        import ingest_xml
+
+        del HEADERS_SENT[:]
+        _fresh_against(tmp, _c3_network({("HEAD", ALPHA_XML): _Answer(b"", {})}))
+        values = [value for _name, value in HEADERS_SENT]
+        # Planted: the same run with a contact address in the reader's name must be caught.
+        real = ingest_xml.USER_AGENT
+        ingest_xml.USER_AGENT = "dotami-law-store/0.1 (maintainer@example.invalid)"
+        try:
+            del HEADERS_SENT[:]
+            _fresh(tmp, _c3_network(), tmp / "planted.lock.json")
+            planted = [value for _name, value in HEADERS_SENT]
+        finally:
+            ingest_xml.USER_AGENT = real
+        ok = bool(values) and not _dirty_header_values(values) and bool(_dirty_header_values(planted))
+        return ok, f"{len(values)} header values, dirty {_dirty_header_values(values)[:1]}; planted caught:" \
+                   f" {bool(_dirty_header_values(planted))}"
+
+    return [_guarded("freshness: no request header holds an email address or a link, and a planted one is caught",
+                     lambda: _in_tmp(clean))]
+
+
+def _check_committed_lock() -> list[bool]:
+    def committed():
+        import build as build_module
+        import lock
+        from corpus_contract import REGISTRY_PATH
+
+        registry = load_registry(REGISTRY_PATH)
+        data = lock.load(lock.LOCK_PATH)
+        keys = build_module.buildable_sources(registry)
+        wrong = [k for k in keys if k not in data
+                 or data[k]["file"]["address"] != build_module.official_address(registry[k])
+                 or not ingest_xml_is_date(data[k]["page"]["date"]) or len(data[k]["file"]["sha256"]) != 64]
+        text = lock.LOCK_PATH.read_text(encoding="utf-8")
+        ok = sorted(data) == sorted(keys) and not wrong and not _TIME_OF_DAY.search(text) and "GMT" not in text
+        return ok, f"locked {sorted(data)}; wrong {wrong}"
+
+    return [_guarded("the committed lock: every source the build reads, at the address the check reads, with a"
+                     " page date and a sha256, and no time of day", committed)]
+
+
+def ingest_xml_is_date(value) -> bool:
+    from ingest_xml import is_iso_date
+
+    return isinstance(value, str) and is_iso_date(value)
+
+
+def _check_workflow_c3() -> list[bool]:
+    import yaml
+
+    path = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "law-store.yml"
+
+    def jobs():
+        text = path.read_text(encoding="utf-8")
+        flow = yaml.safe_load(text)
+        on = flow.get("on", flow.get(True, {}))  # YAML 1.1 reads a bare `on` as true
+        jobs_ = flow["jobs"]
+        weekly, checks, refresh = jobs_.get("weekly", {}), jobs_.get("checks", {}), jobs_.get("refresh-lock", {})
+        steps = " ".join(str(step.get("run", "")) for step in weekly.get("steps", []))
+        abca = [s for s in weekly.get("steps", []) if "--skip ita --skip itr --skip cbca" in str(s.get("run", ""))]
+        groups = {name: (job.get("concurrency") or {}).get("group") for name, job in jobs_.items()}
+        problems = []
+        if not on.get("schedule") or "workflow_dispatch" not in on:
+            problems.append("no schedule or no workflow_dispatch")
+        if flow.get("permissions") != {"contents": "read"}:
+            problems.append(f"workflow permissions {flow.get('permissions')}")
+        if weekly.get("permissions") != {"contents": "read", "issues": "write"}:
+            problems.append(f"weekly permissions {weekly.get('permissions')}")
+        if checks.get("permissions", {"contents": "read"}) != {"contents": "read"}:
+            problems.append(f"checks permissions {checks.get('permissions')}")
+        if refresh.get("permissions") != {"contents": "write", "pull-requests": "write"}:
+            problems.append(f"refresh-lock permissions {refresh.get('permissions')}")
+        others_write_issues = [n for n, j in jobs_.items()
+                               if n != "weekly" and "issues" in (j.get("permissions") or {})]
+        if others_write_issues:
+            problems.append(f"issues: write also on {others_write_issues}")
+        if "schedule" not in str(weekly.get("if")) or "schedule" in str(checks.get("if")):
+            problems.append("the weekly job's or the checks' condition")
+        if "workflow_dispatch" not in str(refresh.get("if")) or "schedule" in str(refresh.get("if")):
+            problems.append("refresh-lock is not dispatch-only")
+        if len(set(groups.values())) != len(groups) or None in groups.values():
+            problems.append(f"concurrency groups {groups}")
+        for needed in ("build.py", "cite_check.py", "piece_check.py", "freshness.py", "issue.py"):
+            if needed not in steps:
+                problems.append(f"weekly does not run {needed}")
+        if not abca or not abca[0].get("continue-on-error"):
+            problems.append("Alberta's build is not its own step that cannot stop the rest")
+        if "--write-lock" not in " ".join(str(s.get("run", "")) for s in refresh.get("steps", [])):
+            problems.append("refresh-lock does not write the lock")
+        if "60 days" not in text:
+            problems.append("no note that GitHub turns a schedule off after 60 days")
+        return not problems, "; ".join(problems) or "jobs as designed"
+
+    return [_guarded("workflow (C3): a weekly schedule and a manual run; the weekly job alone writes issues, at job"
+                     " level, in its own group; refresh-lock is dispatch-only and opens a pull request", jobs)]
+
+
+def _check_workflow_guards() -> list[bool]:
+    """Three faults a substring check let through: each read from the parsed jobs, step by step."""
+    import yaml
+
+    path = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "law-store.yml"
+
+    def flow_jobs() -> dict:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+
+    def events_in(condition) -> set[str]:
+        # Every event the job's `if` names, whether as `event_name == 'x'` or anywhere else in its words.
+        text = str(condition or "")
+        named = set(re.findall(r"event_name\s*==\s*'([a-z_]+)'", text))
+        return named | {e for e in ("pull_request", "pull_request_target", "push", "issue_comment") if e in text}
+
+    def writers_only_on_their_events():
+        jobs = flow_jobs()
+        weekly = events_in(jobs.get("weekly", {}).get("if"))
+        refresh = events_in(jobs.get("refresh-lock", {}).get("if"))
+        ok = weekly == {"schedule", "workflow_dispatch"} and refresh == {"workflow_dispatch"}
+        return ok, f"weekly runs on {sorted(weekly)}; refresh-lock on {sorted(refresh)}"
+
+    def builds_skip_alberta():
+        jobs = flow_jobs()
+        problems = []
+        for name in ("checks", "weekly"):
+            for step in jobs.get(name, {}).get("steps", []):
+                run_text = " ".join(str(step.get("run", "")).split())
+                if "build.py" not in run_text:
+                    continue
+                alberta_only = "--skip ita --skip itr --skip cbca" in run_text
+                # A build that is not Alberta's own must skip Alberta, and Alberta's own may never stop the job.
+                if not alberta_only and "--skip abca" not in run_text:
+                    problems.append(f"{name}: '{step.get('name')}' reads Alberta's page")
+                if alberta_only and not step.get("continue-on-error"):
+                    problems.append(f"{name}: '{step.get('name')}' can stop the job")
+                if name == "checks" and alberta_only and "pull_request" in str(step.get("if", "pull_request")):
+                    problems.append("checks: Alberta's build runs on a pull request")
+        builds = [s for s in jobs.get("checks", {}).get("steps", []) if "build.py" in str(s.get("run", ""))]
+        if not builds:
+            problems.append("checks: no build at all")
+        return not problems, "; ".join(problems) or f"{len(builds)} builds in checks, each as designed"
+
+    def refresh_pushes_its_branch_only():
+        steps = flow_jobs().get("refresh-lock", {}).get("steps", [])
+        text = "\n".join(str(s.get("run", "")) for s in steps)
+        pushes = [line.strip() for line in text.splitlines() if "git push" in line]
+        problems = []
+        if pushes != ['git push origin "$branch"']:
+            problems.append(f"pushes {pushes}")
+        if not re.search(r'^\s*branch="law-store/refresh-lock-\$RUN_ID"\s*$', text, re.MULTILINE):
+            problems.append("the branch is not law-store/refresh-lock-<run>")
+        if not re.search(r'gh pr create\b.*--head "\$branch"', text):
+            problems.append("no pull request from that branch")
+        if re.search(r"gh pr merge|--force|\bmain\b|\bmaster\b", text):
+            problems.append("it names main/master, forces, or merges")
+        return not problems, "; ".join(problems) or "one push, of its own branch, then a pull request"
+
+    return [
+        _guarded("workflow: the weekly job runs only on the schedule or by hand, refresh-lock only by hand"
+                 " (never on a pull request or a push)", writers_only_on_their_events),
+        _guarded("workflow: every build in the checks and weekly jobs skips Alberta except Alberta's own step,"
+                 " which cannot stop the job and never runs on a pull request", builds_skip_alberta),
+        _guarded("workflow: refresh-lock pushes only its own law-store/refresh-lock branch and opens a pull"
+                 " request; it never pushes to main, forces or merges", refresh_pushes_its_branch_only),
+    ]
+
+
+# --- the issue step, with a stand-in gh ---------------------------------------------------------
+
+FAKE_GH =Path(__file__).resolve().parent.parent / "testdata" / "fake_gh.py"
+
+
+@contextlib.contextmanager
+def _fake_gh(tmp: Path):
+    """A `gh` first on PATH that runs testdata/fake_gh.py, its repository kept in tmp/gh-state.json."""
+    import os
+    import shutil as shutil_module
+
+    folder = tmp / "fake-bin"
+    folder.mkdir()
+    state = tmp / "gh-state.json"
+    if os.name == "nt":
+        (folder / "gh.cmd").write_text(f'@"{sys.executable}" "{FAKE_GH}" %*\r\n', encoding="utf-8")
+    else:
+        script = folder / "gh"
+        script.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE_GH}" "$@"\n', encoding="utf-8")
+        script.chmod(0o755)
+    saved = {k: os.environ.get(k) for k in ("PATH", "FAKE_GH_STATE", "FAKE_GH_FAIL")}
+    os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
+    os.environ["FAKE_GH_STATE"] = str(state)
+    os.environ.pop("FAKE_GH_FAIL", None)
+    try:
+        found = shutil_module.which("gh")
+        # Never run issue.py against a real gh: only when `gh` is the stand-in in this folder.
+        if not found or Path(found).resolve().parent != folder.resolve():
+            raise AssertionError(f"`gh` resolves to {found}, not the stand-in: issue.py is not run")
+        yield state
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def _gh_state(state: Path) -> dict:
+    if not state.exists():
+        return {"calls": [], "issues": [], "labels": []}
+    return json.loads(state.read_text(encoding="utf-8"))
+
+
+def _freshness_json(tmp: Path, states: dict, name: str = "fresh.json") -> Path:
+    """A freshness result as freshness.py writes it, for the given {key: state}."""
+    red = ("MOVED", "UNREACHABLE", "NOT-IN-LOCK", "LOCK-MISSING")
+    sources = [{"key": k, "name": f"{k} Act", "state": s, "lockPageDate": "2026-11-12",
+                "pageDate": "2026-12-03" if s in ("MOVED", "PAGE-DATE-ONLY") else "2026-11-12",
+                "file": None, "why": f"invented why for {k}", "red": s in red} for k, s in states.items()]
+    path = tmp / name
+    path.write_text(json.dumps({"tool": "freshness.py", "red": any(x["red"] for x in sources), "lockProblem": None,
+                                "sources": sources, "extraInLock": []}), encoding="utf-8")
+    return path
+
+
+def _issue(argv: list[str]) -> tuple[int, list[str]]:
+    import issue
+
+    lines: list[str] = []
+    code = issue.main(argv, say=lines.append)
+    return code, lines
+
+
+def _writes(calls: list[list[str]]) -> list[str]:
+    """The calls that change something, as their first two words."""
+    return [" ".join(c[:2]) for c in calls if " ".join(c[:2]) in
+            ("label create", "issue create", "issue comment", "issue close")]
+
+
+def _check_issue_step() -> list[bool]:
+    out: list[bool] = []
+
+    def lifecycle(tmp: Path):
+        with _fake_gh(tmp) as state:
+            moved = _freshness_json(tmp, {"ita": "MOVED", "cbca": "SAME", "abca": "SAME"}, "moved.json")
+            first = _issue(["--freshness", str(moved), "--run-url", "https://example.invalid/run/1"])
+            second = _issue(["--freshness", str(moved), "--run-url", "https://example.invalid/run/2"])
+            after_two = _gh_state(state)
+            # A person comments; then the state changes (Alberta's read fails too).
+            after_two["issues"][0]["comments"].append("I am looking at it.")
+            state.write_text(json.dumps(after_two), encoding="utf-8")
+            third = _issue(["--freshness", str(moved)])
+            changed = _freshness_json(tmp, {"ita": "MOVED", "cbca": "SAME", "abca": "UNREACHABLE"}, "changed.json")
+            fourth = _issue(["--freshness", str(changed), "--failed", "Build of Alberta's Act (failure)"])
+            fifth = _issue(["--freshness", str(changed), "--failed", "Build of Alberta's Act (failure)"])
+            after_red = _gh_state(state)
+            well = _freshness_json(tmp, {"ita": "SAME", "cbca": "PAGE-DATE-ONLY", "abca": "SAME"}, "well.json")
+            sixth = _issue(["--freshness", str(well)])
+            seventh = _issue(["--freshness", str(well)])
+            final = _gh_state(state)
+        issues = final["issues"]
+        writes_two = _writes(after_two["calls"])
+        writes_red = _writes(after_red["calls"])
+        writes_all = _writes(final["calls"])
+        comment = issues[0]["comments"][-2] if len(issues[0]["comments"]) >= 2 else ""
+        ok = (
+            all(code == 0 for code, _ in (first, second, third, fourth, fifth, sixth, seventh))
+            and len(issues) == 1 and writes_two == ["label create", "issue create"]
+            and writes_red == ["label create", "issue create", "issue comment"]
+            and writes_all == ["label create", "issue create", "issue comment", "issue comment", "issue close"]
+            and issues[0]["state"] == "closed" and issues[0]["labels"] == ["law-store"]
+            and "- Build of Alberta's Act (failure)" in comment and "`abca`" in comment
+        )
+        return ok, f"issues {len(issues)}; writes {writes_all}"
+
+    out.append(_guarded("issue: red twice opens one issue (label made once); a person's comment and the same state"
+                        " add nothing; a change gives one comment; all well closes it, and again does nothing",
+                        lambda: _in_tmp(lifecycle)))
+
+    def quiet_when_well(tmp: Path):
+        with _fake_gh(tmp) as state:
+            well = _freshness_json(tmp, {"ita": "SAME", "abca": "PAGE-DATE-ONLY"})
+            code, lines = _issue(["--freshness", str(well)])
+            calls = _gh_state(state)["calls"]
+        return code == 0 and not _writes(calls) and len(calls) == 1, f"exit {code}; calls {calls}"
+
+    out.append(_guarded("issue: all well and no open issue: nothing written, no label made",
+                        lambda: _in_tmp(quiet_when_well)))
+
+    def failed_check_alone(tmp: Path):
+        with _fake_gh(tmp) as state:
+            (tmp / "gh-state.json").write_text(json.dumps({"labels": ["law-store"], "issues": [], "calls": []}))
+            well = _freshness_json(tmp, {"ita": "SAME", "abca": "SAME"})
+            code, _ = _issue(["--freshness", str(well), "--failed", "Piece check (failure)"])
+            final = _gh_state(state)
+        body = final["issues"][0]["body"] if final["issues"] else ""
+        ok = (code == 0 and _writes(final["calls"]) == ["issue create"] and "- Piece check (failure)" in body
+              and not _TIME_OF_DAY.search(body))
+        return ok, f"exit {code}; writes {_writes(final['calls'])}"
+
+    out.append(_guarded("issue: a failed check alone is red and named on its own line; an existing label is not made"
+                        " again; the text holds no time of day", lambda: _in_tmp(failed_check_alone)))
+
+    def no_result(tmp: Path):
+        with _fake_gh(tmp) as state:
+            code, _ = _issue(["--freshness", str(tmp / "missing.json")])
+            final = _gh_state(state)
+        body = final["issues"][0]["body"] if final["issues"] else ""
+        return code == 0 and "Freshness check: the freshness check left no result" in body, body[:80]
+
+    out.append(_guarded("issue: a freshness result that is missing is itself a failed check, red",
+                        lambda: _in_tmp(no_result)))
+
+    def dry(tmp: Path):
+        with _fake_gh(tmp) as state:
+            moved = _freshness_json(tmp, {"ita": "MOVED"})
+            code, lines = _issue(["--freshness", str(moved), "--dry-run"])
+            calls = _gh_state(state)["calls"]
+        text = "\n".join(lines)
+        ok = code == 0 and not calls and "DRY RUN" in text and "law-store-state:" in text and "`ita`" in text
+        return ok, f"exit {code}; gh calls {len(calls)}"
+
+    out.append(_guarded("issue --dry-run: no gh call at all, and the text it would write is printed",
+                        lambda: _in_tmp(dry)))
+
+    def gh_fails(tmp: Path):
+        import os
+
+        with _fake_gh(tmp):
+            os.environ["FAKE_GH_FAIL"] = "issue create"
+            moved = _freshness_json(tmp, {"ita": "MOVED"})
+            code, lines = _issue(["--freshness", str(moved)])
+        return code == 1 and any(line.startswith("FAILED") for line in lines), f"exit {code}; {lines[-1:]}"
+
+    out.append(_guarded("issue: a gh call that fails is exit 1, named", lambda: _in_tmp(gh_fails)))
+
+    def state_line():
+        import issue
+
+        state = issue.state_of({"sources": [{"key": "ita", "state": "MOVED", "lockPageDate": "2026-11-12",
+                                             "pageDate": "2026-12-03"}]}, ["Piece check (failure)"])
+        text = "Some words.\n" + issue.state_line(state) + "\nMore words."
+        return issue.last_state(["", text, "a person's comment"]) == state, issue.state_line(state)
+
+    out.append(_guarded("issue: the state line is machine-readable and read back as written", state_line))
+    return out
+
+
+def _check_cut_short() -> list[bool]:
+    """A server that declares a Content-Length and closes early: http.client's read(n) hands back the short
+    bytes with no error, so the length must be compared, or a cut-off file is called MOVED (or locked)."""
+    import hashlib
+    import http.client
+
+    import ingest_xml
+
+    out: list[bool] = []
+    whole = _alpha()
+
+    def short_answer(raw: bytes, keep: int) -> _Answer:
+        return _Answer(raw[:keep], {"Content-Length": str(len(raw))})
+
+    def federal(tmp: Path):
+        cut = _c3_network({("HEAD", ALPHA_XML): _Answer(b"", {}), ("GET", ALPHA_XML): short_answer(whole, 200)})
+        code, lines, result, _, _ = _fresh_against(tmp, cut)
+        alpha = next(s for s in result["sources"] if s["key"] == "alpha")
+        ok = code == 1 and alpha["state"] == "UNREACHABLE" and "cut short" in alpha["why"]
+        return ok, f"exit {code}; {alpha['state']}: {alpha['why'][:90]}"
+
+    out.append(_guarded("freshness: a federal file cut short before its declared length is UNREACHABLE, not MOVED",
+                        lambda: _in_tmp(federal)))
+
+    def provincial(tmp: Path):
+        page = _fixture()
+        cut = _c3_network({PRAIRIE_TEXT: short_answer(page, len(page) * 3 // 4)})
+        code, lines, result, _, _ = _fresh_against(tmp, cut)
+        prairie = next(s for s in result["sources"] if s["key"] == "prairie")
+        ok = code == 1 and prairie["state"] == "UNREACHABLE" and "cut short" in prairie["why"]
+        return ok, f"exit {code}; {prairie['state']}: {prairie['why'][:90]}"
+
+    out.append(_guarded("freshness: Alberta's page cut short before its declared length is UNREACHABLE, not MOVED",
+                        lambda: _in_tmp(provincial)))
+
+    def build_never_locks_it(tmp: Path):
+        with _web({ALPHA_XML: short_answer(whole, 200)}):
+            try:
+                ingest_xml.http_get(ALPHA_XML)
+                raised = "nothing"
+            except http.client.IncompleteRead:
+                raised = "IncompleteRead"
+        code, lines, lock_path, _ = _lock_build(tmp, _c3_network({ALPHA_XML: short_answer(whole, 200)}))
+        locked = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.exists() else {"sources": {}}
+        short_sha = hashlib.sha256(whole[:200]).hexdigest()
+        alpha_sha = locked["sources"].get("alpha", {}).get("file", {}).get("sha256")
+        ok = raised == "IncompleteRead" and alpha_sha != short_sha
+        return ok, f"http_get raised {raised}; build exit {code}; locked alpha sha {str(alpha_sha)[:12]}"
+
+    out.append(_guarded("build: a download cut short raises IncompleteRead and is never written into the lock",
+                        lambda: _in_tmp(build_never_locks_it)))
+    return out
+
+
+def _check_issue_reads_freshness_red() -> list[bool]:
+    """issue.py must take freshness.py's own red, lockProblem and an empty sources list as red, and a state
+    it does not know as red: never close the issue on a result that says nothing is well."""
+    out: list[bool] = []
+    lock_broken = {"tool": "freshness.py", "red": True, "summary": "RED -- no source checked (0 sources)",
+                   "lockProblem": "there is no lock at sources.lock.json", "sources": [], "extraInLock": []}
+
+    def write(tmp: Path, name: str, data: dict) -> Path:
+        path = tmp / name
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    def open_one_kept_open(tmp: Path):
+        with _fake_gh(tmp) as state:
+            moved = _freshness_json(tmp, {"ita": "MOVED"}, "moved.json")
+            first = _issue(["--freshness", str(moved)])
+            empty = write(tmp, "empty.json", lock_broken)
+            second = _issue(["--freshness", str(empty)])
+            final = _gh_state(state)
+        issues = final["issues"]
+        writes = _writes(final["calls"])
+        last = issues[0]["comments"][-1] if issues and issues[0]["comments"] else ""
+        ok = (first[0] == 0 and second[0] == 0 and len(issues) == 1 and issues[0]["state"] == "open"
+              and "issue close" not in writes and "No law was checked" in last)
+        return ok, f"writes {writes}; state {issues[0]['state'] if issues else '-'}; {second[1][-1:]}"
+
+    out.append(_guarded("issue: a freshness result that is red with no source (a broken lock) keeps the issue"
+                        " open and says so; it never closes it as all well", lambda: _in_tmp(open_one_kept_open)))
+
+    def opens_on_empty(tmp: Path):
+        with _fake_gh(tmp) as state:
+            empty = write(tmp, "empty.json", dict(lock_broken, lockProblem=None))
+            code, lines = _issue(["--freshness", str(empty)])
+            final = _gh_state(state)
+        return (code == 0 and len(final["issues"]) == 1 and "issue create" in _writes(final["calls"]),
+                f"exit {code}; {lines[-1:]}")
+
+    out.append(_guarded("issue: no open issue and a red result with zero sources: the issue is opened",
+                        lambda: _in_tmp(opens_on_empty)))
+
+    def red_flags_alone(tmp: Path):
+        results = {
+            "red true": {"red": True, "lockProblem": None,
+                         "sources": [{"key": "ita", "state": "SAME", "red": False}]},
+            "lockProblem": {"red": False, "lockProblem": "the lock at x is not JSON",
+                            "sources": [{"key": "ita", "state": "SAME", "red": False}]},
+            "unknown state": {"red": False, "lockProblem": None,
+                              "sources": [{"key": "ita", "state": "SOMETHING-NEW", "red": False}]},
+            "no state": {"red": False, "lockProblem": None, "sources": [{"key": "ita", "red": False}]},
+        }
+        opened = {}
+        for label, data in results.items():
+            folder = tmp / label.replace(" ", "-")
+            folder.mkdir()
+            with _fake_gh(folder) as state:
+                code, _ = _issue(["--freshness", str(write(folder, "fresh.json", dict(data, tool="freshness.py")))])
+                opened[label] = (code, len(_gh_state(state)["issues"]))
+        return all(v == (0, 1) for v in opened.values()), f"(exit, issues) {opened}"
+
+    out.append(_guarded("issue: red by the result's own red, its lockProblem, or a state it does not know (or"
+                        " none): each opens the issue", lambda: _in_tmp(red_flags_alone)))
+    return out
+
+
+def _check_lock_not_a_lock() -> list[bool]:
+    """A lock that is not a lock in ways json.loads does not catch: LOCK-MISSING, the --json still written."""
+    cases = {
+        "an entry that is a string": lambda: json.dumps({"lock_version": 1, "sources": {"alpha": "x"}}).encode(),
+        "an entry that is a list": lambda: json.dumps({"lock_version": 1, "sources": {"alpha": [1, 2]}}).encode(),
+        "saved in cp1252": lambda: '{"about": "Québec", "lock_version": 1, "sources": {}}'.encode("cp1252"),
+        "binary": lambda: bytes(range(256)) * 4,
+        "nested past the recursion limit": lambda: b"[" * 200_000 + b"]" * 200_000,
+    }
+
+    def all_cases(tmp: Path):
+        seen = {}
+        for label, make in cases.items():
+            lock_path = tmp / f"{label.replace(' ', '-')}.lock.json"
+            lock_path.write_bytes(make())
+            try:
+                code, lines, result, asked, _ = _fresh(tmp, _c3_network(), lock_path)
+            except Exception as exc:  # noqa: BLE001 -- a crash is what this check is for
+                seen[label] = f"crash {type(exc).__name__}"
+                continue
+            states = set(_states(result).values())
+            good = (code == 1 and states == {"LOCK-MISSING"} and not asked and result.get("lockProblem")
+                    and lines and lines[0].startswith("LOCK-MISSING"))
+            seen[label] = "ok" if good else f"exit {code}, states {states}, asked {len(asked)}"
+        return all(v == "ok" for v in seen.values()), "; ".join(f"{k}: {v}" for k, v in seen.items())
+
+    return [_guarded("freshness: a lock with an entry that is not an object, not UTF-8, binary, or nested too"
+                     " deeply is LOCK-MISSING with its line and the --json written, never a crash",
+                     lambda: _in_tmp(all_cases))]
+
+
+def _check_c3() -> list[bool]:
+    out = _check_lock_build()
+    out += _check_freshness_states()
+    out += _check_freshness_headers()
+    out += _check_committed_lock()
+    out += _check_workflow_c3()
+    out += _check_issue_step()
+    # The faults two checkers found in C3, each with its own check.
+    out += _check_workflow_guards()
+    out += _check_cut_short()
+    out += _check_issue_reads_freshness_red()
+    out += _check_lock_not_a_lock()
+    return out
+
+
 def run() -> int:
     # The checks print the invented page's characters (U+2011, curly quotes); a Windows console
     # or a redirected file in cp1252 cannot encode them. Escape them rather than crash, as build.main does.
@@ -3621,6 +4504,7 @@ def run() -> int:
         passed.extend(_check_edge_cases())
         passed.extend(_check_c1())
         passed.extend(_check_c2())
+        passed.extend(_check_c3())
 
         # --- schema-version guard -------------------------------------------------
         conn = sqlite3.connect(db)

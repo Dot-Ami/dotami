@@ -373,14 +373,60 @@ NOTE_SAVED = (
 NOTE_UNSAID = "Justice Canada's XML; the caller did not say where it was read; not an official version"
 
 
+def http_open(url: str, method: str = "GET", timeout: int = TIMEOUT):
+    """Open one request (GET or HEAD); the caller reads and closes the response.
+
+    The one place the law-store tools ask the network for anything: the build through ``http_get``,
+    the weekly freshness check directly (a HEAD for a file's validators, a GET it may stop reading
+    once a page's date is in). No contact address in the header.
+    """
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method=method)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
+def response_validators(response) -> dict:
+    """The headers that say whether a file changed: ETag, Last-Modified, Content-Length (None when absent).
+
+    Read from the response object; a stand-in without headers (a test's) gives all None.
+    """
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return {"etag": None, "last_modified": None, "content_length": None}
+    length = headers.get("Content-Length")
+    return {
+        "etag": headers.get("ETag") or None,
+        "last_modified": headers.get("Last-Modified") or None,
+        "content_length": int(length) if length and str(length).strip().isdigit() else None,
+    }
+
+
+# The validators of the last GET of each address in this process, so build.py --write-lock can
+# put them in the lock beside the sha256 of the very bytes it read (ticket C3).
+RESPONSE_VALIDATORS: dict[str, dict] = {}
+
+
 def http_get(url: str, timeout: int = TIMEOUT) -> bytes:
-    """The one place the law-store tools read the network. No contact address in the header."""
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    """The whole body of one GET (refused past MAX_BYTES). Records its validators by address."""
+    with http_open(url, timeout=timeout) as response:
         body = response.read(MAX_BYTES + 1)
+        validators = response_validators(response)
     if len(body) > MAX_BYTES:
         raise ValueError(f"more than {MAX_BYTES:,} bytes")
+    check_whole(body, validators)
+    RESPONSE_VALIDATORS[url] = validators
     return body
+
+
+def check_whole(body: bytes, validators: dict) -> None:
+    """Raise IncompleteRead when the body's length is not the Content-Length the site declared.
+
+    http.client's read(n) does not raise when a server closes the connection before the declared length:
+    it hands back the bytes it got. Taken as whole, a cut-off file would hash differently and be called
+    "the file changed", or be written into the lock. A chunked answer cut short already raises on its own.
+    """
+    declared = validators.get("content_length")
+    if declared is not None and len(body) != declared:
+        raise http.client.IncompleteRead(body, max(declared - len(body), 0))
 
 
 def fetch_xml(xml_path: str) -> bytes:
