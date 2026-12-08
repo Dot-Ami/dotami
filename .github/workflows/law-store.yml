@@ -46,9 +46,11 @@ jobs:
       # date, then the XML from the Department's own site (its GitHub copy if the site fails), then
       # the page again. It exits 1, with one named reason per law, if any law is not stored, dated
       # from its page, with sections and pieces; the store is then left as law.db.failed, never
-      # at law.db, and the job stops there.
+      # at law.db, and the job stops there. Alberta's Act is skipped here (--skip abca): the
+      # King's Printer's site is not read by pull-request runs, and an Alberta outage can never stop
+      # the federal checks. Its parser is checked offline by the selftest, on an invented page.
       - name: Build the store (the three federal laws)
-        run: python tools/law-store/contract/build.py --out tools/law-store/law.db
+        run: python tools/law-store/contract/build.py --out tools/law-store/law.db --skip abca
 
       - name: Citation check (12 real claims, 6 fakes)
         run: python tools/law-store/contract/cite_check.py
@@ -60,3 +62,13 @@ jobs:
       # go red when a provision they pin is amended: that is the signal to read it again.
       - name: Piece check (the three real laws)
         run: python tools/law-store/contract/piece_check.py
+
+      # Alberta's Business Corporations Act, read once from the King's Printer's page and parsed into
+      # sections, in a store of its own that goes with the run. Only on a push to main (after a merge),
+      # never on a pull request, and it cannot fail the job: when the site refuses the read (403, 429,
+      # a page with no Act text) the step says so by name and goes red on its own, and the checks
+      # above have already run. It never tries again.
+      - name: Alberta's Act (its own build; a failure here does not stop the job)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: python tools/law-store/contract/build.py --out "$RUNNER_TEMP/alberta.db" --skip ita --skip itr --skip cbca

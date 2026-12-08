@@ -49,6 +49,20 @@ sources:
       - https://laws-lois.justice.gc.ca/eng/acts/i-3.3/
     text_url: https://laws-lois.justice.gc.ca/eng/acts/i-3.3/FullText.html
     currency_selector: "Act current to"
+    notice:
+      # The notice that travels with these words (the maintainer's pick of 2026-11-23, "the
+      # fullest", word for word: FORGE 2026-11-15 lawyer questions, file 06). lookup.py fills it:
+      # {title}, {date_phrase} (", current to <the page's date>", left out when no page date was
+      # read, and then the notice is marked not complete) and {page_url} (urls[0]).
+      title: Income Tax Act
+      date_phrase: ", current to {page_date}"
+      template: &federal_notice >-
+        {title}{date_phrase}. This is a reproduction, not an official version. Reproduced under the
+        Reproduction of Federal Law Order (SI/97-5). The official version is at {page_url}. This
+        reproduction is a copy of a work published by the Department of Justice Canada and has not
+        been produced in affiliation with, or with the endorsement of, the Department of Justice
+        Canada. Contains information licensed under the Open Government Licence – Canada.
+      licence_url: https://open.canada.ca/en/open-government-licence-canada
     notes: >-
       Verified 2026-08-12: s.85 page reported "Act current to 2026-06-17 and last amended
       on 2026-04-01". Amendments land on a budget cycle — this source WILL move.
@@ -73,6 +87,11 @@ sources:
       - https://laws-lois.justice.gc.ca/eng/acts/c-44/
     text_url: https://laws-lois.justice.gc.ca/eng/acts/c-44/FullText.html
     currency_selector: "Act current to"
+    notice:
+      title: Canada Business Corporations Act
+      date_phrase: ", current to {page_date}"
+      template: *federal_notice
+      licence_url: https://open.canada.ca/en/open-government-licence-canada
 
   itr:
     xml_url: https://laws-lois.justice.gc.ca/eng/XML/C.R.C.,_c._945.xml
@@ -97,6 +116,11 @@ sources:
       - https://laws-lois.justice.gc.ca/eng/regulations/C.R.C.,_c._945/
     text_url: https://laws-lois.justice.gc.ca/eng/regulations/C.R.C.,_c._945/FullText.html
     currency_selector: "Regulations are current to"
+    notice:
+      title: Income Tax Regulations
+      date_phrase: ", current to {page_date}"
+      template: *federal_notice
+      licence_url: https://open.canada.ca/en/open-government-licence-canada
     notes: >-
       SCOPE, stated because this file's header says rates are never stored: what this entry
       is FOR is the STRUCTURAL half — Schedule II's class definitions (which property falls
@@ -138,6 +162,23 @@ sources:
       - https://kings-printer.alberta.ca/1266.cfm?page=B09.cfm
     text_url: https://kings-printer.alberta.ca/1266.cfm?display=html&isbncln=9780779760664&leg_type=Acts&page=B09.cfm
     currency_selector: "Current as of"
+    # How build.py reads it (2026-12, ticket C2): the King's Printer's page, parsed by its Word
+    # classes (contract/kings_printer.py). The "Current as of" date is read from the same bytes as
+    # the Act (text_url, in its currentToDate block): urls[0] is a JavaScript shell with no date.
+    # Its sections are rows; it is not cut into pieces, and its sections carry no in-force or
+    # amendment dates (the page prints none per section; its history line stays as words).
+    text_layout: kings-printer
+    page_date_from: text_url
+    pieces_required: false
+    notice:
+      # The acknowledgement the maintainer picked on 2026-11-23, word for word (FORGE 2026-11-15
+      # lawyer questions, file 06). `year` stays null until the King's Printer answers which year
+      # goes in: the notice then shows "[year]" and the look-up says noticeComplete: false.
+      title: Business Corporations Act
+      template: >-
+        © Alberta King's Printer, {year}. The official Statutes and Regulations should be
+        consulted for all purposes of interpreting and applying the law.
+      year: null
     notes: >-
       VERIFIED 2026-08-14. The bare `?page=B09.cfm` URL returns an 833-character JavaScript
       shell with no statutory text — it was registered from a search result and never

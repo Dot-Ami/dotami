@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import http.client
 import io
 import json
 import re
@@ -2136,6 +2137,9 @@ class _FakeResponse:
         return False
 
 
+HEADERS_SENT: list[tuple[str, str]] = []
+
+
 @contextlib.contextmanager
 def _network(answers: dict):
     """Stands in for the network: each address answers bytes, raises, or (a list) answers in
@@ -2147,6 +2151,8 @@ def _network(answers: dict):
     def fake(request, timeout=None):  # noqa: ARG001 -- same shape as urlopen
         url = getattr(request, "full_url", request)
         asked.append(url)
+        # Every header every request carried, for the check that no contact address is sent (C2).
+        HEADERS_SENT.extend(getattr(request, "header_items", lambda: [])())
         answer = answers.get(url, urllib.error.URLError("no network in the selftest"))
         if isinstance(answer, list):
             answer = answer.pop(0) if len(answer) > 1 else answer[0]
@@ -2270,7 +2276,7 @@ def _check_build() -> list[bool]:
         code, lines, _, _ = _run_build(tmp, _good_network())
         province = [line for line in lines if line.startswith("province:")]
         index = [line for line in lines if line.startswith("index:")]
-        ok = code == 0 and province and "NOT BUILT YET" in province[0] and index and "not ingestible" in index[0]
+        ok = code == 0 and province and "NOT BUILT" in province[0] and index and "not ingestible" in index[0]
         return bool(ok), f"{province[:1]} {index[:1]}"
 
     out.append(_guarded("build: the provincial (HTML) source is named as not built yet, not silently left out",
@@ -2704,9 +2710,11 @@ def _check_lookup_dates_and_half_loaded() -> list[bool]:
         with tempfile.TemporaryDirectory() as raw_tmp:
             db, registry = _build_store(Path(raw_tmp))
             with CorpusContract(db, registry) as corpus:
+                # An XML document (C2: a document read from an HTML page has no file date of its own).
                 receipt = corpus.record_document(
                     "ita", "https://example/ita", TEXT_V1,
-                    snapshot=Snapshot(currency_raw="2026-06-17", currency_iso="2026-06-17", page_date="2026-11-12"),
+                    snapshot=Snapshot(currency_raw="2026-06-17", currency_iso="2026-06-17", source_format="xml",
+                                      page_date="2026-11-12"),
                     provenance=PROV,
                 )
                 corpus.record_provisions(receipt.row_id, [("85", "Rollover", 0, len(TEXT_V1), 0)], provenance=PROV)
@@ -2838,7 +2846,537 @@ def _check_c1() -> list[bool]:
     return out
 
 
+# --- C2: Alberta's sections, and the notices ------------------------------------------------
+#
+# Like C1's, every check runs inside _guarded, and kings_printer and every new name is imported
+# inside it: on the code before C2 each is a FAIL by its own name, never a crash that hides the rest.
+
+KINGS_PRINTER_HTML = Path(__file__).resolve().parent.parent / "testdata" / "invented-kings-printer.html"
+PRAIRIE_TEXT = "https://example.invalid/prairie/text"
+PRAIRIE_LANDING = "https://example.invalid/prairie/landing"
+BROWSER = "a person can open the page in DotAmi's own browser instead"
+
+# The invented page's provincial Act read the King's Printer way, and a notice on alpha.
+BUILD_REGISTRY_C2 = BUILD_REGISTRY_YAML.replace(
+    "    xml_id: A-1\n",
+    "    xml_id: A-1\n"
+    "    notice:\n"
+    "      title: Alpha Act\n"
+    '      date_phrase: ", current to {page_date}"\n'
+    '      template: "{title}{date_phrase}. An invented notice. The official version is at {page_url}."\n',
+) + """  prairie:
+    key: prairie
+    name: Gadget Corporations Act (invented)
+    operator: Invented King's Printer
+    kind: structure
+    jurisdiction: CA-AB
+    urls:
+      - https://example.invalid/prairie/landing
+    text_url: https://example.invalid/prairie/text
+    currency_selector: "Current as of"
+    text_layout: kings-printer
+    page_date_from: text_url
+    pieces_required: false
+    notice:
+      title: Gadget Corporations Act
+      template: "© Invented King's Printer, {year}. An invented closing line."
+      year: null
+"""
+
+# The words the maintainer picked (FORGE 2026-11-15 lawyer questions, file 06, "Hand-over to the
+# law-store build"), copied here by hand, so the registry's templates are checked against them and
+# not against themselves. The en dash and the copyright sign are the real characters.
+FEDERAL_NOTICE_PICKED = (
+    "{title}, current to {date}. This is a reproduction, not an official version. Reproduced under the"
+    " Reproduction of Federal Law Order (SI/97-5). The official version is at {url}. This reproduction is"
+    " a copy of a work published by the Department of Justice Canada and has not been produced in"
+    " affiliation with, or with the endorsement of, the Department of Justice Canada. Contains information"
+    " licensed under the Open Government Licence – Canada."
+)
+ALBERTA_NOTICE_PICKED = (
+    "© Alberta King's Printer, [year]. The official Statutes and Regulations should be consulted for"
+    " all purposes of interpreting and applying the law."
+)
+FEDERAL_TITLES = {"ita": "Income Tax Act", "cbca": "Canada Business Corporations Act", "itr": "Income Tax Regulations"}
+OGL_LINK = "https://open.canada.ca/en/open-government-licence-canada"
+
+
+def _fixture() -> bytes:
+    return KINGS_PRINTER_HTML.read_bytes()
+
+
+def _c2_network(**changes) -> dict:
+    """The two invented federal laws, and the invented provincial page, all reachable."""
+    answers = _good_network(**{PRAIRIE_TEXT: _fixture()})
+    answers.update(changes)
+    return answers
+
+
+def _refused_with(raw: bytes, saying: str) -> tuple[bool, str]:
+    """kings_printer.read_page(raw) refuses, and its reason holds `saying`."""
+    import kings_printer
+
+    try:
+        page = kings_printer.read_page(raw)
+    except kings_printer.PageRefused as exc:
+        return saying in str(exc), str(exc)[:110]
+    return False, f"accepted: {len(page.provisions)} sections {[row[0] for row in page.provisions][:14]}"
+
+
+def _planted(old: str, new: str) -> bytes:
+    """The invented page with one thing changed. The change must be there to make."""
+    text = _fixture().decode("utf-8")
+    assert old in text, f"the fixture no longer holds {old[:50]!r}"
+    return text.replace(old, new, 1).encode("utf-8")
+
+
+def _rows(page) -> dict:
+    return {row[0]: row for row in page.provisions}
+
+
+def _check_kings_printer_parser() -> list[bool]:
+    out: list[bool] = []
+
+    def parses():
+        import kings_printer
+
+        page = kings_printer.read_page(_fixture())
+        labels = [row[0] for row in page.provisions]
+        want = ["1", "1.1", "2", "3", "4", "4.1", "5 to 12", "13", "14", "15 to 15.4", "15.5", "16"]
+        ok = (labels == want and page.toc_labels == ["1", "1.1", "2", "3", "4", "4.1", "13", "14", "16"]
+              and page.not_in_toc == ["5 to 12", "15 to 15.4", "15.5"]
+              and page.date_text == "Current as of March 04, 2026")
+        return ok, f"{labels}; not in contents {page.not_in_toc}"
+
+    out.append(_guarded("King's Printer: sections found by class, numbers from their SectionNumber spans,"
+                        " ranges as printed, the two-in-one contents entry read", parses))
+
+    def words():
+        import kings_printer
+
+        page = kings_printer.read_page(_fixture())
+        text, rows = page.text, _rows(page)
+        first = text[rows["1"][2]:rows["1"][3]]
+        last = text[rows["16"][2]:rows["16"][3]]
+        four = text[rows["4"][2]:rows["4"][3]]
+        ok = (
+            text.startswith("GADGET CORPORATIONS ACT\nChapter G‑7\nTHE INVENTED ASSEMBLY")
+            and "Table of Contents" not in text and "Invented Government" not in text and "©" not in text
+            and " " not in text and " ," not in text and " ;" not in text
+            and "a Sprocket Act, sprocket;" in first  # italic title, nbsp inside it, comma kept against it
+            and first.startswith("1 In this Act,\n(a) “gadget” means")
+            and "\n(k.1) “maker”" in first and "\nor\n" in first and "\n(B) polishes it." in first
+            and first.endswith("RSA 2000 cG‑7 s1;2005 c8 s2; 2021 c18 s2")
+            and last.endswith("(b) respecting spare gadgets.\n1996 c32 s1") and text.endswith("1996 c32 s1")
+            and four.endswith("1981 cG‑15 s4") and "Transitional" not in four
+        )
+        return ok, f"s.16 ends {last[-30:]!r}; s.4 ends {four[-25:]!r}"
+
+    out.append(_guarded("King's Printer: stored words as printed, one paragraph a line; no contents, no footer,"
+                        " no Part title or next heading inside a section", words))
+
+    def headings_and_repeals():
+        import kings_printer
+
+        rows = _rows(kings_printer.read_page(_fixture()))
+        heads = {label: rows[label][1] for label in ("1", "4", "4.1", "5 to 12", "13", "15.5", "16")}
+        repealed = {label for label, row in rows.items() if row[7]}
+        ok = (heads == {"1": "Definitions", "4": "Spare gadgets in a box", "4.1": "Gadget notice", "5 to 12": "",
+                        "13": "Copies of gadget records", "15.5": "", "16": "Regulations"}
+              and repealed == {"5 to 12", "15 to 15.4", "15.5"}
+              and all(row[5] is None and row[6] is None for row in rows.values()))
+        return ok, f"headings {heads}; repealed {sorted(repealed)}"
+
+    out.append(_guarded("King's Printer: '13(1) Repealed' then a live (2) is not repealed, '(3), (4) Repealed'"
+                        " is not, a range is; headings from the Sidenote just before", headings_and_repeals))
+
+    cases = [
+        ("a section its table of contents lists, missing from the page (its heading, words and history"
+         " line taken out)",
+         _planted("<p class=Sidenote><span style='color:black'>Spare gadgets</span></p>\n\n"
+                  "<p class=Section><span class=SectionNumber><span style='color:black'>3</span></span><span\n"
+                  "style='color:black'>&nbsp;&nbsp;&nbsp;A maker may keep spare gadgets in a box.</span></p>\n\n"
+                  "<p class=Citation><span style='color:black'>1981 cG&#8209;15 s3</span></p>\n", ""),
+         "lists were not found: ['3']"),
+        ("a section whose class was changed, so it is read into the section before it",
+         _planted("<p class=Section><span class=SectionNumber><span style='color:black'>3</span>",
+                  "<p class=Subsection><span class=SectionNumber><span style='color:black'>3</span>"),
+         "a Subsection paragraph comes before any section"),
+        ("a history line starting with a year, marked as a section",
+         _planted("<p class=Citation><span style='color:black'>2005 c8 s3</span></p>",
+                  "<p class=Section><span class=SectionNumber><span style='color:black'>2005</span></span>"
+                  "<span> c8 s3</span></p>"),
+         "do not rise: '2' comes after '2005'"),
+        ("section numbers out of order",
+         _planted("<span style='color:black'>13</span></span><b>", "<span style='color:black'>14.5</span></span><b>"),
+         "do not rise: '14' comes after '14.5'"),
+        ("a section number that is not a number or a range of numbers",
+         _planted("<p class=Section><span class=SectionNumbernew><span style='color:black'>5</span>",
+                  "<p class=Section><span class=SectionNumbernew><span style='color:black'>x5</span>"),
+         "not a number or a range of numbers: 'x5 to 12'"),
+        ("a paragraph class the parser does not know",
+         _planted("<p class=andoror>", "<p class=Mystery>"), "class this parser does not know: 'Mystery'"),
+        ("a Section paragraph with no number span",
+         _planted("<p class=Section><span class=SectionNumber><span style='color:black'>16</span></span>",
+                  "<p class=Section><span style='color:black'>16</span>"), "has no section number"),
+        ("a page with no Act text (a challenge page answered with 200)",
+         b"<html><body><p>Checking your browser before you go on.</p></body></html>", "no Act text"),
+        # A copy cut at a paragraph boundary inside the last section: 16 is still found, so the
+        # contents cannot tell; only the missing end of the Act's block and the footer can.
+        ("a page cut short at a paragraph boundary inside its last section",
+         _fixture()[: _fixture().rindex(b"<p class=Clause style='page-break-after:avoid'>")],
+         "the page is not whole (the Act's block never closes)"),
+        ("a page whose Act block closes but whose footer is gone",
+         _fixture()[: _fixture().index(b'<div id="footer">')], "no page footer follows the Act"),
+        ("a repealed section the contents does not list, its </p> missing (it would vanish)",
+         _planted("2021 c18 s51.</span></p>", "2021 c18 s51.</span>"),
+         "1 paragraph(s) of the Act have no closing </p>"),
+        ("a live subsection with its </p> missing (its words would be dropped from section 2)",
+         _planted("may still be read.</span></p>", "may still be read.</span>"),
+         "have no closing </p>, so their words would be lost: ['(2) A tag described"),
+        # Loosely decoded, the whole page in cp1252 happens to break the contents check; one quoted word
+        # in cp1252 does not, and would store U+FFFD in section 1's words. Both must be refused as bytes.
+        ("one quoted word in windows-1252 bytes (not UTF-8) inside section 1",
+         _fixture().replace("“gadget”".encode("utf-8"), "“gadget”".encode("cp1252"), 1),
+         "the page's bytes are not UTF-8"),
+        ("the page's bytes in windows-1252 (its curly quotes are not UTF-8)",
+         _fixture().decode("utf-8").encode("cp1252"),  # its hyphens are &#8209; entities, so all encode
+         "the page's bytes are not UTF-8"),
+    ]
+    for name, raw, saying in cases:
+        out.append(_guarded(f"King's Printer (planted): {name}, refused by name",
+                            lambda raw=raw, saying=saying: _refused_with(raw, saying)))
+    return out
+
+
+def _check_alberta_build() -> list[bool]:
+    out: list[bool] = []
+    c2_lines: list[str] = []
+
+    def happy(tmp: Path):
+        del HEADERS_SENT[:]
+        code, lines, built, asked = _run_build(tmp, _c2_network(), registry_text=BUILD_REGISTRY_C2)
+        c2_lines.extend(lines)
+        reg = load_registry(tmp / "build-registry.yaml")
+        with CorpusContract(built, tmp / "build-registry.yaml") as corpus:
+            doc = corpus.latest_document("prairie")
+
+            def ask(label: str, sub: str | None = None) -> dict:
+                return lookup_module.lookup(corpus, reg, "prairie", label, sub)
+
+            thirteen, rng, gap, inside = ask("13"), ask("5 to 12"), ask("8"), ask("13", "(2)")
+            alpha = lookup_module.lookup(corpus, reg, "alpha", "1")
+            # The quote gate: words copied from the page match the stored words, comma and all.
+            quoted = corpus.record_quote(doc["id"], "1", "a Sprocket Act, sprocket;", provenance=PROV)
+        prairie = next((line for line in lines if line.startswith("prairie:")), "")
+        ok = (
+            code == 0 and built.exists()
+            and asked.count(PRAIRIE_TEXT) == 1 and PRAIRIE_LANDING not in asked
+            and "page date 2026-03-04 (read from the page, in the same read as the Act's words)" in prairie
+            and "12 sections" in prairie and "no pieces (not cut for this source)" in prairie
+            and any("found that it does not list: 5 to 12, 15 to 15.4, 15.5" in line for line in lines)
+            and doc["source_format"] == "html" and doc["page_date"] == doc["currency_iso"] == "2026-03-04"
+            and thirteen["found"] is True and thirteen["repealed"] is False and thirteen["fileDate"] is None
+            and thirteen["pageDate"] == thirteen["documentCurrency"] == "2026-03-04"
+            and thirteen["text"].startswith("13(1) Repealed") and thirteen["heading"] == "Copies of gadget records"
+            and rng["found"] is True and rng["repealed"] is True and rng["heading"] is None
+            and gap["found"] is False and gap["reason"] == "no provision labelled '8' in Gadget Corporations Act"
+            " (invented)"
+            and inside["found"] is False and inside["reason"].startswith("The stored copy of Gadget Corporations")
+            and quoted.created
+            and alpha["fileDate"] == "2026-03-31"
+        )
+        return ok, f"exit {code}; read {asked.count(PRAIRIE_TEXT)}x; {prairie[:100]}"
+
+    out.append(_guarded("build: the provincial page read once, date and words from the same bytes, sections"
+                        " stored with no pieces asked for; fileDate null, a range kept, a gap refused",
+                        lambda: _in_tmp(happy)))
+
+    def notices(tmp: Path):
+        code, _lines, built, _ = _run_build(tmp, _c2_network(), registry_text=BUILD_REGISTRY_C2)
+        reg = load_registry(tmp / "build-registry.yaml")
+        with CorpusContract(built, tmp / "build-registry.yaml") as corpus:
+            prairie = lookup_module.lookup(corpus, reg, "prairie", "16")
+            place = lookup_module.lookup(corpus, reg, "alpha", "1", "(2)")
+            refused = [lookup_module.lookup(corpus, reg, "alpha", "77"),
+                       lookup_module.lookup(corpus, reg, "alpha", "1", "(9)"),
+                       lookup_module.lookup(corpus, reg, "prairie", "8")]
+        ok = (
+            code == 0
+            and prairie["notice"]["text"] == "© Invented King's Printer, [year]. An invented closing line."
+            and prairie["noticeComplete"] is False and prairie["notice"]["pageUrl"] == PRAIRIE_LANDING
+            and place["found"] is True
+            and place["notice"]["text"] == "Alpha Act, current to 2026-04-30. An invented notice. The official"
+            " version is at https://example.invalid/alpha/."
+            and place["noticeComplete"] is True and place["notice"]["pageDate"] == "2026-04-30"
+            and all("notice" not in a and "noticeComplete" not in a for a in refused)
+        )
+        return ok, f"{prairie.get('notice')}; complete {prairie.get('noticeComplete')}"
+
+    out.append(_guarded("look-up: answers with words carry the filled notice and noticeComplete (false while the"
+                        " year is a blank); refusals carry none", lambda: _in_tmp(notices)))
+
+    fails = [
+        ("403", urllib.error.HTTPError(PRAIRIE_TEXT, 403, "Forbidden", {}, None),
+         "the site refused the read (HTTP 403)"),
+        ("429", urllib.error.HTTPError(PRAIRIE_TEXT, 429, "Too Many Requests", {}, None), "(HTTP 429, too many"),
+        ("a challenge page answered with 200", b"<html><body><p>Just a moment...</p></body></html>", "no Act text"),
+        ("a read cut short (IncompleteRead)", http.client.IncompleteRead(b"<html>"), "cut short while it was read"),
+        ("an unreachable site", urllib.error.URLError("down"), "the site could not be reached"),
+    ]
+    for name, answer, saying in fails:
+        def case(tmp: Path, answer=answer, saying=saying):
+            code, lines, built, asked = _run_build(tmp, _c2_network(**{PRAIRIE_TEXT: answer}),
+                                                   registry_text=BUILD_REGISTRY_C2)
+            c2_lines.extend(lines)
+            ok, detail = _failed_cleanly(code, lines, built, saying)
+            named = [line for line in lines if saying in line]
+            apart = any(line.startswith("alpha: page date 2026-04-30") and "2 sections" in line for line in lines)
+            summary = any("failed: prairie; stored and checked: alpha, beta" in line for line in lines)
+            once = asked.count(PRAIRIE_TEXT) == 1
+            return (ok and bool(named) and BROWSER in named[0] and apart and summary and once,
+                    f"{detail}; read {asked.count(PRAIRIE_TEXT)}x; federal apart {apart}")
+
+        out.append(_guarded(f"build (planted): Alberta-like page, {name}: named, the browser sentence, read once,"
+                            " exit 1, the federal laws reported apart", lambda case=case: _in_tmp(case)))
+
+    def federal_cut_short(tmp: Path):
+        answers = _c2_network(**{ALPHA_XML: http.client.IncompleteRead(b"<Statute"),
+                                 GITHUB + "eng/acts/alpha.xml": _alpha()})
+        code, lines, built, _ = _run_build(tmp, answers, registry_text=BUILD_REGISTRY_C2)
+        alpha = next((line for line in lines if line.startswith("alpha:")), "")
+        return code == 0 and "GitHub copy" in alpha, f"exit {code}; {(alpha or lines[-1])[:100]}"
+
+    out.append(_guarded("build (planted): a federal file cut short on the site falls back to its GitHub copy,"
+                        " not a crash of the whole build", lambda: _in_tmp(federal_cut_short)))
+
+    def skipped(tmp: Path):
+        code, lines, built, asked = _run_build(tmp, _c2_network(), ["--skip", "prairie"],
+                                               registry_text=BUILD_REGISTRY_C2)
+        c2_lines.extend(lines)
+        reg = load_registry(tmp / "build-registry.yaml")
+        with CorpusContract(built, tmp / "build-registry.yaml") as corpus:
+            answer = lookup_module.lookup(corpus, reg, "prairie", "1")
+        ok = (code == 0 and PRAIRIE_TEXT not in asked and any(line.startswith("SKIPPED prairie (by --skip)")
+                                                               for line in lines)
+              and answer == {"found": False, "reason": "no dated document ingested for 'prairie'"}
+              and "left out by --skip: prairie" in lines[-1])
+        return ok, f"exit {code}; {lines[-1][-60:]}"
+
+    out.append(_guarded("build --skip: the page is never read, SKIPPED is said, exit 0, and the look-up says no"
+                        " document", lambda: _in_tmp(skipped)))
+
+    def skip_typo(tmp: Path):
+        code, lines, built, asked = _run_build(tmp, _c2_network(), ["--skip", "prairy"],
+                                               registry_text=BUILD_REGISTRY_C2)
+        return code == 2 and not asked and not built.exists(), f"exit {code}, reads {len(asked)}; {lines[:1]}"
+
+    out.append(_guarded("build --skip with a key that is not registered: exit 2, nothing read",
+                        lambda: _in_tmp(skip_typo)))
+
+    def saved(tmp: Path):
+        page = tmp / "prairie-copy.html"
+        page.write_bytes(_fixture())
+        code, lines, _, asked = _run_build(tmp, _good_network(), ["--saved", f"prairie={page}"],
+                                           registry_text=BUILD_REGISTRY_C2)
+        second = tmp / "second"
+        second.mkdir()
+        same, _, _, _ = _run_build(second, _good_network(),
+                                   ["--saved", f"prairie={page}", "--page-date", "prairie=2026-03-04"],
+                                   registry_text=BUILD_REGISTRY_C2)
+        prairie = next((line for line in lines if line.startswith("prairie:")), "")
+        ok = code == 0 and same == 0 and PRAIRIE_TEXT not in asked and "read from the saved page itself" in prairie
+        return ok, f"exit {code}/{same}; {prairie[:90]}"
+
+    out.append(_guarded("build --saved: a saved provincial page is read, not the site; its own date is kept",
+                        lambda: _in_tmp(saved)))
+
+    def saved_wrong_date(tmp: Path):
+        page = tmp / "prairie-copy.html"
+        page.write_bytes(_fixture())
+        code, lines, built, _ = _run_build(tmp, _good_network(),
+                                           ["--saved", f"prairie={page}", "--page-date", "prairie=2026-05-01"],
+                                           registry_text=BUILD_REGISTRY_C2)
+        return _failed_cleanly(code, lines, built, "--page-date gave 2026-05-01, but the saved page itself says"
+                                                   " Current as of March 04, 2026 (2026-03-04)")
+
+    out.append(_guarded("build --saved (planted): a typed page date that is not the saved page's own is refused",
+                        lambda: _in_tmp(saved_wrong_date)))
+
+    def no_rows(tmp: Path):
+        import build as build_module
+
+        def planted(corpus, key, entry, page, origin, page_date, printed):
+            corpus.record_document(key, origin.url, page.text, snapshot=Snapshot(
+                currency_raw=printed, currency_iso=page_date, source_format="html", page_date=page_date),
+                provenance=PROV)
+            return True, f"{key}: (planted) stored with no section rows"
+
+        real = build_module.store_text_source
+        build_module.store_text_source = planted
+        try:
+            code, lines, built, _ = _run_build(tmp, _c2_network(), registry_text=BUILD_REGISTRY_C2)
+        finally:
+            build_module.store_text_source = real
+        return _failed_cleanly(code, lines, built, "prairie: its document has no section rows")
+
+    out.append(_guarded("build (planted): a provincial store with no section rows, reported stored, is found by the"
+                        " end check, exit 1", lambda: _in_tmp(no_rows)))
+
+    def unknown_layout(tmp: Path):
+        text = BUILD_REGISTRY_C2.replace("text_layout: kings-printer", "text_layout: kings-printr")
+        code, lines, built, asked = _run_build(tmp, _c2_network(), registry_text=text)
+        ok, detail = _failed_cleanly(code, lines, built, "text_layout 'kings-printr' is not one this build has")
+        return ok and PRAIRIE_TEXT not in asked, detail
+
+    out.append(_guarded("build (planted): a misspelt text_layout fails the source before any read, never 'not built'",
+                        lambda: _in_tmp(unknown_layout)))
+
+    def no_times():
+        timed = [line for line in c2_lines if _TIME_OF_DAY.search(line)]
+        return bool(c2_lines) and not timed, f"{len(c2_lines)} lines; timed: {timed[:1]}"
+
+    out.append(_guarded("build (C2): nothing it prints holds a time of day or recorded_at (NO TIMES)", no_times))
+    return out
+
+
+def _header_is_clean(value: str) -> bool:
+    """No contact address and no link in a request header."""
+    return not any(mark in value for mark in ("@", "http", "+"))
+
+
+def _check_headers() -> list[bool]:
+    def sent():
+        import fetch_document
+        import ingest_xml
+
+        values = [value for _name, value in HEADERS_SENT]
+        agents = [ingest_xml.USER_AGENT, fetch_document.USER_AGENT]
+        dirty = [v for v in values + agents if not _header_is_clean(v)]
+        planted = _header_is_clean("dotami-law-store/0.1 (legal corpus; +https://example.invalid)")
+        return bool(values) and not dirty and not planted, f"{len(values)} header values; dirty: {dirty[:1]}"
+
+    return [_guarded("network: no request header holds '@', 'http' or '+' (no contact address), and the check"
+                     " catches a planted one", sent)]
+
+
+def _fill(registry: dict, key: str, page_date: str | None) -> tuple[dict | None, bool]:
+    return lookup_module.notice_for(registry[key], {"page_date": page_date})
+
+
+def _notices_match(registry: dict) -> tuple[bool, str]:
+    wrong = []
+    for key, title in FEDERAL_TITLES.items():
+        notice, complete = _fill(registry, key, "2026-11-12")
+        want = FEDERAL_NOTICE_PICKED.format(title=title, date="2026-11-12", url=registry[key]["urls"][0])
+        if not notice or notice["text"] != want or not complete or notice.get("licenceUrl") != OGL_LINK:
+            wrong.append(key)
+    notice, complete = _fill(registry, "abca", "2026-09-02")
+    if not notice or notice["text"] != ALBERTA_NOTICE_PICKED or complete:
+        wrong.append("abca")
+    return not wrong, f"not word for word: {wrong}"
+
+
+def _check_notices_and_real_registry() -> list[bool]:
+    from corpus_contract import REGISTRY_PATH
+
+    out: list[bool] = []
+    out.append(_guarded("registry: each notice, filled, is the picked words exactly (en dash, copyright sign);"
+                        " Alberta's is marked not complete", lambda: _notices_match(load_registry(REGISTRY_PATH))))
+
+    def planted_dash():
+        with tempfile.TemporaryDirectory() as raw_tmp:
+            copy = Path(raw_tmp) / "registry.yaml"
+            copy.write_text(REGISTRY_PATH.read_text(encoding="utf-8").replace("Licence – Canada.",
+                                                                              "Licence - Canada."), encoding="utf-8")
+            ok, detail = _notices_match(load_registry(copy))
+        return not ok, detail
+
+    out.append(_guarded("registry (planted): a notice with a hyphen for its en dash is caught", planted_dash))
+
+    def gaps():
+        registry = load_registry(REGISTRY_PATH)
+        no_date, complete = _fill(registry, "ita", None)
+        dated_year = dict(registry["abca"], notice=dict(registry["abca"]["notice"], year=2026))
+        with_year, year_complete = lookup_module.notice_for(dated_year, {"page_date": "2026-09-02"})
+        ok = (no_date["text"].startswith("Income Tax Act. This is a reproduction") and "None" not in no_date["text"]
+              and complete is False and no_date["pageDate"] is None
+              and with_year["text"].startswith("© Alberta King's Printer, 2026.") and year_complete is True)
+        return ok, f"{no_date['text'][:45]!r}, complete {complete}; with a year {year_complete}"
+
+    out.append(_guarded("notice: no page date leaves the date phrase out and is not complete; a year, once"
+                        " registered, completes Alberta's", gaps))
+
+    def real_alberta():
+        import build as build_module
+
+        registry = load_registry(REGISTRY_PATH)
+        entry = registry["abca"]
+        ok = (sorted(build_module.buildable_sources(registry)) == ["abca", "cbca", "ita", "itr"]
+              and build_module.is_text_source(entry) and not build_module.check_text_entry("abca", entry)
+              and entry.get("pieces_required") is False and entry["notice"].get("year") is None)
+        return ok, str(sorted(build_module.buildable_sources(registry)))
+
+    out.append(_guarded("registry: the build reads the three federal laws and Alberta's page (kings-printer,"
+                        " date from text_url, no pieces required)", real_alberta))
+
+    def html_file_date():
+        with tempfile.TemporaryDirectory() as raw_tmp:
+            db, registry = _build_store(Path(raw_tmp))
+            with CorpusContract(db, registry) as corpus:
+                receipt = corpus.record_document(
+                    "undateable", "https://example.invalid/act", "1 Invented words.",
+                    snapshot=Snapshot(currency_raw="March 04, 2026", currency_iso="2026-03-04",
+                                      page_date="2026-03-04"),
+                    provenance=PROV,
+                )
+                corpus.record_provisions(receipt.row_id, [("1", "", 0, 17, 0)], provenance=PROV)
+                answer = lookup_module.lookup(corpus, load_registry(registry), "undateable", "1")
+        ok = answer["fileDate"] is None and answer["pageDate"] == answer["documentCurrency"] == "2026-03-04"
+        return ok, f"fileDate {answer.get('fileDate')!r}, pageDate {answer.get('pageDate')!r}"
+
+    out.append(_guarded("look-up: a document read from an HTML page has fileDate null (one page, one date)",
+                        html_file_date))
+    return out
+
+
+def _check_workflow_c2() -> list[bool]:
+    path = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "law-store.yml"
+
+    def reads():
+        text = path.read_text(encoding="utf-8")
+        pr_build = "build.py --out tools/law-store/law.db --skip abca" in text
+        alberta = re.search(r"if: github\.event_name == 'push'\s+continue-on-error: true\s+run: python "
+                            r"tools/law-store/contract/build\.py --out \S+ --skip ita --skip itr --skip cbca", text)
+        return pr_build and bool(alberta), f"pull-request build skips abca: {pr_build}; Alberta step: {bool(alberta)}"
+
+    return [_guarded("workflow: the checks' build skips Alberta; Alberta is its own step, on pushes only, that"
+                     " cannot stop the checks", reads)]
+
+
+def _check_output_survives_any_console() -> list[bool]:
+    """run() prints the page's own characters (U+2011, curly quotes). On Windows, output piped or
+    redirected is cp1252, which cannot print them, so run() must not fail on them."""
+    errors = getattr(sys.stdout, "errors", None) or "strict"
+    return [_check("selftest's output: a character the console cannot print is escaped, never a crash",
+                   errors != "strict", f"stdout errors={errors!r}")]
+
+
+def _check_c2() -> list[bool]:
+    out = _check_output_survives_any_console()
+    out += _check_kings_printer_parser()
+    out += _check_alberta_build()
+    out += _check_headers()
+    out += _check_notices_and_real_registry()
+    out += _check_workflow_c2()
+    return out
+
+
 def run() -> int:
+    # The checks print the invented page's characters (U+2011, curly quotes); a Windows console
+    # or a redirected file in cp1252 cannot encode them. Escape them rather than crash, as build.main does.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     passed: list[bool] = []
     with tempfile.TemporaryDirectory() as raw_tmp:
         tmp = Path(raw_tmp)
@@ -3082,6 +3620,7 @@ def run() -> int:
         passed.extend(_check_pieces())
         passed.extend(_check_edge_cases())
         passed.extend(_check_c1())
+        passed.extend(_check_c2())
 
         # --- schema-version guard -------------------------------------------------
         conn = sqlite3.connect(db)

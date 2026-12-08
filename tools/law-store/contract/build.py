@@ -34,8 +34,28 @@ before reading anything.
 which. ``--keep DIR`` writes each file the build read into ``DIR/KEY.xml``, so
 ``piece_check.py --xml`` can check the store against the very bytes it was built from.
 
-Sources that are not read from XML are named and left out: Alberta's Act is not built yet (its
-sections need a parser of its own), and a source registered as not ingestible is skipped.
+Alberta's Business Corporations Act (``abca``) is read another way, because the King's Printer
+publishes no XML: the registry names a ``text_layout`` (``kings-printer``, parsed by
+``kings_printer.py``) and ``page_date_from: text_url``. Its page is read ONCE: the "Current as of"
+date and the Act's words come from the same bytes, so there is nothing to read before and after.
+Its sections become rows; it is not cut into pieces (``pieces_required: false``), and the end check
+does not ask it for any. When the site refuses the read (403), asks for fewer reads (429), cuts
+the page short, cannot be reached, or answers with a page that holds no Act text (a challenge
+page answered with 200), the source fails with that reason by name and the sentence that a person
+can open the page in DotAmi's own browser. The build never tries again and never changes how it
+presents itself to get past a block. ``--saved abca=FILE`` reads a saved copy of the page instead;
+its date is the saved page's own, and a ``--page-date`` that differs from it is refused.
+
+Alberta failing fails the build: exit 1, the store set aside as ``PATH.failed``, never at
+``PATH``. The federal laws are still read, stored and checked in the same run, and each is
+reported on its own line, so their counts are seen whatever Alberta did. ``--skip KEY`` (may
+repeat) leaves a registered source out on purpose, for a run that must not read its site (the
+pull-request checks skip ``abca``): the output says ``SKIPPED``, the build can then exit 0, and
+the store holds no document for it, so the look-up answers "no dated document ingested" for it.
+A ``--skip`` naming a source that is not registered is a command line it cannot read (exit 2).
+
+A registered source with neither an XML file nor a text layout is named as not built. One
+registered as not ingestible is named and skipped.
 
 Exit codes: 0 built; 1 refused or failed (one reason per source); 2 a command line it cannot
 read. Nothing printed carries a time of day: the dates are the page's and the file's, and the
@@ -44,10 +64,12 @@ provenance rows' ``recorded_at`` is never printed here.
 
 from __future__ import annotations
 
+import http.client
 import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -56,7 +78,15 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from corpus_contract import REGISTRY_PATH, CorpusContract, RefusalError, load_registry  # noqa: E402
+import kings_printer  # noqa: E402
+from corpus_contract import (  # noqa: E402
+    REGISTRY_PATH,
+    CorpusContract,
+    Provenance,
+    RefusalError,
+    Snapshot,
+    load_registry,
+)
 from fetch_document import html_to_text, to_iso  # noqa: E402
 from ingest_xml import (  # noqa: E402
     LIMS,
@@ -72,7 +102,11 @@ from new_store import create  # noqa: E402
 
 USAGE = (
     "usage: build.py --out PATH [--saved KEY=FILE ...] [--page-date KEY=YYYY-MM-DD ...] [--keep DIR]"
+    " [--skip KEY ...]"
 )
+# The parsers for sources read from an HTML page rather than an XML file, by the registry's text_layout.
+TEXT_LAYOUTS = {kings_printer.LAYOUT: kings_printer}
+BROWSER_SENTENCE = kings_printer.BROWSER_SENTENCE
 _PRINTED_DATE = r"[A-Z][a-z]+ \d{1,2}, \d{4}|\d{4}-\d{2}-\d{2}"
 # The elements in a federal file's <Identification> that carry its own number: an Act's
 # consolidated number ("I-3.3"), a regulation's instrument number ("C.R.C., c. 945").
@@ -89,19 +123,24 @@ class Options:
     saved: dict[str, Path] = field(default_factory=dict)
     page_dates: dict[str, str] = field(default_factory=dict)
     keep: Path | None = None
+    skip: list[str] = field(default_factory=list)
 
 
 def parse_args(argv: list[str]) -> Options:
-    """``--opt VALUE`` or ``--opt=VALUE``; --saved, --page-date may repeat. Anything else is refused."""
+    """``--opt VALUE`` or ``--opt=VALUE``; --saved, --page-date, --skip may repeat. Anything else is refused.
+
+    A --skip key is checked against the registry by build(), which has read it.
+    """
     out: Path | None = None
     saved: dict[str, Path] = {}
     page_dates: dict[str, str] = {}
     keep: Path | None = None
+    skip: list[str] = []
     args = list(argv)
     while args:
         arg = args.pop(0)
         name, eq, value = arg.partition("=")
-        if name not in ("--out", "--saved", "--page-date", "--keep"):
+        if name not in ("--out", "--saved", "--page-date", "--keep", "--skip"):
             raise _BadCommandLine(f"not an option the build reads: {arg!r}")
         if not eq:
             if not args:
@@ -113,6 +152,10 @@ def parse_args(argv: list[str]) -> Options:
             out = Path(value)
         elif name == "--keep":
             keep = Path(value)
+        elif name == "--skip":
+            if not value:
+                raise _BadCommandLine("--skip needs a source key")
+            skip.append(value)
         else:
             key, sep, rest = value.partition("=")
             if not sep or not key or not rest:
@@ -129,7 +172,7 @@ def parse_args(argv: list[str]) -> Options:
     if stray:
         # A page date typed by hand is only for a saved file; a live read always reads the page.
         raise _BadCommandLine(f"--page-date is only for a source given with --saved: {stray}")
-    return Options(out, saved, page_dates, keep)
+    return Options(out, saved, page_dates, keep, skip)
 
 
 # --- the two dates -------------------------------------------------------------------------
@@ -142,9 +185,14 @@ def page_dates_in_html(body: bytes, selector: str) -> list[tuple[str, str]]:
     such as "Act current to the latest consolidation. Last amended on 2026-11-30" holds no
     date of its own, and the next date along is some other date, so it is not counted.
     """
+    return dates_in_text(html_to_text(body.decode("utf-8", errors="replace")), selector)
+
+
+def dates_in_text(text: str, selector: str) -> list[tuple[str, str]]:
+    """As ``page_dates_in_html``, on words already out of their HTML (Alberta's date block)."""
     if not selector:
         return []
-    text = re.sub(r"\s+", " ", html_to_text(body.decode("utf-8", errors="replace")))
+    text = re.sub(r"\s+", " ", text)
     pattern = re.compile(re.escape(selector) + r" ?:? ?(" + _PRINTED_DATE + ")")
     found = []
     for match in pattern.finditer(text):
@@ -186,7 +234,9 @@ def read_page_date(
         return "", f"no page address or currency_selector registered for {key}"
     try:
         body = get(url)
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
+        # HTTPException: a page cut off mid-read (IncompleteRead) is neither a URLError nor an
+        # OSError, and uncaught it would end the whole build instead of failing this source.
         return "", f"the page {url} could not be read ({type(exc).__name__} -- {exc})"
     dates = _distinct(page_dates_in_html(body, selector))
     if len(dates) > 1:
@@ -263,6 +313,10 @@ class SourceResult:
     pieces: int = 0
     origin: str = ""
     detail: str = ""  # the ingest's own line: counts, NOT CUT and UNHANDLED notes
+    # False for a source the registry says is not cut into pieces (pieces_required: false).
+    pieces_required: bool = True
+    # True for a source read from one HTML page: no file of its own, so no file date.
+    from_page: bool = False
 
     @property
     def ok(self) -> bool:
@@ -390,16 +444,204 @@ def check_stored(corpus: CorpusContract, result: SourceResult) -> None:
         )
     if not result.sections:
         result.reasons.append("its document has no section rows")
-    if not result.pieces:
+    if not result.pieces and result.pieces_required:
         result.reasons.append("its document has no pieces")
 
 
 def _describe(result: SourceResult) -> str:
+    if result.from_page:
+        return (
+            f"{result.key}: page date {result.page_date or '-'} ({result.page_how or 'not read'}),"
+            f" no file date (the date and the words are one page), {result.sections:,} sections,"
+            " no pieces (not cut for this source), page from"
+            f" {result.origin or '-'}"
+        )
     return (
         f"{result.key}: page date {result.page_date or '-'} ({result.page_how or 'not read'}),"
         f" file date {result.file_date or '-'}, {result.sections:,} sections, {result.pieces:,} pieces,"
         f" file from {result.origin or '-'}"
     )
+
+
+# --- a source read from one HTML page (Alberta's Act) -------------------------------------------
+
+
+def is_text_source(entry: dict) -> bool:
+    """Read from an HTML page by a parser named in the registry, not from an XML file."""
+    return bool(entry.get("text_layout")) and not (entry.get("xml_url") or entry.get("xml_path"))
+
+
+def check_text_entry(key: str, entry: dict) -> str:
+    """Why a registered page source cannot be built as registered, or "". Read before any fetch."""
+    layout = entry.get("text_layout")
+    if layout not in TEXT_LAYOUTS:
+        return f"its text_layout {layout!r} is not one this build has a parser for ({sorted(TEXT_LAYOUTS)})"
+    if entry.get("page_date_from") != "text_url":
+        return (
+            "its page_date_from must be text_url: the date is read from the same page as the Act's words"
+            f" (registered: {entry.get('page_date_from')!r})"
+        )
+    if not entry.get("text_url"):
+        return "no text_url registered for it: there is no page to read the Act from"
+    if not entry.get("currency_selector"):
+        return "no currency_selector registered for it: the page's date cannot be found"
+    return ""
+
+
+def fetch_page(url: str, get: Callable[[str], bytes]) -> tuple[bytes | None, str]:
+    """(the page's bytes, "") or (None, why). One read, never repeated.
+
+    Each refusal is named on its own, because each asks for something different of a person: a 403
+    is the site refusing this reader, a 429 the site asking for fewer reads, a page cut short a bad
+    connection. Every reason ends with the sentence that a person can open the page in DotAmi's own
+    browser. Nothing here retries, waits, or changes the request to get past a block.
+    """
+    try:
+        return get(url), ""
+    except urllib.error.HTTPError as exc:  # before URLError, which it is a kind of
+        if exc.code == 403:
+            why = "the site refused the read (HTTP 403)"
+        elif exc.code == 429:
+            why = "the site asked for fewer reads (HTTP 429, too many requests)"
+        else:
+            why = f"the site answered HTTP {exc.code}"
+    except http.client.IncompleteRead:
+        why = "the page was cut short while it was read"
+    except http.client.HTTPException as exc:
+        why = f"the read broke off ({type(exc).__name__})"
+    except (urllib.error.URLError, OSError) as exc:
+        why = f"the site could not be reached ({type(exc).__name__} -- {getattr(exc, 'reason', exc)})"
+    except ValueError as exc:
+        why = f"the page could not be read ({exc})"
+    return None, f"{url}: {why}. {BROWSER_SENTENCE}"
+
+
+# The provenance notes for a page source. Each says what this run did, and nothing it did not measure.
+NOTE_PAGE_SITE = (
+    "{operator}'s HTML page, read once from the registry's text_url ({host}); its date read from the same"
+    " bytes as its words; not an official version"
+)
+NOTE_PAGE_SAVED = (
+    "{operator}'s HTML page, from a saved copy ({name}) given to the build; where that copy was read is not"
+    " recorded; its date read from the same bytes as its words; not an official version"
+)
+
+
+def store_text_source(
+    corpus: CorpusContract, key: str, entry: dict, page, origin: Origin, page_date: str, printed: str
+) -> tuple[bool, str]:
+    """Store the page's Act and its section rows in one transaction: (True, line) or (False, why).
+
+    The document and its sections land together or not at all, so a refused batch of sections
+    never leaves a dated document with none (the look-up would refuse it whole, but the store
+    would still hold it).
+    """
+    provenance = Provenance(
+        source=key,
+        recorded_by="build.py (kings_printer)",
+        source_ref=origin.url,
+        source_captured_at=printed,
+        confidence="verified",
+        note=origin.note,
+    )
+    try:
+        with corpus.transaction():
+            receipt = corpus.record_document(
+                key,
+                origin.url,
+                page.text,
+                snapshot=Snapshot(
+                    currency_raw=printed, currency_iso=page_date, source_format="html", page_date=page_date
+                ),
+                provenance=provenance,
+            )
+            stored = corpus.record_provisions(receipt.row_id, page.provisions, provenance=provenance)
+    except RefusalError as exc:
+        return False, f"REFUSED -- {exc}"
+    extra = page.not_in_toc
+    listed = f"{len(page.toc_labels)} listed in its table of contents" + (
+        f", {len(extra)} found that it does not list: {', '.join(extra[:8])}" if extra else ""
+    )
+    return True, (
+        f"{key}: stored doc={receipt.row_id}, {len(page.text):,} chars, {len(page.provisions)} sections"
+        f" ({listed}; {page.repealed} repealed), +{stored} provision rows"
+    )
+
+
+def build_text_source(
+    corpus: CorpusContract,
+    key: str,
+    entry: dict,
+    opts: Options,
+    get: Callable[[str], bytes],
+) -> SourceResult:
+    """Read one page source (Alberta's Act) once, take its date and words from those bytes, store it."""
+    result = SourceResult(key, pieces_required=entry.get("pieces_required") is not False, from_page=True)
+    wrong = check_text_entry(key, entry)
+    if wrong:
+        result.reasons.append(wrong)
+        return result
+    url = entry["text_url"]
+    operator = entry.get("operator") or key
+    saved = opts.saved.get(key)
+    if saved is None:
+        raw, why = fetch_page(url, get)
+        if raw is None:
+            result.reasons.append(why)
+            return result
+        host = urllib.parse.urlsplit(url).netloc
+        origin = Origin(url, NOTE_PAGE_SITE.format(operator=operator, host=host), host)
+        how = "read from the page, in the same read as the Act's words"
+    else:
+        try:
+            raw = saved.read_bytes()
+        except OSError as exc:
+            result.reasons.append(f"the saved page {saved.name} could not be read ({exc.strerror})")
+            return result
+        origin = Origin(
+            f"saved:{saved.name}", NOTE_PAGE_SAVED.format(operator=operator, name=saved.name),
+            f"saved page {saved.name}",
+        )
+        how = "read from the saved page itself"
+    result.origin = f"{origin.label} ({origin.url})"
+    parser = TEXT_LAYOUTS[entry["text_layout"]]
+    try:
+        page = parser.read_page(raw)
+    except parser.PageRefused as exc:
+        # A live read that is not the Act (a challenge page, an error page) is a block like any other.
+        result.reasons.append(f"{exc}." + ("" if saved is not None else f" {BROWSER_SENTENCE}"))
+        return result
+    selector = entry["currency_selector"]
+    found = dates_in_text(page.date_text, selector)
+    dates = _distinct(found)
+    if len(dates) != 1 or not found[0][0]:
+        shown = f" (it printed {page.date_text[:60]!r})" if page.date_text else ""
+        result.reasons.append(f"the page's currentToDate block shows no single '{selector}' date{shown}")
+        return result
+    iso, printed = found[0]
+    given = opts.page_dates.get(key)
+    if given is not None and given != iso:
+        result.reasons.append(
+            f"--page-date gave {given}, but the saved page itself says {selector} {printed} ({iso}):"
+            " the page's own date is the one a citation carries"
+        )
+        return result
+    result.page_date = iso
+    result.page_how = how + (", and the same as --page-date" if given else "")
+    if opts.keep is not None:
+        target = opts.keep / f"{key}.html"
+        try:
+            opts.keep.mkdir(parents=True, exist_ok=True)
+            with open(target, "xb") as handle:  # never over a file already there
+                handle.write(raw)
+        except OSError as exc:
+            result.reasons.append(f"--keep: {target} could not be written ({exc.strerror})")
+            return result
+    ok, line = store_text_source(corpus, key, entry, page, origin, iso, printed)
+    result.detail = line
+    if not ok:
+        result.reasons.append(_reason(key, line))
+    return result
 
 
 # --- the whole store -----------------------------------------------------------------------
@@ -414,18 +656,34 @@ def xml_sources(registry: dict[str, dict]) -> list[str]:
     ]
 
 
-def _left_out(registry: dict[str, dict], built: list[str]) -> list[str]:
+def buildable_sources(registry: dict[str, dict]) -> list[str]:
+    """The keys this build stores: registered, ingestible, and read from an XML file or, through a
+    named text layout, from an HTML page."""
+    return [
+        key
+        for key, entry in registry.items()
+        if entry.get("ingestible") is not False
+        and (entry.get("xml_url") or entry.get("xml_path") or entry.get("text_layout"))
+    ]
+
+
+def _left_out(registry: dict[str, dict], built: list[str], skipped: list[str]) -> list[str]:
     """One line for each registered source this build does not hold, and why."""
     lines = []
     for key, entry in registry.items():
         if key in built:
             continue
-        if entry.get("ingestible") is False:
+        if key in skipped:
+            lines.append(
+                f"SKIPPED {key} (by --skip): the store holds no document for it, so the look-up answers"
+                " that no dated document is ingested"
+            )
+        elif entry.get("ingestible") is False:
             lines.append(f"{key}: not built -- registered as not ingestible")
         else:
             lines.append(
-                f"{key}: NOT BUILT YET -- {entry.get('name', key)} is not read from an XML file,"
-                " and its sections need a parser of their own (the next step)"
+                f"{key}: NOT BUILT -- {entry.get('name', key)} names neither an XML file nor a text layout"
+                " this build has a parser for"
             )
     return lines
 
@@ -453,10 +711,16 @@ def build(
     except RefusalError as exc:
         say(f"REFUSED -- {exc}")
         return 1
-    keys = xml_sources(registry)
+    not_registered = sorted(set(opts.skip) - set(registry))
+    if not_registered:
+        # A typo ("--skip abc") would otherwise skip nothing and read the very site it meant to spare.
+        say(f"REFUSED -- --skip names a source that is not registered: {not_registered}")
+        return 2
+    skipped = [key for key in registry if key in opts.skip]
+    keys = [key for key in buildable_sources(registry) if key not in skipped]
     unknown = sorted(set(opts.saved) - set(keys))
     if unknown:
-        say(f"REFUSED -- --saved names sources this build does not read from XML: {unknown}")
+        say(f"REFUSED -- --saved names sources this build does not read: {unknown}")
         return 1
 
     results: list[SourceResult] = []
@@ -465,7 +729,16 @@ def build(
         create(partial)
         with CorpusContract(partial, registry_path) as corpus:
             for key in keys:
-                results.append(build_source(corpus, key, registry[key], opts, get))
+                entry = registry[key]
+                builder = build_text_source if is_text_source(entry) else build_source
+                try:
+                    results.append(builder(corpus, key, entry, opts, get))
+                except Exception as exc:  # noqa: BLE001 -- one source's crash is that source's failure
+                    # Named on its own line; the other sources still run and are still reported.
+                    crashed = SourceResult(key, pieces_required=entry.get("pieces_required") is not False,
+                                           from_page=is_text_source(entry))
+                    crashed.reasons.append(f"its build stopped: {type(exc).__name__} -- {exc}")
+                    results.append(crashed)
             for result in results:
                 check_stored(corpus, result)
     except KeyboardInterrupt:
@@ -478,14 +751,20 @@ def build(
         say(_describe(result))
         if result.detail and result.ok:
             say(f"    {result.detail}")
-    for line in _left_out(registry, keys):
+    for line in _left_out(registry, keys, skipped):
         say(line)
 
     bad = [r for r in results if not r.ok]
     if not keys:
-        stopped = stopped or "the registry names no source read from XML"
+        stopped = stopped or "the registry names no source to build"
     if bad or stopped:
-        say(f"FAILED -- {len(bad)} of {len(keys)} sources" + (f"; {stopped}" if stopped else ""))
+        # The sources that passed are named apart, so a failure of one (Alberta's site) never hides
+        # that the others were read, stored and checked in this run.
+        passed = [r.key for r in results if r.ok]
+        say(
+            f"FAILED -- {len(bad)} of {len(keys)} sources (failed: {', '.join(r.key for r in bad) or 'none'};"
+            f" stored and checked: {', '.join(passed) or 'none'})" + (f"; {stopped}" if stopped else "")
+        )
         for result in bad:
             for reason in result.reasons:
                 say(f"  {result.key}: {reason}")
@@ -499,7 +778,8 @@ def build(
         say(f"FAILED -- the finished store could not be moved to {out} ({exc.strerror or exc})")
         _set_aside(partial, failed, out, say)
         return 1
-    say(f"BUILT {out}: {len(keys)} sources, each dated from its own page")
+    left = f"; left out by --skip: {', '.join(skipped)}" if skipped else ""
+    say(f"BUILT {out}: {len(keys)} sources, each dated from its own page{left}")
     return 0
 
 
@@ -534,6 +814,9 @@ def main(argv: list[str]) -> int:
     except _BadCommandLine as exc:
         print(f"{exc}\n{USAGE}", file=sys.stderr)
         return 2
+    # A page's title or an Act's words may hold characters a Windows console cannot print.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     return build(opts)
 
 

@@ -162,6 +162,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   put it back.
 
 ### Added
+- **The law store now holds Alberta's Business Corporations Act, section by section, and every answer with words
+  carries the notice picked for its source** (2026-12-07, builder tools only; nothing changes on any screen).
+  `build.py` reads the King's Printer's page once, takes its "Current as of" date from the same bytes, and cuts the
+  Act into sections by the page's own Word classes (`tools/law-store/contract/kings_printer.py`): 293 sections on the
+  page of 2026-09-02, no table of contents, no footer, ranges kept as printed (`52 to 80`), and a section flagged
+  repealed only when all of it is. Alberta has no pieces and no per-section dates (the README says so). The parse
+  refuses the page by name when its numbers do not rise, when a section its own table of contents lists is not found,
+  when a class is new, when the page is not whole (cut short, even between two paragraphs), when a paragraph has no
+  closing tag, or when its bytes are not UTF-8. When the site refuses (403, 429, a page cut short, a page with no
+  Act text) the build names it, says a person can open the page in DotAmi's own browser, never retries, still
+  builds and reports the federal laws, and exits 1; `--skip abca` builds without reading that site, and the
+  pull-request checks do so. The look-up's answers carry `notice` (the federal fullest notice with the Open
+  Government Licence – Canada, or Alberta's "© Alberta King's Printer, [year]." line, word for word) and
+  `noticeComplete` (false while Alberta's year is a blank); an Alberta answer has `fileDate: null`. Requests no
+  longer carry a contact address in their User-Agent. A federal file cut short now falls back to its GitHub copy
+  instead of stopping the build
+  ([tools/law-store/README.md](tools/law-store/README.md), [law-store.md](docs/architecture/law-store.md)).
+  Selftest 230 → 270 checks; 38 of the 40 new ones fail on the code before this change (one of the two others
+  guards selftest's own output, and fails on the selftest without its fix).
 - **Every piece of an Act is now a row of its own in the law store** (2026-11-23, builder tools only; nothing changes
   in a released build, where the route answers 503 without a store; on a computer where a store was built with these
   tools, Show the words shows one reason line where it showed another paragraph's words, see the entry under

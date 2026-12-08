@@ -38,6 +38,7 @@ batch of pieces leaves no document behind.
 
 from __future__ import annotations
 
+import http.client
 import re
 import sys
 import urllib.error
@@ -63,7 +64,9 @@ from pieces import SectionSource, build_pieces, uncovered_sections
 RAW_BASE = "https://raw.githubusercontent.com/justicecanada/laws-lois-xml/main/"
 # Larger than the Income Tax Act's file (14 MB) with room to grow; a body past this is refused.
 MAX_BYTES = 64_000_000
-USER_AGENT = "dotami-law-store/0.1 (legal corpus; +https://github.com/Dot-Ami/dotami)"
+# No contact address and no link in the request: the reader names itself, nothing more (2026-12,
+# ticket C2; selftest fails if an "@", "http" or "+" comes back into any header).
+USER_AGENT = "dotami-law-store/0.1"
 TIMEOUT = 300
 LIMS = "{http://justice.gc.ca/lims}"
 
@@ -411,13 +414,13 @@ def fetch_official(
         try:
             host = urllib.parse.urlsplit(xml_url).netloc
             return Fetched(get(xml_url), Origin(xml_url, NOTE_SITE.format(host=host), host))
-        except (urllib.error.URLError, OSError, ValueError) as exc:
+        except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
             failures.append(f"{xml_url}: {type(exc).__name__} -- {exc}")
     if xml_path:
         url = RAW_BASE + xml_path
         try:
             raw = get(url)
-        except (urllib.error.URLError, OSError, ValueError) as exc:
+        except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
             failures.append(f"{url}: {type(exc).__name__} -- {exc}")
         else:
             if not xml_url:  # a registry entry with no site address names only the GitHub copy

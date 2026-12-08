@@ -17,10 +17,10 @@ ONE parser per document LAYOUT, not per source, because that is what actually va
                  unique inside its document.
 
 Alberta's King's Printer uses a different layout with no marginal notes and a long table
-of contents ahead of the body. It has NO parser here, deliberately -- guessing at a second
-layout without reading it properly is how you get provisions that are quietly wrong, which
-is worse than none. It stays whole-document and the contract falls back to requiring
-document-wide unique quotes for it.
+of contents ahead of the body. It has NO parser here, deliberately: its flat text cannot be
+split reliably (a wrapped line or a history line looks like a section number). Since 2026-12
+``build.py`` reads Alberta's Act from its HTML page with ``kings_printer.py``, which finds the
+sections by the page's own Word classes and stores them with the document.
 
 A parser that produces duplicate labels inside one document is REJECTED rather than stored:
 the unique index would refuse it anyway, and a mis-split is a parser bug to fix, not data.
