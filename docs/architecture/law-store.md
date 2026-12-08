@@ -23,6 +23,12 @@ and expects **one JSON object on stdout**:
   "label": "20", "heading": "Deductions permitted…", "inforceStart": "…", "lastAmended": null, "repealed": false,
   "text": "…the whole section…", "textLength": 67480,
   "focus": { "sub": "(1)(a)", "found": true, "path": "(1)(a)", "heading": "Capital cost of property", "snippet": "(a) such part of the capital cost…", "truncated": false },
+  "notice": {
+    "text": "Income Tax Act, current to 2026-11-12. This is a reproduction, not an official version. …",
+    "title": "Income Tax Act", "pageDate": "2026-11-12", "pageUrl": "https://laws-lois.justice.gc.ca/eng/acts/i-3.3/",
+    "licenceUrl": "https://open.canada.ca/en/open-government-licence-canada"
+  },
+  "noticeComplete": true,
   "provenance": [ { "source": "…", "sourceRef": "…", "recordedBy": "…", "recordedAt": "…", "confidence": "verified" } ]
 }
 ```
@@ -32,6 +38,21 @@ to cite. `fileDate` is the date inside the XML file, which can be months older; 
 same file date, kept under its old name so nothing that reads it changes. When no page was read for a document,
 `pageDate` is `null`, never the file's date. `recordedAt` in `provenance` carries a time of day: it is for the
 store's own audit and is never shown on the screen.
+
+`notice` is the notice that must travel with the words, filled from the store's registry (title, the page's date,
+the page's address) in the exact words the maintainer picked: the fullest notice for the federal laws (with the
+Open Government Licence – Canada and its link) and, for Alberta, "© Alberta King's Printer, [year]." with its
+sentence that the official Statutes and Regulations should be consulted. `noticeComplete` is false while a part is
+still a blank: Alberta's year (until the King's Printer says which year), or a federal page date the store does not
+hold (the date phrase is then left out). Only answers that carry words have them; a refusal has neither.
+
+For Alberta's Business Corporations Act (`abca`, `sourceFormat: "html"`) the words come from the King's Printer's
+HTML page, read once: `pageDate` and `documentCurrency` are that page's "Current as of" date and `fileDate` is
+`null` (there is no file apart from the page). Its sections are whole sections only: there are no pieces, so a
+`sub` is refused as not cut into pieces, and `inforceStart` and `lastAmended` are `null` (the page's history line
+stays part of the section's text). A range the page prints as one paragraph is one section labelled as printed
+(`"52 to 80"`, `repealed: true`); a number inside it is "no provision labelled". `officialUrl` (and the notice's
+`pageUrl`) is the King's Printer's landing address; `textUrl` is the page the words were read from.
 
 A refusal is `{"found": false, "reason": "…"}` with a non-zero exit. When the section is there but the
 place inside it is not a piece of it, the refusal also carries `"sectionFound": true`, the
@@ -72,6 +93,16 @@ when the site fails), and the page again; it refuses a law whose page shows no d
 page date moved during the read, whose file is dated after its page, or whose file names itself by another number
 than the registry's `xml_id` (another law's file). It exits 0 only when every law is stored, dated from its page, with
 sections and pieces; otherwise it exits 1 with one reason per law and leaves the store as `law.db.failed`, never at
-the path the app reads. Exit 2 is a command line it cannot read. Alberta's Act is not built by it yet. A store built
+the path the app reads. Exit 2 is a command line it cannot read. A store built
 before that date (schema version 8) is refused by the look-up with "Build the store with these tools to use it.",
 and so is a stored document that has no sections, with its own reason.
+
+Since 2026-12-07 the build also stores Alberta's Business Corporations Act, read once from the King's Printer's HTML
+page and cut into sections by the page's own Word classes (`tools/law-store/contract/kings_printer.py`), with no
+pieces. A page that is not whole (its Act block or footer missing), has a paragraph with no closing `</p>`, or is
+not UTF-8 is refused by name rather than stored short or damaged.
+When the site refuses the read (403, 429, a page cut short, a page with no Act text) the build names the
+reason, says a person can open the page in DotAmi's own browser, never retries, and exits 1 with the store set aside;
+the federal laws are still built and reported on their own lines. `--skip abca` builds without reading that site (the
+pull-request checks do); the look-up then answers "no dated document ingested for 'abca'". Requests carry no contact
+address.

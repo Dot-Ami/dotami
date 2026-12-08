@@ -39,7 +39,9 @@ from corpus_contract import (
     load_registry,
 )
 
-USER_AGENT = "dotami-law-store/0.1 (legal corpus; +https://github.com/Dot-Ami/dotami)"
+# No contact address and no link in the request: the reader names itself, nothing more (2026-12,
+# ticket C2; selftest fails if an "@", "http" or "+" comes back into any header).
+USER_AGENT = "dotami-law-store/0.1"
 TIMEOUT = 60
 MAX_BYTES = 25_000_000
 # A statute page under this is almost certainly a table of contents or an error page.

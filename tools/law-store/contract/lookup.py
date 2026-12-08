@@ -21,6 +21,10 @@ with it.
 Without ``--sub`` the section's whole text is answered from its row, on any document (a
 source served from its older HTML copy has no pieces and still answers).
 
+An answer that carries words also carries ``notice`` (the registry's notice for the source,
+filled with its title, the page's date and the page's address) and ``noticeComplete`` (false
+while a part of it is still a blank, such as Alberta's year). A refusal carries neither.
+
 Every ``reason`` is one of the sentences below, so the words on the panel are fixed, say only
 where the store has nothing, and hold no verdict on the law and no time.
 """
@@ -95,12 +99,61 @@ def _dates(document) -> dict[str, Any]:
     months older. ``documentCurrency`` keeps its old meaning (the file's date), so a caller
     that reads it is unchanged. ``pageDate`` is null when no page was read, never filled in from
     the file's date.
+
+    A document read from an HTML page (``sourceFormat: "html"``, Alberta's Act) has no file of
+    its own: its one date is the page's, read from the same bytes as its words. ``fileDate`` is
+    then null, so the answer never shows two equal dates as if a file had agreed with its page;
+    ``documentCurrency`` is that page's date.
     """
     return {
         "documentCurrency": document["currency_iso"],
         "pageDate": document["page_date"],
-        "fileDate": document["currency_iso"],
+        "fileDate": document["currency_iso"] if document["source_format"] == "xml" else None,
     }
+
+
+def notice_for(entry: dict, document) -> tuple[dict[str, Any] | None, bool]:
+    """The notice that travels with words from this source, filled, and whether it is complete.
+
+    The registry's ``notice`` holds the words picked for each source, with ``{title}``,
+    ``{date_phrase}``, ``{page_url}`` and ``{year}`` where they go. ``{date_phrase}`` (", current
+    to <date>") is filled from the document's page date, and left out when the store holds none:
+    never "current to None", never the file's date. ``{year}`` is the registry's ``year``; while that
+    is null (Alberta: the King's Printer has not said which year) the notice keeps a visible
+    "[year]". Either gap makes it not complete. No notice registered: (None, False).
+
+    ``pageUrl`` is the registry's ``urls[0]``, the citable page, for every source. For Alberta that
+    is the King's Printer's landing address, while the date and the words were read from its
+    ``text_url`` (the landing address draws the same Act with JavaScript).
+    """
+    spec = entry.get("notice")
+    if not isinstance(spec, dict) or not isinstance(spec.get("template"), str):
+        return None, False
+    template = " ".join(spec["template"].split())
+    title = spec.get("title") or ""
+    page_date = document["page_date"]
+    page_url = (entry.get("urls") or [None])[0]
+    complete = bool(title) and bool(page_url)
+    date_phrase = ""
+    if "{date_phrase}" in template:
+        if page_date and spec.get("date_phrase"):
+            date_phrase = str(spec["date_phrase"]).format(page_date=page_date)
+        else:
+            complete = False
+    year = spec.get("year")
+    if "{year}" in template and year is None:
+        complete = False
+    text = template.format(
+        title=title, date_phrase=date_phrase, page_url=page_url or "", year="[year]" if year is None else year
+    )
+    filled = {
+        "text": text,
+        "title": title,
+        "pageDate": page_date,
+        "pageUrl": page_url,
+        "licenceUrl": spec.get("licence_url"),
+    }
+    return filled, complete
 
 
 def _header(source: str, entry: dict, document, provision) -> dict[str, Any]:
@@ -204,12 +257,16 @@ def lookup(
         }
         for row in contract.provenance_for("provision", provision["id"])
     ]
+    # The notice goes with the words, so only an answer that carries words has one.
+    notice, notice_complete = notice_for(entry, document)
     return {
         "found": True,
         **header,
         "text": text,
         "textLength": len(text),
         "focus": focus,
+        "notice": notice,
+        "noticeComplete": notice_complete,
         "provenance": provenance,
         "readThrough": read_through,
     }

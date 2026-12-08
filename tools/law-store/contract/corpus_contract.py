@@ -405,8 +405,9 @@ class CorpusContract:
                 document_id, provision_label, text, offset, provision["id"], provenance
             )
 
-        # UNPARSED FALLBACK: no parser for this layout yet (Alberta today), so uniqueness
-        # across the whole document is the only anchor available.
+        # UNPARSED FALLBACK: a document stored with no sections (an older whole-page copy), so
+        # uniqueness across the whole document is the only anchor available. Alberta's Act has
+        # sections since 2026-12 (build.py with kings_printer.py) and takes the anchored path.
         if occurrences > 1:
             # Found 2026-08-14 on the real Income Tax Act: "the following rules apply"
             # occurs 170 times, so it verified fine while labelled s.85(1) and the match
