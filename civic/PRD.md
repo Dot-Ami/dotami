@@ -1,240 +1,137 @@
 # Civic Trace: product requirements
 
-*Scope: the MVP that the prototype in this folder demonstrates, plus what the single-issue pilot
-would need. "Built" means implemented and tested in the prototype; "Mocked" means it is shown with
-invented data or local-only storage; "Deferred" means not built. Written 2026-10-26.*
+*Alberta version, on real records. "Built" means it works and a test covers it. Written 2026-12-23. It
+replaces the version of 2026-10-26. The requirements for the invented example, the claim and evidence
+method, are kept in § 6.*
 
 ## 1. Problem
 
-Decisions that change people's surroundings and rights are made in public but are hard to follow:
+- **The records are public and unreadable.** Alberta publishes millions of grant payments as yearly
+  files. Few people will open one.
+- **The same organisation has many names.** Without joining them, every total is wrong.
+- **Nothing says what's normal.** A list of contracts can't tell you which ones deserve a question.
+- **Suspicion has nowhere to go.** People share a screenshot, or give up, because nobody told them
+  which body can answer.
 
-- **The information is scattered** across a consultant's report, a guideline, a bylaw, minutes, a
-  video, a notice and a corporate filing, each in its own format and vocabulary.
-- **Both directions mislead.** Institutional summaries overstate certainty ("no health risk").
-  Viral claims overstate wrongdoing ("already approved", "owns the company"). Most people have no
-  way to check either.
-- **Timing is unforgiving.** Windows for public input are short, set by rules people don't know,
-  and often closed by the time anyone hears about the decision.
-- **Generic AI summaries make it worse.** Fluent text without passages behind it is exactly the
-  failure this tool exists to prevent.
-- **Action rarely connects to authority.** "Raise awareness" and petitions to the wrong body use
-  up energy that a five-minute hearing submission to the right one would have used well.
-- **Nobody closes the loop.** People rarely find out whether taking part changed anything.
+## 2. What success looks like
 
-## 2. Goals
+1. In ten minutes, a resident finds who was paid for something they care about and says what they
+   think of it.
+2. A person takes one pattern and either explains it or knows which record would.
+3. Whatever they think, they find a way to act that is open to them today.
+4. Nobody is wrongly accused, and no private person appears.
 
-1. A person can understand, in minutes, what is being decided, at what stage, by whom, and what is
-   established versus unknown, with every consequential claim one click from its source passage.
-2. A person can find a verified way to take part that fits them (eligibility, deadline, effort), or
-   learn plainly that none exists.
-3. A group can organise around one concrete objective without turning suspicion into accusation.
-4. Outcomes are tracked, so the tool learns which routes work.
-5. Trust is earned across the spectrum: people on different sides of an issue rate the evidence
-   layer as fair.
+## 3. People
 
-Non-goals are in CONCEPT.md § Boundaries.
+- **Dana, resident.** Hears that "millions went to consultants". Has a phone and twenty minutes.
+- **Marcus, researcher.** Retired bookkeeper. Good with tables, new to access requests, afraid of
+  being wrong in public.
+- **Ines, organiser.** Runs a parents' group and needs one clear ask and the right body.
+- **The organisation on the page.** Didn't ask to be here. Needs the record to be right, the ordinary
+  reasons shown, and a way to correct us.
 
-## 3. Personas
+## 4. Requirements
 
-- **Priya, concerned resident.** Lives 400 m from a proposed facility. Two children at the nearby
-  school. Saw a viral clip saying the rezoning is "already approved". Has 30 minutes on a weeknight.
-  Doesn't read technical reports and doesn't trust the company or the people shouting at it.
-- **Tom, volunteer researcher.** Retired process engineer. Comfortable with PDFs and tables, not
-  with law. Wants his work checked and credited, and is worried about being wrong in public.
-- **Aisha, coalition organiser.** Runs a residents' association. Needs a defensible position, a
-  task list, and to keep members from posting things that get the group sued or discredited.
-- **Reviewer (secondary).** A volunteer or staff editor with a science, law or general background
-  who checks claims, extractions and paragraphs against passages.
+### Money
 
-## 4. Primary use cases
-
-| ID | Use case | Prototype |
+| ID | Requirement | State |
 | --- | --- | --- |
-| UC1 | Find an issue by topic, place or jurisdiction | Built (keyword and jurisdiction search over demo issues) |
-| UC2 | Read an issue overview that answers the core questions in order | Built |
-| UC3 | Check a specific claim: status, passages for and against, what's unknown | Built |
-| UC4 | See who decides each part, at what stage, under which text | Built |
-| UC5 | Find and use a verified action route, or learn none exists | Built (routes, deadline states, no-route records) |
-| UC6 | Draft a submission, approve the exact text, and send it yourself | Built (local draft, approval gate, copy text; never sends) |
-| UC7 | Organise a group around an objective with a reviewed position statement | Mocked (browser-local workspace) |
-| UC8 | Log what happened after acting | Mocked (seeded log plus a personal log in the browser) |
-| UC9 | Add sources, write claims, review them | Deferred (demo content written by hand) |
-| UC10 | Dispute an assessment and get a correction | Deferred (correction log shown; dispute button not built) |
+| M1 | Load Alberta grants and sole-source contracts, and federal contracts with Alberta suppliers, from official files | Built |
+| M2 | Keep each file's address, licence, download date and SHA-256, and say what it leaves out | Built |
+| M3 | Ask each site no faster than its robots.txt allows, and never read a site that closes itself to robots | Built |
+| M4 | Drop private people's names before anything is stored | Built. The measured miss rate is on the data page |
+| M5 | Join spellings of one organisation, show the match and its confidence, and never join two places, two kinds of body, or a public and a Catholic school board | Built |
+| M6 | Show totals by year, department and organisation, and split public bodies from the rest | Built. The split goes by name |
+| M7 | Flag files with faults, and keep the faulty rows out of organisation totals | Built. One fault is on record |
+| M8 | Add Blue Book payments, the non-profit list and charity returns | Next |
 
-## 5. MVP functional requirements
+### Questions
 
-### Evidence
+| ID | Requirement | State |
+| --- | --- | --- |
+| Q1 | Fixed rules, written down, the same for every organisation. No model decides what is flagged | Built, seven rules |
+| Q2 | Each question shows the test, why it matters, the ordinary reasons, the rows, and a link to the source | Built |
+| Q3 | Show how often chance alone would make the pattern, where shuffling is a fair test | Built for two rules |
+| Q4 | No combined score, no ranking by suspicion | Built |
+| Q5 | The question goes to the department that decided, not to the supplier | Built |
+| Q6 | A small firm named after a person isn't named in a question | Built |
 
-- **FR-1 Source records.** Each source has kind, publisher, commissioning party (when stated),
-  published and retrieved dates, original address, archived copy with SHA-256, version history,
-  and whether it copies another source. *Built (demo data); the hash is checked on every view.*
-- **FR-2 Passages.** Every quotation is a passage of a source, with a locator (page, section, table,
-  figure, timestamp), statement type, and speaker with how they were identified. No screen types a
-  quotation. *Built.*
-- **FR-3 Claims as precise propositions** with kind, where they are asserted, status (supported,
-  partly supported, contradicted, unresolved, insufficient evidence), a one-line reason, evidence
-  links by stance (supports, against, qualifies, context), and five separate fields: what the
-  evidence supports, our interpretation, what is unknown, what would change the assessment, and what
-  action is justified. *Built.*
-- **FR-4 Splitting.** A broad claim is split into its separate propositions, each with its own
-  status. *Built.*
-- **FR-5 Status guard.** A verdict status with no matching evidence linked is shown as unresolved,
-  with the reason. *Built and tested.*
-- **FR-6 Independence.** Repeats are followed back to the passage they repeat; assertions and
-  evidence are counted by independent origin. *Built.*
-- **FR-7 Safety-claim checklist.** For an exposure claim: for whom, conditions, dose, route and
-  duration, evidence type, endpoints, population, vulnerable groups, uncertainty factors, effect
-  sizes, funding and conflicts, overreach, independent studies. Each answered from passages or shown
-  as not addressed. *Built for the demo claim.*
-- **FR-8 Figures.** Units, scale, legend, receptors, caption kept; values read off are labelled as
-  stated in a table or estimated by eye, with range and reader; a claim resting on an estimate needs
-  expert review. *Built.*
+### Case files
 
-### Law and decisions
+| ID | Requirement | State |
+| --- | --- | --- |
+| C1 | Steps for getting unstuck, each naming a record, where it is, what it costs and what to do if it's refused | Built, nine steps |
+| C2 | Mark each step as explained, unexplained, waiting or stuck, with notes | Built, kept in the browser |
+| C3 | Copy the case as text, always with the ordinary reasons | Built |
+| C4 | Draft the letter or access request. The person sends it | Built |
+| C5 | A group works on one case | Later. Needs accounts and moderation |
 
-- **FR-9 Decisions** with authority, jurisdiction, instrument, stage (never "enacted" before it
-  is), and the passages that establish the stage. *Built.*
-- **FR-10 Provisions** with original wording (a passage) beside plain language, legal force
-  (binding, would bind if passed, guidance, procedure), definitions, enforcement, effective date,
-  uncertainty, and a "needs a lawyer's reading" flag. Proposed text can never be shown as binding.
-  *Built.*
-- **FR-11 Authority** with what it decides and what it cannot. *Built.*
-- **FR-12 Timeline** with date certainty (fixed, scheduled, tentative, unknown) and intervention
-  points. *Built.*
+### Having a say
 
-### Organisations
-
-- **FR-13 Typed relationships** (ownership, beneficial ownership, assets managed for clients,
-  voting authority, board role, employment, funding, contract, partnership, event participation,
-  public endorsement) with exact amounts and dates, evidence, status, and what each does not
-  establish. No "controls" type. *Built.*
-
-### Action
-
-- **FR-14 Action cards** with outcome sought, receiving body, decision-maker, process and its
-  source, jurisdiction, eligibility and its source, deadline with last-checked date, what it needs,
-  effort (labelled a guess), limits, unknowns, the claims it rests on, next step, follow-up. *Built.*
-- **FR-15 Deadline states.** Open only when ahead and checked against its source within 14 days;
-  otherwise "check this date" or "closed". Only open deadlines appear as upcoming points to take
-  part. *Built and tested.*
-- **FR-16 No-route records** for common questions without a verified route, with why and what
-  could be researched. *Built.*
-- **FR-17 Approval gate.** Final text is handed back only after the person confirms destination and
-  text for this exact text; any later edit voids the approval; drafts with unfilled placeholders,
-  contact details or accusations are refused. Nothing is sent. *Built and tested.*
-- **FR-18 Outcome log.** *Mocked.*
-
-### Coalition
-
-- **FR-19 Workspace:** objective tied to a route, roles, tasks, open questions, shared evidence,
-  pseudonymous members with disclosures, disagreements and corrections log, milestones, outcome log,
-  notes. *Mocked: browser-local.*
-- **FR-20 Position statement check:** paragraphs labelled fact, ask or view; a fact must rest on a
-  passage or on a supported or partly supported claim, or it is held back; two reviews needed.
-  *Built (check); mocked (reviews).*
-- **FR-21 Content check:** blocks contact details, addresses, personal details and wrongdoing stated
-  as fact, with a reason and a way to rephrase. *Built (pattern check, see risks).*
+| ID | Requirement | State |
+| --- | --- | --- |
+| S1 | Who decides what, and your MLA by riding | Built |
+| S2 | Ways to act, from five minutes to running for office, each with who can, cost, time, limits and the official page | Built |
+| S3 | Show what's open, closed or over today, and warn when the rules haven't been re-read lately | Built |
+| S4 | Record what you think, for yourself | Built, kept in the browser |
+| S5 | Tell people where a crime goes, and what not to do | Built |
+| S6 | How government and contractors work, in plain words | Built |
 
 ### Access
 
-- **FR-22 Read-only API** over the same query layer. *Built (v0, GET only).*
-- **FR-23 MCP server** over the same query layer. *Deferred; designed in ARCHITECTURE.md.*
-
-## 6. Trust requirements
-
-- **T1** Every consequential claim links to a passage; links are tested to resolve.
-- **T2** What a source says, what the evidence supports, our interpretation, what is unknown and the
-  proposed action are visibly distinct, each with a written label (not colour alone).
-- **T3** High-stakes claims (health, a public office-holder's conduct, anything an action rests on)
-  need two reviews; estimated figure values need a science reviewer.
-- **T4** Corrections are logged with date and reason; disputes go to a different reviewer
-  (deferred); nothing is silently edited. Archived copies are hashed.
-- **T5** Repetition is never counted as corroboration.
-- **T6** Funding sources of the platform and its reviewers' affiliations are published (pilot).
-- **T7** Source text is data, never instructions (ARCHITECTURE.md § Hostile content).
-- **T8** No platform position: the same routes for every side; a tone check keeps the team's own
-  words calm.
-
-## 7. Accessibility requirements
-
-- Target WCAG 2.2 AA. Semantic headings, landmarks, a skip link, labelled form controls,
-  visible focus, live regions for check results.
-- Status is symbol + words + colour, never colour alone. Charts have a text description and a table
-  of the values.
-- Plain language in everything the team writes; legal and scientific terms explained where used.
-- Works at phone width with no sideways scrolling (checked at 390 px); works in dark mode; prints.
-- *Not yet done:* an audit with assistive-technology users, reading-level testing, translations.
-
-## 8. Privacy requirements
-
-- No accounts in the MVP; nothing about the person is stored on the server.
-- "Where are you?" is a choice of rough areas, never an address, kept in the browser.
-- Drafts, coalition notes and a personal log stay in the browser, with a clear-all control.
-- No analytics, no third-party scripts; the browser policy blocks connections and form posts to any
-  other address; the server answers only on the local machine.
-- Private research and public publication are separate states (pilot); nothing a coalition writes
-  is public unless its members publish it.
-- The pilot will need a privacy review before collecting anything (accounts, emails for deadline
-  reminders), and a documented retention policy.
-
-## 9. Acceptance criteria (prototype)
-
-Each is a test in `tests/` (unit) or `e2e/` (browser, production build):
-
-1. Every evidence link in the data resolves to a source and passage, and every "Open in source" link
-   on every claim page lands on its passage. *evidence-links.spec, e2e journey.*
-2. Claims without supporting evidence are shown as unresolved or insufficient evidence; a verdict
-   with no matching evidence falls back to unresolved. *claim-status.spec, e2e.*
-3. Past deadlines, and deadlines not checked within 14 days, never appear as actionable current
-   deadlines. *deadlines.spec, e2e.*
-4. Proposed policy is never labelled enacted, and proposed text is never shown as binding.
-   *decisions.spec, e2e.*
-5. Demo content is labelled on every screen, in every record and in every API answer.
-   *demo-labels.spec, e2e.*
-6. No external action can happen without approval: the gate refuses without a full approval of the
-   exact text; no code can send; the API is GET-only; the browser policy blocks other addresses; the
-   whole walk makes no request to another address and no write request. *external-actions.spec, e2e.*
-7. Repeats aren't counted as independent; archived text matches its hash; relationship types are
-   precise; the position-statement check holds back unsupported facts; the content check blocks
-   doxxing and accusations without flagging ordinary civic text.
-
-## 10. Dependencies and risks
-
-| Risk | Why it matters | Mitigation |
+| ID | Requirement | State |
 | --- | --- | --- |
-| Review capacity | The method only works if reviews happen, and they are slow | Small pilot; review queue sized to it; claims shown as "in review" rather than skipping review |
-| A consequential error (wrong deadline, mislabelled relationship) | One error can discredit the tool on every side | Deadline staleness rule; two-person review on high stakes; visible corrections log |
-| Perceived partisanship | Neutrality claims are cheap | Same routes for all sides; tone check; publish funding; test fairness with people on both sides |
-| Defamation and harassment | Coalitions can produce accusations | Offices not people; content check; questions routed to deciding bodies; human moderation (pilot) |
-| Copyright and source terms | Archiving and quoting have limits | Short passages with links; full copies only where terms allow (register Q12) |
-| Process rules vary by jurisdiction | A route described wrongly sends people the wrong way | One jurisdiction pair; each route cites its process text; expert check before launch |
-| Pattern-based content check | Misses things; may block innocent text | Labelled as a safety net; human moderation in the pilot |
-| Volunteer burnout | Researchers do unseen work | Credit, small scope, clear tasks |
-| Funding | Influences trust | Publish funders; refuse funding from parties to covered decisions |
+| A1 | Read-only API over the same queries as the pages | Built |
+| A2 | MCP server over the same queries | Not built |
 
-External dependencies for a pilot: access to the pilot jurisdiction's public records and archives;
-a lawyer and a scientist willing to review; a host with a privacy posture that can be explained.
+## 5. Rules that don't bend
 
-## 11. Explicitly deferred
+1. **Organisations and offices, never private people.**
+2. **A pattern is a question.** No page says or hints that anyone did wrong.
+3. **Every number comes from a file you can open.**
+4. **Nothing is sent.** No code in the app can send, file or publish. A test fails if someone adds it.
+5. **What you think and write stays in your browser.**
+6. **Invented and real never share a page.**
+7. **We say what we don't know**, including what the files leave out.
 
-Source ingestion and the researcher editor · reviewer accounts and the review queue · disputes and
-appeals · real coalition spaces (accounts, sharing, moderation) · deadline reminders · an MCP
-server · model-assisted extraction (passage boundaries, transcript alignment, table reading) ·
-video and audio playback at timestamps · translations · multiple jurisdictions · whistleblower
-intake (a separate project, not deferred so much as out of scope) · any write API.
+## 6. The invented example
 
-## 12. Success metrics
+It keeps the first version's method, for following one decision closely. These still hold, and are
+tested:
 
-Measure understanding, verified participation and outcomes, not engagement.
+- A quotation is a reference to a passage in a stored source. No screen types one.
+- A claim is one precise statement with a status. With no matching evidence it shows as unresolved.
+- Repeats of one source count once.
+- A proposed rule is never shown as in force, and a guideline is never shown as a limit.
+- A deadline counts as open only if it is ahead and was checked in the last 14 days.
+- Relationships are typed exactly: owning, funding, contracting and employing are different. There is
+  no "controls".
+- Nothing is copied out of the drafting box until the person approves that exact text.
 
-| Area | Metric | How |
-| --- | --- | --- |
-| Understanding | After 10 minutes, can the person say the decision's stage, who decides, and one thing that is unknown? | Usability sessions with a short questionnaire; target 80% correct |
-| Calibration | Does the person's confidence in a claim match its status? | Ask before and after; look for movement toward the status, both directions |
-| Fairness | Do people on different sides rate the evidence layer as fair? | Same questionnaire to supporters and opponents; the gap matters more than the mean |
-| Verified participation | Actions taken through a verified route, before its deadline, by eligible people | Self-reported log; spot-check against hearing agendas and records |
-| Outcome tracking | Share of actions with a logged outcome within 60 days | Outcome log |
-| Accuracy | Wrong deadlines shown as current (target 0); corrections per 100 claims; days to correct | Corrections log |
-| Review throughput | Days from claim draft to reviewed; share of high-stakes claims reviewed by two people | Review log |
+## 7. Accessibility and privacy
 
-Deliberately not tracked as success: time on site, shares, returning visits, sign-ups.
+- Target: WCAG 2.2 AA. Checked at phone width with no sideways scrolling, in light and dark.
+- *Not done:* an audit with people who use assistive technology, a reading-level test, French.
+- No accounts, cookies, analytics or third-party scripts. The app answers only on this computer.
+- Search words stay on the machine, because the app does.
+
+## 8. How we'll know it works
+
+| Question | How we'd find out |
+| --- | --- |
+| Do people understand that a question isn't a finding? | Ask them to explain one back to us. If more than one in five calls it proof, reword it |
+| Are the questions worth asking? | Send ten to departments and log the answers |
+| Is the matching right? | A person checks 100 joined names per release |
+| Does it lead to action? | Self-reported: did you write, ask, or show up? |
+| Is it fair? | Ask organisations that appear in it |
+
+## 9. Risks
+
+| Risk | What limits it |
+| --- | --- |
+| Someone is wrongly suspected | Question wording, ordinary reasons, chance comparison, lawyers before launch |
+| Two bodies joined as one | Hard rules against known traps, a high bar, match shown on the page |
+| A private person slips through | The filter leans toward dropping names. A business run under a person's name can still be found by searching |
+| The rules change | Dates on every rule, a warning when they get old |
+| The government's file is wrong | Known faults listed, amounts shown as published |
+| The tool is used to harass | No pages about people, content check, report page |

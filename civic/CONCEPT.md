@@ -1,114 +1,66 @@
 # Civic Trace: concept
 
-*Working name, not checked for trademarks. Status: prototype on invented demo data. Written 2026-10-26.*
+*Working name, and it has a problem: see the end. Written 2026-12-23. It replaces the version of
+2026-10-26, which was about one local decision at a time.*
 
 ## One sentence
 
-Civic Trace takes one public decision and lays it out as a chain anyone can follow: what each source
-says, what the evidence actually supports, what is still unknown, who has the authority to decide,
-which verified processes people can use to take part, and what happened when they did.
+Civic Trace shows what governments spend and who they pay, lets you decide what you think of it, and
+shows you what you can do about it.
 
-## Who it is for, and the jobs they hire it for
+## The three things it does
 
-| Who | The job |
+1. **See.** Alberta's grants and its contracts given without competition since 2014-15, and federal
+   contracts with Alberta suppliers, searchable by organisation, department and year.
+2. **Ask.** Seven patterns worth a question, each with the exact test, the ordinary reasons, the
+   government's own rows, and a case file for working it through.
+3. **Act.** Who decides, who represents you, and the ways in: from writing to your MLA to running
+   for office.
+
+You bring the opinion. The app has none. "I like this", "I don't" and "I want to know more" get the
+same help.
+
+## Who it's for
+
+| Who | What they want |
 | --- | --- |
-| **A concerned resident** who has just heard about something (a facility, a rule, a contract) | "Tell me what is actually happening, whether the alarming or reassuring thing I heard is true, whether it affects me, and what I can realistically do before it's too late." |
-| **A volunteer researcher** (a retired engineer, a librarian, a student, a local reporter) | "Help me turn a pile of documents into claims I can check, with every quotation traceable, without overstating anything, and let someone else check my work." |
-| **A coalition organiser** (a residents' association, a parents' group, a union local) | "Help a group agree on one concrete objective, find the process that can deliver it, write a position we can defend, and keep track of what happened." |
+| **A resident** who suspects their money is wasted | "Show me where it goes, in words I understand, and tell me who to talk to." |
+| **A curious researcher**: a retiree, a student, a local reporter | "Give me a lead I can check, and tell me what record would settle it." |
+| **A group** with a cause | "Help us ask for one concrete thing, from the body that can give it." |
 
-Second-ring users, not designed for yet: councillors' and officials' staff (who want to know what
-residents think is happening), journalists, civics teachers, and applicants or institutions that
-want to see and correct how their statements are being read.
+## Why this and not something that exists
 
-## Core value
+Others already publish parts of this: Alberta Lens (contracts, grants, budgets), The Public Ledger
+(donations, lobbying and contracts across Canada), LiveWire Calgary (donations), and the province's
+own open-source project. We checked them on 2026-12-23, mostly through search results.
 
-Fragmented public information becomes a chain you can audit:
+What we didn't find in any of them, together:
 
-**public information → traceable evidence → what it means → who decides → what people can do → what happened.**
+- the ordinary reasons beside every pattern, and how often chance alone would make it
+- a match confidence on every joined name, with the source rows
+- no private people
+- an ending: a letter, a record to request, or a seat to run for
 
-What makes that different from what exists:
+If someone does this better, the right move is to join them.
 
-- **From news aggregation:** a news story is one source among others here. The unit is a precise
-  proposition with a status and the specific passages behind it, not an article.
-- **From institutional press releases:** an institution's statement is a claim like any other.
-  It gets the same status scale as an allegation against the institution.
-- **From generic AI summaries:** nothing is synthesised without a passage behind it. Statuses,
-  deadline states and legal-force labels come from deterministic rules, never from a model. The
-  prototype uses no model at all.
-- **From petition and campaign sites:** the action layer ends in a named decision-maker and a
-  verified process with a deadline, eligibility and limits, never "share this", and it says plainly
-  when no route exists.
+## Two kinds of evidence, kept apart
 
-## Boundaries and non-goals
+- **Real records** (Money, Questions, organisations). Everything comes from a government file, with
+  its date and fingerprint.
+- **The invented example** (Example issue). A made-up town deciding on a made-up factory. It shows how
+  to take one decision apart: what a source says, what the evidence supports, who decides. It is
+  labelled as invented on every screen, and never shares a page with a real organisation.
 
-- Not a news site, not a fact-check verdict machine, and not a platform with positions of its own.
-- Not legal, medical or scientific advice, and not a substitute for qualified review.
-- Never sends, files, submits, publishes, joins or contacts anything for anyone. It drafts; the
-  person approves the exact text; the person sends it.
-- No profiles of private individuals. Public offices are named by office. Statements about a named
-  office-holder's conduct are handled as questions for the body that decides them.
-- No whistleblower upload system. That is a separate, security-critical project.
-- Not a worldwide intelligence system. It covers decisions where someone has done the evidence work,
-  and says so where nobody has.
-- No ranking of people, no engagement-maximising feeds, no outrage metrics.
+## Boundaries
 
-## Three plausible starting niches
+- It isn't legal advice, and it isn't an accuser. See NORTH_STAR.md, *What "catching" someone means here*.
+- It takes no side. Every route is shown to everyone.
+- It never sends anything. It writes a draft, you read it, you send it.
+- It names organisations, departments and elected offices, never private people.
 
-1. **Local facility siting.** A proposed industrial or infrastructure facility near homes, needing
-   both a municipal land-use decision and a provincial or state environmental approval.
-   - *For:* bounded geography, named authorities, defined windows to take part (hearings, comment
-     periods), outcomes that can be observed, and local stakes that favour agency over outrage.
-     It needs all three kinds of evidence, each in a small, honest dose: an exposure assessment,
-     legal instruments, and corporate relationships.
-   - *Against:* each issue is small, process rules differ by jurisdiction, and a template has to be
-     built for each jurisdiction.
-2. **National regulatory proposals on chemical or environmental exposure** (a pesticide
-   re-evaluation, a drinking-water standard) during their public comment period.
-   - *For:* rich scientific evidence, formal comment processes, national reach.
-   - *Against:* the science is hard to review honestly with volunteers, comments rarely have a
-     visible effect, and outcomes are slow and diffuse. It also invites the "is it safe?" fights the
-     tool is least able to settle.
-3. **Influence tracing on a single bill or regulation:** lobbying registrations, funding, meetings
-   and public positions tied to one decision.
-   - *For:* high public interest, and structured disclosure data exists in many places.
-   - *Against:* the highest risk of turning association into accusation, weak action routes for
-     residents, and outcomes that are hard to attribute.
+## The name
 
-## Recommendation: start with local facility siting
-
-The narrow first use case: **one proposed facility, in one jurisdiction pair (a municipality and
-its province or state), followed from application to decision.**
-
-Why:
-
-- **Trust can be earned at a small scale.** Every claim can be reviewed by two people, and every
-  deadline checked against its source within days. A mistake costs one community, not a country.
-- **Agency is real.** Hearings and statements of concern are designed for residents, and
-  eligibility rules (such as "directly affected") make "who can do what" concrete.
-- **Every hard part of the method shows up, in small doses.** Separating "safe" into propositions;
-  telling a guideline from a limit and a proposal from a law; ownership versus client holdings;
-  history versus prediction; trimmed video. The demo issue exercises each of these.
-- **Outcomes can be observed.** A decision is published with or without conditions, and an outcome
-  log can show whether people's actions changed anything.
-- **Both sides need the same tool.** Supporters and opponents of a facility use the same hearing,
-  so a neutral evidence layer is genuinely useful to both, which is how neutrality gets tested.
-
-The prototype's demo issue (a fictional battery-metals recovery facility in a fictional town) is
-built on this niche. The pilot jurisdiction is an open choice (RESEARCH_REGISTER.md, Q1). The team
-behind this repository has worked in Alberta before, which may count for it, but the process rules
-there haven't been verified for this project.
-
-## Evidence analysis versus campaigning
-
-The product has three layers, and the line between them is the product's integrity:
-
-| Layer | Who writes it | What it may do | What it may not do |
-| --- | --- | --- | --- |
-| **Evidence** (claims, statuses, passages, review) | Researchers and reviewers, under the method | Say what sources say, what the evidence supports, what is unknown | Take a side, set an objective, use loaded language, count repetition as corroboration |
-| **Routes** (authorities, processes, deadlines, eligibility) | Researchers, checked against the process's own text | Describe how anyone can take part, and say when no route exists | Recommend a position; show different routes to different sides |
-| **Coalitions** (objectives, asks, position statements) | Users, in their own spaces | Advocate, ask, organise, disagree | State as fact what the evidence layer hasn't established; target private individuals; send anything without a person's approval |
-
-The platform itself never campaigns. A coalition's position statement can ask for anything, but a
-paragraph that states something as fact must rest on evidence the evidence layer supports, or it is
-held back with the reason. The same routes are shown to everyone: in the demo, a pro-facility group
-could use the same hearing.
+Alberta's Ministry of Technology and Innovation runs a program called **TRACE** ("Targeted Review of
+Alberta's Contracts and Expenditures"). A tool about Alberta contracts called "Civic Trace" could be
+mistaken for a government service. The open data licence also forbids looking official. **Pick another
+name before showing this to the public.**

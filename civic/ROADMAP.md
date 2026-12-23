@@ -1,115 +1,80 @@
 # Civic Trace: roadmap
 
-*Four stages, each ending in a decision to continue, change course, or stop. No dates: each stage
-ends when its exit criteria are met, not on a calendar. Written 2026-10-26.*
+*Alberta first, then one province at a time. Each stage ends when its test is met, not on a date.
+Written 2026-12-23.*
 
-## Stage 0: Prototype (this folder)
+## Stage 1: Alberta, on one computer (now)
 
-**Goal.** Show, on invented data, that the method can be made concrete: precise claims with
-statuses, passages behind every quotation, decisions with their authority and legal force, action
-routes with honest deadline states, and an approval gate in front of anything external.
+**Built:** grants since 2014-15, sole-source contracts since 2015, federal contracts with an Alberta
+postal code, name matching, seven patterns, case files, letters, fifteen ways to have a say.
 
-**Scope.** One fully worked demo issue and one "not researched" issue; ten screens; a read-only API;
-70 unit tests and 10 browser tests for the brief's guarantees.
+**Next, in this order:**
 
-**Exit criteria.**
-- [x] The end-to-end journey works on the production build, with tests for the six required
-      guarantees.
-- [ ] Five to eight people from the three personas use it in moderated sessions (below), and at
-      least two of the three journeys can be completed without help.
-- [ ] A lawyer and a scientist read the demo's legal and scientific framing and flag what would be
-      misleading if it were real.
-- [ ] A decision on the pilot jurisdiction and issue (RESEARCH_REGISTER.md, Q1–Q3).
+1. **What was actually paid.** The Blue Book lists department payments over $10,000 by supplier. Set
+   beside the contracts, it answers "did they pay more than they signed for?"
+2. **Who the organisation is.** The Alberta Non-Profit Listing and federal charity returns. Charity
+   returns carry a business number, the first solid key we would have.
+3. **Dated copies.** Keep each quarter's file and show what changed or vanished between them.
+4. **Cities.** Edmonton stopped updating its supplier lists in 2019 and we found none for Calgary.
+   That gap is a question for council in itself.
 
-**Biggest unknowns.** Whether people read past the first status badge; whether the five-layer
-claim page is too much; whether "Unresolved" reads as "they're hiding something".
+**Done when:** five to eight people who didn't build it can each find an organisation, explain one
+question in their own words, including why it may be nothing, and say what they'd do next.
 
-**Validate with real users.**
-- Can a person say the stage, the decision-maker and one unknown after ten minutes?
-- Does "insufficient evidence" get read as "false"? (The method fails if it does.)
-- Does the approval step feel like protection or like friction?
-- Would an organiser use the position-statement check, or route around it?
+## Stage 2: Before anyone else can use it
 
-## Stage 1: Single-issue pilot
+Nothing goes online until all of these are true:
 
-**Goal.** One real, live decision, researched and reviewed by real people, used by real residents
-before a real deadline, with outcomes logged.
+- [ ] A defamation lawyer has read the question pages. We found no Alberta law that quickly dismisses
+      lawsuits meant to silence people.
+- [ ] A privacy lawyer has read the private-people filter and the data page.
+- [ ] A new name (see CONCEPT.md).
+- [ ] A corrections address, a promised reply time, and "disputed, under review" shown at once.
+- [ ] Someone answers for it by name, and who pays for it is published.
+- [ ] The laws cited have been read in full on the King's Printer site, which was down on 2026-12-23.
+- [ ] It has moved out of the DotAmi repository into its own.
 
-**Scope.**
-- One jurisdiction pair (a municipality and its province or state), one facility-siting decision
-  picked with at least six weeks before its first intervention point.
-- Researcher tools: register a source, archive and hash it, mark passages, write claims, link
-  evidence. Reviewer tools: review queue, two-person rule, corrections log, disputes.
-- Accounts for researchers, reviewers and one or two coalitions; everything else open without an
-  account.
-- Opt-in deadline reminders (the first stored personal data: needs a privacy review first).
-- A published methods page, funding statement and corrections policy.
-- An invitation to the applicant and the authorities to review how their documents are quoted.
+## Stage 3: Alberta, in public
 
-**Exit criteria.**
-- Every consequential claim reviewed to the method's rules before the first intervention point.
-- Zero wrong deadlines shown as current; every correction logged within a set time.
-- At least 30 residents use it before the deadline, and some take part through a verified route.
-  The exact number is a guess to revise once the issue is chosen.
-- People on both sides of the issue rate the evidence layer as fair, and the gap between their
-  ratings is small.
-- An outcome is logged for most actions taken.
-- A reviewer-hours-per-claim figure good enough to plan the beta.
+Read-only first. No accounts, nothing collected.
 
-**Biggest unknowns.** Review capacity and cost; whether the authority or applicant engages or
-objects; legal exposure from quoting and archiving; whether residents arrive early enough to act.
+**Done when:** ten questions raised by people outside the project have a documented answer, no
+private person has been named, and every wrong reading has been corrected in public.
 
-**Validate with real users.** Calibration (confidence moves toward the status in both directions);
-whether submissions written from the tool are accepted, read and cited; what organisers actually
-need from a coalition space; whether moderation load is manageable.
+Then, if people ask for it: shared access-request answers, and groups working on a case together.
+Both need accounts, moderation and a privacy review.
 
-**Stop or change course if** reviews can't keep pace with a single issue, or one side consistently
-rates the tool as biased against it and the method review finds they are right.
+## Stage 4: One province at a time
 
-## Stage 2: Reviewed public beta
+| Order | Why | Known so far |
+| --- | --- | --- |
+| **British Columbia** | It publishes yearly supplier-payment files | About 20 yearly files with their own licence credit. Not loaded or checked in depth |
+| **Ontario** | The most people | Not researched yet |
+| **The rest** | By what each one publishes | Not researched yet |
 
-**Goal.** Several issues in a few jurisdictions, researched by a trained volunteer pool, with the
-method holding up as volume grows.
+Each province needs the same five things. None can be copied from Alberta:
 
-**Scope.**
-- Jurisdiction templates: authorities, processes, the passages behind each route, and staleness
-  checks per process type.
-- Researcher onboarding and a credit system; editor role; published review statistics.
-- Model-assisted extraction (transcript alignment, table reading, passage boundaries) behind human
-  confirmation, with a test suite of planted instructions.
-- The MCP server (read-only), once the API is stable.
-- An independent audit of a sample of claims; an accessibility audit with assistive-technology
-  users; translations where the community needs them.
-- A sustainable funding model with conflicts published, refusing money from parties to covered
-  decisions.
+1. The files, their licence and what they leave out.
+2. That province's buying rules and dollar limits, read at the source.
+3. Which patterns the files can support. A rule that can't be tested fairly is left out.
+4. The ways to have a say there.
+5. Someone who lives there and checks it.
 
-**Exit criteria.**
-- An external audit finds a correction rate below an agreed threshold and no unsupported
-  high-stakes claim published.
-- Review time per claim is stable or falling as volume grows.
-- Most issues reach a logged outcome.
-- Accessibility audit passed (WCAG 2.2 AA).
+**Done when:** a province passes the same tests as Alberta, and a resident there has checked the ways
+to have a say.
 
-**Biggest unknowns.** Whether volunteers can be trained to the method at scale; whether model
-assistance speeds review without lowering it; legal environment per jurisdiction; abuse
-(coordinated brigading of disputes, coalitions used for harassment).
+## Stage 5: Beyond Canada
 
-**Validate with real users.** Whether new researchers' claims pass review at a rate that makes the
-pool worth training; whether the tool changes how residents engage (earlier, more on-topic); whether
-officials find submissions more useful.
+The same engine, wherever governments publish payments. Many use the Open Contracting Data Standard,
+so one reader could cover many countries. The hard parts will be local law, local languages, and
+places where asking is dangerous. **In those places, being able to trace who used the tool could hurt
+someone**, so it stays on the person's own computer.
 
-## Stage 3: Later expansion
+## What could stop this
 
-Only after the beta shows the method holds:
-
-- New issue types: national regulatory proposals with comment periods; influence tracing on single
-  decisions (the riskiest niche: needs the strongest review).
-- Scientific evidence at depth: study-quality appraisal frameworks applied by qualified reviewers,
-  systematic searches for independent studies, and tools for figure extraction with uncertainty.
-- Video: playback at timestamps, clip-versus-full-recording comparison, speaker identification with
-  stated confidence.
-- Partnerships with libraries, civic educators and local newsrooms as researcher pools.
-- Write access for institutions to respond on the record (their response is a source like any other).
-
-**Out of scope at every stage:** a whistleblower intake system (a separate project with its own
-security design), automated sending or filing, and ranking people.
+| Risk | What we'd do |
+| --- | --- |
+| A government changes or removes a file | Dated copies, and say so on the page |
+| A wrong pattern goes public | Take it down first, then explain. Log it |
+| Someone uses it to go after a person | No pages about people. The content check refuses names with accusations |
+| Too few people to check answers | Fewer provinces, not looser checks |

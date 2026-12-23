@@ -1,123 +1,57 @@
 # Civic Trace: user journeys
 
-*Three journeys through the demo issue (a fictional battery-metals recovery facility in fictional
-East Meadowmere). Each stage names the main call to action, the screen in the prototype, and what
-happens when something goes wrong or is uncertain. "Built", "Mocked" and "Deferred" mean what they
-mean in PRD.md.*
+*Four people, start to finish, on the Alberta version. The people are invented. Written 2026-12-23.*
 
-Every journey has the same shape:
+## 1. Dana, resident: "Where is my money going?"
 
-**Trigger → Discovery → Evidence review → Interpretation → Action → Follow-up**
-
----
-
-## 1. Priya, concerned resident
-
-Lives about 400 m from the site, with two children at the school. Has half an hour.
-
-| Stage | What she does | Main call to action | Screen |
+| Step | Dana does | The app does | If it goes wrong |
 | --- | --- | --- | --- |
-| **Trigger** | Sees a reposted clip: "Council already approved the rezoning. Mayor promises 300 jobs." | (outside the tool) | none |
-| **Discovery** | Searches "rezoning"; sets "Where are you?" to *East Meadowmere, within about 1 km* | **Open the issue** | Home (`/`) |
-| **Evidence review** | Reads the overview: two decisions, both undecided; "already approved" is *Contradicted*; the "300 jobs" promise is *Contradicted* (a trimmed clip); "safe for nearby residents" is *Unresolved* | **Open a claim** | Overview, claim pages |
-| **Interpretation** | Sees that the air question belongs to the provincial board, not the council; that "safe" was only modelled for normal operations; that the school's value is read off a chart | **See who decides** | Decisions & authority |
-| **Action** | Finds the statement of concern (open, date checked yesterday) and the hearing (open); drafts a statement, approves her exact text, copies it | **Start a draft → Approve this text → Copy** | Actions |
-| **Follow-up** | Logs "I sent it" in her browser; checks the outcome log after the decision | **I sent it myself: log it** | Actions, coalition outcome log |
+| 1 | Opens the home page | Shows the year's total and three doors: money, questions, having a say | No data on this computer: it says how to load it |
+| 2 | Picks *Money*, then a department | Shows who was paid most, with public bodies set apart | A year has a known fault: a warning sits above the numbers |
+| 3 | Opens an organisation | Shows payments by year, contracts, and every spelling that was joined | Not sure a name matches: shown as possible, not counted |
+| 4 | Marks "I don't like this" and says why | Keeps it in the browser, and offers what fits: ask why, write, show up | Clearing the browser clears it. The page says so |
+| 5 | Finds their MLA by riding | Shows the office and drafts a letter from what Dana wrote | Vacant riding: it says so, and what to do instead |
+| 6 | Reads it, copies it, sends it from their own email | Nothing leaves the app | |
 
-**Error states.**
-- Searches a topic nobody has researched ("fluoride"): *"No issue matches… It can't tell you
-  anything about a topic it has no reviewed evidence for, and it doesn't guess."* (Built.)
-- Opens an issue that is listed but not researched: a plain "Not researched yet" panel on every tab,
-  nothing filled in. (Built.)
-- An evidence link fails to resolve: a visible red "Evidence link does not resolve" instead of a
-  silent gap. Tests keep this from shipping. (Built.)
-- Her draft still has `[placeholders]` or a phone number: the gate refuses, with the reason.
-  (Built.)
+**Ends well when** Dana has sent one letter to the right office, or decided the spending is fine.
 
-**Uncertainty states.**
-- "Safe for nearby residents" is *Unresolved*: the page shows what is supported (normal operations,
-  annual averages), what isn't (upsets, background, children), and what would change the
-  assessment. It never says "unsafe".
-- The school's value is *estimated by eye* from a log-scale chart: shown with both readings, their
-  ranges, and "needs expert review".
+## 2. Marcus, researcher: "Is this a real pattern?"
 
-**When no verified route exists.** She asks "Can we get the parent company punished for the 2019
-incident up north?" The actions page has it under *No verified route*: the order was made in
-another jurisdiction and closed in 2020, and what could be researched instead (whether the Board
-considers compliance history). (Built.)
-
-**Where she stops.** If the statement-of-concern date had been checked more than 14 days earlier,
-the card would say *"Check this date before relying on it"* and the overview wouldn't list it as an
-upcoming point, which is how the written-submission route appears in the demo. (Built.)
-
----
-
-## 2. Tom, volunteer researcher
-
-Retired process engineer. Picks up the issue to work the open research questions.
-
-| Stage | What he does | Main call to action | Screen |
+| Step | Marcus does | The app does | If it goes wrong |
 | --- | --- | --- | --- |
-| **Trigger** | The working group's open question: *"What is the model's own predicted value at the school?"* | **Take the task** | Coalition (tasks, questions) |
-| **Discovery** | Opens the claim the question hangs on; follows "Open in source" to Table 5 and Figure 4 | **Open in source** | Claim page, source page |
-| **Evidence review** | Sees Table 5 has no school row; reads Figure 4 (log scale) at 450 m; finds another reviewer read it differently | **Add a reading** *(Deferred: editor)* | Claim page (figure, extraction table) |
-| **Interpretation** | Notes background MX-7 wasn't added: proposes the claim stay *Partly supported*, review state *Needs expert review* | **Propose a status with reasons** *(Deferred)* | Claim page (review panel) |
-| **Action** | Drafts a records request for any upset or short-term modelling; checks the outcome log and finds one already filed | **Check before filing a duplicate** | Actions (records request), outcome log |
-| **Follow-up** | When the response arrives (due 4 April 2030 in the demo), adds the records as a new source; the claim is re-reviewed | **Add source** *(Deferred)* | none yet |
+| 1 | Opens *Questions* and picks a pattern | Shows the test, why it matters and how often chance makes it | |
+| 2 | Opens one question | Shows the rows from the government's list, and the ordinary reasons | |
+| 3 | Checks the first step: the source row itself | Links to the official list | The row changed: note it, and stop if it explains things |
+| 4 | Writes to the department | Drafts a polite question | No answer: the next step is an access request |
+| 5 | Files the request | Names the exact records, the fee and the time limit | Refused: how to ask for a review |
+| 6 | Hits a wall | Offers a record somebody else had to make: a tender, a registry search, lobbying, donations, audits | |
+| 7 | Gets a reason that holds | "This question is answered." Marcus writes that down too | |
+| 8 | Or three steps stay unexplained | Suggests an auditor, an MLA or a newsroom | |
 
-**Error states.**
-- A source changes after it was archived: the source page shows *"The text below does NOT match the
-  archived copy"*; a new version is recorded instead of silently overwriting. (The check is built;
-  versioning is shown as data.)
-- His reading conflicts with another: both kept side by side and logged as a disagreement; the claim
-  can't be marked reviewed until a science reviewer reads it. (Built.)
-- He tries to mark a high-stakes claim reviewed alone: the gate shows it as *In review* until a
-  second review. (Built as a rule; the editor is deferred.)
+**Ends well when** the question has an answer. "It was ordinary" is a good ending.
 
-**Uncertainty states.** Every value read off a figure carries its method, range and reader; a claim
-depending on such a value shows a warning and can't pass review without expertise.
+## 3. Ines, organiser: "We want this changed"
 
-**When no verified route exists.** His question "Does the Board consider compliance history?" has
-no answer in the reviewed law excerpts. It stays a research question, not an assumed route.
-
----
-
-## 3. Aisha, coalition organiser
-
-Runs a residents' association. Wants one defensible position and a plan.
-
-| Stage | What she does | Main call to action | Screen |
+| Step | Ines does | The app does | If it goes wrong |
 | --- | --- | --- | --- |
-| **Trigger** | Members are angry and posting; some posts call a councillor corrupt | **Open the workspace** | Coalition |
-| **Discovery** | Reads the issue overview with the group; agrees an objective tied to one route: *get upset conditions and background levels assessed before the Board decides* | **Set the objective** *(Mocked: seeded)* | Overview, coalition |
-| **Evidence review** | Uses *Shared evidence* and *Open research questions*; assigns tasks by role | **Add a task** | Coalition (tasks) |
-| **Interpretation** | Builds the position statement; one paragraph ("will expose children to unsafe levels") is held back: it rests on a claim with insufficient evidence | **Rephrase as an ask** | Coalition (statement check) |
-| **Action** | When the statement passes the check and has two reviews, each member adapts the statement-of-concern draft and sends their own | **Start a draft** (per member) | Actions |
-| **Follow-up** | Ticks milestones, logs responses, records disagreements | **Log an outcome** | Coalition (milestones, outcome log) |
+| 1 | Opens *Have your say* | Shows who decides what: school board, city, province or Ottawa | Not theirs to decide: the table says who to ask |
+| 2 | Compares the ways in | Shows cost, time, limits, and whether each is open today | Closed: when it opens, or that nobody can say yet |
+| 3 | Picks a petition | Shows the form of words needed, who can sign and what it can't do | Too few signatures: what a smaller group can still do |
+| 4 | Looks for allies | Says what to ask a group before joining: who funds it, who decides, how to leave | It recommends no groups |
+| 5 | Thinks about a seat at the table | Shows public boards, council and MLA, with the next vote | |
 
-**Error states.**
-- A member posts a home address, a phone number or "the councillor is corrupt": *Not added*, with
-  the reason and where an allegation belongs (the Integrity Commissioner). (Built.)
-- The statement has an unsupported fact: *Held back*, struck through, with the reason. The
-  statement shows *Not ready*. (Built.)
-- Browser storage is blocked or cleared: the workspace falls back to its starting state and still
-  works. (Built.)
+**Ends well when** the group has asked one body for one thing it can actually do.
 
-**Uncertainty states.** The conflict-of-interest question about the Ward 2 councillor is
-*Unresolved* and framed as a question for the Integrity Commissioner, with the recorded declaration
-as the only fact. The route card says: *"This asks a question; it doesn't establish anything."*
+## 4. The organisation on the page: "That's wrong"
 
-**When no verified route exists.** "Make Ardent Peak vote against it": *No verified route*. Ardent
-Peak votes a minority stake in the parent company for its clients, and no public process covers how
-a fund manager votes. The group can research Ardent Peak's published voting policy, if one exists.
+| Step | They do | The app does | State |
+| --- | --- | --- | --- |
+| 1 | Find themselves in a question | The page says it's a question for the department and lists ordinary reasons | Built |
+| 2 | See another body's payments under their name | Every joined spelling is listed, so the mistake can be seen | Built |
+| 3 | Ask for a correction | An address, a promised reply time, "disputed" shown at once | **Not built. Needed before launch** |
 
----
+## If someone finds a crime
 
-## Across all three
-
-- **No dead ends without a reason.** Every empty state says why it is empty and what would fill it.
-- **No verdict without evidence.** A claim's status falls back to *Unresolved* when its evidence is
-  missing.
-- **No action without approval.** The last step is always the person's own.
-- **Deferred in every journey:** accounts, sharing, reminders, the researcher's editor, disputes.
-  The prototype shows the shape of these steps with invented data and browser-local storage.
+They open *Report wrongdoing*. Danger now: call 911. A child at risk: police and Cybertip. Fraud with
+public money: the bodies that take it. The page also says to keep records as they are, not to
+confront anyone, and not to post names, because that can hurt the case and the people in it.
