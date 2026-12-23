@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { summarise, toMarkdown } from "../lib/money/case.ts";
 import { CsvParser, cents, isoDate } from "../lib/money/csv.ts";
 import { binomialTail } from "../lib/money/leads.ts";
-import { neverSame } from "../lib/money/match.ts";
+import { named, neverSame, separateBodies } from "../lib/money/match.ts";
 import { displayName, nameParts } from "../lib/money/names.ts";
 import { nextSteps, requestDraft, type CaseFacts } from "../lib/money/next-steps.ts";
 import { KindModel, namedAfterPerson, saysOrganisation, withoutPerson } from "../lib/money/recipient-kind.ts";
@@ -24,7 +24,7 @@ describe("reading the files", () => {
     }
   });
   it("reads money as whole cents and refuses anything else", () => {
-    expect([cents("1,234.56"), cents("-0.10"), cents("$5"), cents(""), cents("n/a"), cents("1.2.3")]).toEqual([123456, -10, 500, null, null, null]);
+    expect([cents("1,234.56"), cents("-0.10"), cents("$5"), cents(""), cents("n/a"), cents("1.2.3"), cents(".250")]).toEqual([123456, -10, 500, null, null, null, 25]);
   });
   it("reads the two date styles", () => {
     expect([isoDate("6/2/2015 12:00:00 AM"), isoDate("2026-09-30T00:00:00"), isoDate("soon")]).toEqual(["2015-06-02", "2026-09-30", null]);
@@ -64,6 +64,15 @@ describe("names", () => {
   it("never joins two numbered companies", () => {
     expect(neverSame(nameParts("111111 Alberta Ltd."), nameParts("222222 Alberta Ltd."))).toBe(true);
     expect(neverSame(nameParts("111111 Alberta Ltd."), nameParts("111111 Alberta Limited"))).toBe(false);
+  });
+  it("never joins branches in two places, or two kinds of body, however alike the names", () => {
+    const apart = (a: string, b: string) => separateBodies(named(a), named(b));
+    expect(apart("Pretend Association of Calgary", "Pretend Association of Lethbridge")).toBe(true);
+    expect(apart("Invented Central Alberta Shelter Society", "Invented Calgary Shelter Society")).toBe(true);
+    expect(apart("Pretend River First Nation", "Pretend River Metis Nation Association")).toBe(true);
+    expect(apart("The Board of Governors of Nowhere College", "The Board of Governors University of Nowhere")).toBe(true);
+    expect(apart("Pretend Association of Calgary", "Pretend Association - Calgary Office")).toBe(false);
+    expect(apart("Pretend Society of Edmonton", "Pretend Society of Edmonton and District")).toBe(false);
   });
   it("the hard vetoes cost few of the pairs that two careful readers called the same", () => {
     const pairs = JSON.parse(readFileSync(path.join(import.meta.dirname, "fixtures", "gold-pairs.json"), "utf8")) as { a: string; b: string; same: boolean }[];

@@ -85,12 +85,13 @@ export default function SayPage() {
 
 function RouteCard({ route, today: now }: { route: Route; today: string }) {
   const { state, line } = availability(route, now);
-  const shut = state !== "open";
+  const shut = state === "closed" || state === "ended";
+  const badge = { open: "Open", closed: "Closed for now", ended: "Over", vote: route.nextVote ? `Next vote ${formatDate(route.nextVote)}` : "" }[state];
   return (
     <details id={route.id} className="rounded border border-line bg-card p-4" data-testid={`route-${route.id}`}>
       <summary className="cursor-pointer">
         <span className="font-semibold">{route.title}</span>{" "}
-        <span className={`ml-1 rounded border px-1.5 text-sm ${shut ? "border-warn text-warn" : "border-act text-act"}`}>{state === "open" ? "Open" : state === "closed" ? "Closed for now" : "Over"}</span>
+        <span className={`ml-1 rounded border px-1.5 text-sm ${shut ? "border-warn text-warn" : state === "vote" ? "border-line text-muted" : "border-act text-act"}`}>{badge}</span>
         <span className="mt-1 block text-sm">{route.can}</span>
       </summary>
       {line && <p className={`mt-3 text-sm ${shut ? "text-warn" : ""}`}>{line}</p>}

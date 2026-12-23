@@ -27,7 +27,7 @@ const searched = (title: string, url: string, quote?: string): Citation => ({ ti
 
 /** People in danger or being exploited. Shown first, alone, with nothing to fill in. */
 export const URGENT: { name: string; when: string; phone?: string; url?: string; note?: string }[] = [
-  { name: "911", when: "Anyone is in danger right now", phone: "911" },
+  { name: "Call", when: "Anyone is in danger right now", phone: "911" },
   { name: "Your local police, or the RCMP at 310-RCMP", when: "A crime has happened, whoever did it", phone: "310-7267", note: "Say you have information about a sexual offence or exploitation and ask for that unit. You can go with someone you trust." },
   { name: "Child Intervention, Alberta", when: "You think a child is being hurt or is at risk", phone: "1-800-638-0715", note: "Open day and night. You can stay anonymous. In Alberta, reporting this is the law." },
   { name: "Cybertip.ca", when: "Sexual exploitation of a child online", url: "https://cybertip.ca/en/report/", note: "Report the address you saw. Never search for, save or share such material: that is a crime, even to help." },

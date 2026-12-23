@@ -117,7 +117,7 @@ export function displayName(raw: string): string {
     while (words.length > 3 && MAILROOM.has(words[words.length - 1].toUpperCase())) words = words.slice(0, -1);
   }
   const name = words.join(" ");
-  if (name !== name.toUpperCase()) return name.replace(/\b(Llp|Lp|Ulc|Llc)\b/g, (m) => m.toUpperCase());
+  if (name !== name.toUpperCase()) return name.replace(/\b(?:Llp|Lp|Ulc|Llc|[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2})\b(?!\.)/g, (m) => (m === "Ltd" ? m : m.toUpperCase())); // "Mnp Llp"
   if (words.length === 1 && name.length <= 5) return name; // "NICE", "ATCO": more often initials than a word
   return words
     .map((word, i) => {

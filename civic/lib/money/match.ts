@@ -157,6 +157,35 @@ function kinds(parts: NameParts): Set<Kind> {
   return found;
 }
 
+/** Places and regions that tell two branches of one movement apart: "L'Arche Calgary", "L'Arche Lethbridge". */
+const PLACES = `AIRDRIE|ATHABASCA|BANFF|BARRHEAD|BASSANO|BEAUMONT|BLACKFALDS|BONNYVILLE|BOW VALLEY|BROOKS|CALGARY|CAMROSE|CANMORE|CARDSTON|CENTRAL|
+CHESTERMERE|CLARESHOLM|COCHRANE|COLD LAKE|CROWSNEST|DEVON|DIDSBURY|DRAYTON VALLEY|DRUMHELLER|EAST|EDMONTON|EDSON|FAIRVIEW|FALHER|FORT MACLEOD|FORT MCKAY|
+FORT MCMURRAY|FORT SASKATCHEWAN|FORT VERMILION|GRANDE CACHE|GRANDE PRAIRIE|HANNA|HIGH LEVEL|HIGH PRAIRIE|HIGH RIVER|HINTON|INNISFAIL|JASPER|LAC LA BICHE|
+LACOMBE|LAKELAND|LEDUC|LETHBRIDGE|LLOYDMINSTER|MANITOBA|MEDICINE HAT|MORINVILLE|NORTH|NORTHERN|NORTHWEST|OKOTOKS|OLDS|ONTARIO|PEACE RIVER|PINCHER CREEK|
+PONOKA|PROVOST|RED DEER|REDWATER|RIMBEY|ROCKY MOUNTAIN HOUSE|SASKATCHEWAN|SHERWOOD PARK|SLAVE LAKE|SOUTH|SOUTHERN|SPRUCE GROVE|SAINT ALBERT|SAINT PAUL|STETTLER|
+STONY PLAIN|STRATHCONA|STRATHMORE|SUNDRE|SYLVAN LAKE|TABER|THREE HILLS|TOFIELD|VALLEYVIEW|VEGREVILLE|VERMILION|VIKING|VULCAN|WAINWRIGHT|WEST|WESTLOCK|
+WETASKIWIN|WHITECOURT|WOOD BUFFALO|YELLOWHEAD`
+  .replace(/\n/g, "")
+  .split("|");
+
+function places(parts: NameParts): Set<string> {
+  const text = ` ${parts.words.join(" ")} `;
+  return new Set(PLACES.filter((place) => text.includes(` ${place} `)));
+}
+
+/**
+ * One word that makes a different body, where the model sees only a small change in spelling:
+ * another place, a college and a university, a Métis body and a First Nation, a public and a
+ * Catholic school division. Reading every judged join of 2026-12-23 found eight of these.
+ */
+function toldApart(a: NameParts, b: NameParts): boolean {
+  const [pa, pb] = [places(a), places(b)];
+  if ([...pa].some((p) => !pb.has(p)) && [...pb].some((p) => !pa.has(p))) return true;
+  const only = (one: string[], other: string[]) => (a.words.some((w) => one.includes(w)) && b.words.some((w) => other.includes(w)) && !a.words.some((w) => other.includes(w)) && !b.words.some((w) => one.includes(w)));
+  const either = (one: string[], other: string[]) => only(one, other) || only(other, one);
+  return either(["COLLEGE"], ["UNIVERSITY"]) || either(["METIS"], ["FIRST", "CREE"]) || either(["CATHOLIC", "SEPARATE"], ["PUBLIC"]);
+}
+
 /**
  * Names that must not be added together however alike they are, because their legal forms say they
  * are separate bodies: a partnership and a company, a society and a company, a hospital and that
@@ -165,6 +194,7 @@ function kinds(parts: NameParts): Set<Kind> {
  * also put both at the same postal code.
  */
 export function separateBodies(a: Named, b: Named): boolean {
+  if (toldApart(a.parts, b.parts)) return true;
   const ka = kinds(a.parts);
   const kb = kinds(b.parts);
   if (ka.has("foundation") !== kb.has("foundation")) return true;

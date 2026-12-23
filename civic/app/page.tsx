@@ -40,7 +40,7 @@ export default function Home() {
 
       {deadline && (
         <p className="rounded border border-act bg-act-bg p-4">
-          <strong>Open now:</strong> {deadline.can} {deadline.window!.why} <Link href={`/say#${deadline.id}`}>{deadline.title}</Link>
+          <strong>Open now:</strong> <Link href={`/say#${deadline.id}`}>{deadline.title}</Link>. It {deadline.can[0].toLowerCase() + deadline.can.slice(1)} {deadline.window!.why}
         </p>
       )}
 

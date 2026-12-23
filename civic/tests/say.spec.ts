@@ -20,6 +20,11 @@ describe("ways to have a say", () => {
       expect(availability(route(id), "2028-10-18").state, id).toBe("open");
     }
   });
+  it("running for office shows the date of the next vote, not that it is open", () => {
+    expect(availability(route("run-mla"), "2026-12-23").state).toBe("vote");
+    expect(availability(route("run-mla"), "2027-10-19").state).toBe("ended");
+    expect(availability(route("run-local"), "2029-10-15").state).toBe("vote");
+  });
   it("says to check again once the rules were read more than 60 days ago", () => {
     expect(needsRecheck(CHECKED_ON)).toBe(false);
     expect(needsRecheck("2027-02-21")).toBe(false);

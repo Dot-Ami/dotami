@@ -34,6 +34,8 @@ export interface Route {
   takes: string;
   limits: string[];
   window?: Window;
+  /** For running for office: the day of the next general vote. */
+  nextVote?: string;
   links: { label: string; url: string }[];
   citations: Citation[];
 }
@@ -239,6 +241,7 @@ export const ROUTES: Route[] = [
     how: ["Give written notice that you intend to run before you raise or spend any money.", "Collect at least 5 voters' signatures; larger places can ask for up to 100.", "Watch for by-elections, which can come at any time."],
     costs: "A deposit set by bylaw: up to $1,000 in places over 10,000 people, up to $100 elsewhere",
     takes: "The next general local election is October 15, 2029",
+    nextVote: "2029-10-15",
     limits: ["Campaign money has its own rules and reports."],
     links: [{ label: "Municipal elections", url: "https://www.alberta.ca/municipal-elections-overview" }],
     citations: [read("Municipal elections overview", "https://www.alberta.ca/municipal-elections-overview", "The next municipal general election will be held on October 15, 2029.")],
@@ -252,16 +255,18 @@ export const ROUTES: Route[] = [
     how: ["Collect the signatures of 100 voters in the riding (it was 25 until December 2025).", "Pay the $500 deposit.", "Run for a party, by winning its nomination, or as an independent."],
     costs: "$500 deposit, refunded if you file your campaign finances on time, plus a campaign",
     takes: "The next general election is set for October 18, 2027",
+    nextVote: "2027-10-18",
     limits: ["A voter may sign for only one candidate.", "New riding boundaries take effect at the next general election."],
     links: [{ label: "Run as a candidate", url: "https://www.elections.ab.ca/elections/run-as-a-candidate/" }],
     citations: [read("Run as a candidate, Elections Alberta", "https://www.elections.ab.ca/elections/run-as-a-candidate/", "The name, physical address, and signature of 100 electors, from the electoral division in which the candidate is seeking nomination")],
   },
 ];
 
-export type Availability = { state: "open" | "closed" | "ended"; line: string | null };
+export type Availability = { state: "open" | "closed" | "ended" | "vote"; line: string | null };
 
 /** Whether a route can be used on `today`. Dates are compared as text, so no time zone can shift them. */
 export function availability(route: Route, today: string): Availability {
+  if (route.nextVote) return today <= route.nextVote ? { state: "vote", line: null } : { state: "ended", line: "That vote has passed. The official page has the next date." };
   const w = route.window;
   if (!w) return { state: "open", line: null };
   if (w.lastDay) return today <= w.lastDay ? { state: "open", line: w.why } : { state: "ended", line: w.why };

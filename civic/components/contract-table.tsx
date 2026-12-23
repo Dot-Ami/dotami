@@ -34,7 +34,7 @@ export function ContractTable({ rows }: { rows: ContractRow[] }) {
               <td className="py-1.5 pr-3">
                 {REASONS[c.reason] ?? "Not given"} ({c.reason || "blank"})
               </td>
-              <td className="py-1.5 text-right tabular-nums">{dollars(c.cents)}</td>
+              <td className="whitespace-nowrap py-1.5 text-right tabular-nums">{dollars(c.cents)}</td>
             </tr>
           ))}
         </tbody>

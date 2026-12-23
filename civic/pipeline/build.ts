@@ -4,7 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 
 import { CsvParser, cents, isoDate, readCsv } from "../lib/money/csv.ts";
 import { DB_FILE, INDEXES, SCHEMA } from "../lib/money/db.ts";
-import { ASK_AT, JOIN_AT, MatchModel, WordWeights, candidatePairs, compare, jaroWinkler, join, named, type Named } from "../lib/money/match.ts";
+import { ASK_AT, JOIN_AT, MatchModel, WordWeights, candidatePairs, compare, jaroWinkler, join, named, separateBodies, type Named } from "../lib/money/match.ts";
+import { SOUND_GRANTS } from "../lib/money/known-issues.ts";
 import { displayName, nameParts, postalCode } from "../lib/money/names.ts";
 import { KindModel, PEOPLE_PROGRAM, hasLegalForm, namedAfterPerson, saysOrganisation, seeded, shuffle, withoutPerson, type Labelled } from "../lib/money/recipient-kind.ts";
 import { byChance, findLeads, type Contract } from "../lib/money/leads.ts";
@@ -32,7 +33,10 @@ const WORST_LEAK = 0.002;
 const ENOUGH_TO_LEARN = 2000;
 
 const PUBLIC_BODY =
-  /\b(?:SCHOOL (?:DIVISION|DISTRICT|AUTHORITY)|SCHOOL JURISDICTION|REGIONAL DIVISION|UNIVERSITY|COLLEGE|POLYTECHNIC|TOWN OF|CITY OF|VILLAGE OF|COUNTY|MUNICIPAL DISTRICT|M D OF|MD OF|REGIONAL MUNICIPALITY|SPECIAL AREAS|HEALTH SERVICES|HEALTH AUTHORITY|RECEIVER GENERAL|R C M P|RCMP|GOVERNMENT OF|MINISTER OF|FIRST NATION|CREE NATION|METIS SETTLEMENT|TRIBE|INSTITUTE OF TECHNOLOGY|CATHOLIC SEPARATE|CATHOLIC SCHOOLS|FRANCOPHONE EDUCATION|CONSEIL SCOLAIRE|AGRICULTURE FINANCIAL SERVICES|CALGARY HOUSING COMPANY|CIVIDA|HORSE RACING ALBERTA|FNDF|FIRST NATIONS DEVELOPMENT|NATION|CHARTER ACADEMY|RECOVERY ALBERTA|ACUTE CARE ALBERTA|PRIMARY CARE ALBERTA|ASSISTED LIVING ALBERTA|ALBERTA INNOVATES|TRAVEL ALBERTA|ALBERTA BLUE CROSS)\b/;
+  /\b(?:SCHOOL (?:DIVISION|DISTRICT|AUTHORITY)|SCHOOL JURISDICTION|REGIONAL DIVISION|UNIVERSITY|COLLEGE|POLYTECHNIC|TOWN OF|CITY OF|VILLAGE OF|COUNTY|MUNICIPAL DISTRICT|M D OF|MD OF|REGIONAL MUNICIPALITY|SPECIAL AREAS|HEALTH SERVICES|HEALTH AUTHORITY|RECEIVER GENERAL|R C M P|RCMP|GOVERNMENT OF|MINISTER OF|FIRST NATION|CREE NATION|METIS SETTLEMENT|TRIBE|INSTITUTE OF TECHNOLOGY|CATHOLIC SEPARATE|CATHOLIC SCHOOLS|FRANCOPHONE EDUCATION|CONSEIL SCOLAIRE|AGRICULTURE FINANCIAL SERVICES|CALGARY HOUSING COMPANY|CIVIDA|HORSE RACING ALBERTA|FNDF|FIRST NATIONS DEVELOPMENT|METIS NATION|(?:TSUU T ?INA|STONEY NAKODA|SIKSIKA|PIIKANI|ENOCH|ERMINESKIN|SAMSON|MONTANA) NATION|CHARTER ACADEMY|HOUSING AUTHORITY|FOUNDATION FOR THE ARTS|LAW ENFORCEMENT RESPONSE|SOCIAL HOUSING CORPORATION|RECOVERY ALBERTA|ACUTE CARE ALBERTA|PRIMARY CARE ALBERTA|ASSISTED LIVING ALBERTA|ALBERTA INNOVATES|TRAVEL ALBERTA|ALBERTA BLUE CROSS)\b/;
+
+/** A doctor's or lawyer's own corporation is one person, however much passes through it. */
+const ONE_PROFESSIONAL = /\bprof(?:essional)?\.? corp/i;
 
 type Row = Record<string, string>;
 interface NameInfo {
@@ -198,14 +202,17 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     const id = position + 1;
     // Shown under its best-written spelling: mixed case reads better than capitals and is more often complete.
     const shown = [...members].sort((a, b) => Number(isShouting(spellings[a].raw)) - Number(isShouting(spellings[b].raw)) || spellings[b].records - spellings[a].records)[0];
-    const name = displayName(withoutPerson(spellings[shown].raw, model));
+    // Some files cut long names off mid-word ("…Catholic Separate Scho"). Prefer a spelling that finishes the word.
+    const cut = spellings[shown].raw.toUpperCase();
+    const whole = cut.length < 30 ? undefined : members.find((i) => spellings[i].raw.length > cut.length && spellings[i].raw.toUpperCase().startsWith(cut) && /[A-Z]/i.test(spellings[i].raw[cut.length]));
+    const name = displayName(withoutPerson(spellings[whole ?? shown].raw, model));
     const cities = new Map<string, number>();
     for (const i of members) for (const city of spellings[i].city) cities.set(city, (cities.get(city) ?? 0) + spellings[i].records);
     const city = [...cities.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
     let slug = nameParts(name).key.toLowerCase().replace(/ /g, "-").slice(0, 70) || "organisation";
     if (slugs.has(slug)) slug = `${slug}-${id}`;
     slugs.add(slug);
-    insertOrg.run(id, name, slug, city ? ministryName(city) : null, Number(members.some((i) => PUBLIC_BODY.test(` ${spellings[i].parts.words.join(" ")} ${spellings[i].raw.toUpperCase()} `))), Number(moved(members) < SMALL_BUSINESS && namedAfterPerson(name, model)));
+    insertOrg.run(id, name, slug, city ? ministryName(city) : null, Number(members.some((i) => PUBLIC_BODY.test(` ${spellings[i].parts.words.join(" ")} ${spellings[i].raw.toUpperCase()} `))), Number(ONE_PROFESSIONAL.test(name) ? model === null || namedAfterPerson(name, model) : moved(members) < SMALL_BUSINESS && namedAfterPerson(name, model)));
     for (const i of members) {
       orgOf.set(spellingKeys[i], id);
       idOfSpelling.set(i, id);
@@ -345,7 +352,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   db.exec(INDEXES); // before the totals: adding up 20,000 organisations without them takes many minutes
   db.exec(`
     UPDATE org SET
-      grants_cents = COALESCE((SELECT SUM(cents) FROM grant_total WHERE org_id = org.id), 0),
+      grants_cents = COALESCE((SELECT SUM(cents) FROM grant_total WHERE org_id = org.id AND ${SOUND_GRANTS}), 0),
       sole_cents = COALESCE((SELECT SUM(cents) FROM contract WHERE org_id = org.id), 0),
       sole_count = (SELECT COUNT(*) FROM contract WHERE org_id = org.id),
       federal_cents = COALESCE((SELECT SUM(cents) FROM federal WHERE org_id = org.id), 0);
@@ -433,7 +440,7 @@ function learnKinds(names: Map<string, NameInfo>) {
 function learnMatches(spellings: Named[], keys: string[], sharedNumber: Map<string, Set<string>>, weights: WordWeights) {
   const at = new Map(keys.map((key, i) => [key, i]));
   const together = new Set<string>();
-  const pairs: { x: number[]; same: boolean }[] = [];
+  const pairs: { x: number[]; same: boolean; apart: boolean }[] = [];
   const id = (a: number, b: number) => `${Math.min(a, b)}|${Math.max(a, b)}`;
   for (const vendors of sharedNumber.values()) {
     const members = [...vendors].map((v) => at.get(v)).filter((i): i is number => i !== undefined);
@@ -443,17 +450,17 @@ function learnMatches(spellings: Named[], keys: string[], sharedNumber: Map<stri
       for (const b of members) {
         if (a >= b || together.has(id(a, b))) continue;
         together.add(id(a, b));
-        if (spellings[a].parts.key !== spellings[b].parts.key) pairs.push({ x: compare(spellings[a], spellings[b], weights), same: true });
+        if (spellings[a].parts.key !== spellings[b].parts.key) pairs.push({ x: compare(spellings[a], spellings[b], weights), same: true, apart: separateBodies(spellings[a], spellings[b]) });
       }
     }
   }
   const random = seeded(5);
-  const others: { x: number[]; same: boolean }[] = [];
+  const others: { x: number[]; same: boolean; apart: boolean }[] = [];
   for (const [a, b] of shuffle([...candidatePairs(spellings, weights)], random)) {
     if (others.length >= 6000) break;
     // Nearly identical names are left out of the "different" examples: many of them are the same body.
     if (together.has(id(a, b)) || jaroWinkler(spellings[a].parts.key, spellings[b].parts.key) > 0.93) continue;
-    others.push({ x: compare(spellings[a], spellings[b], weights), same: false });
+    others.push({ x: compare(spellings[a], spellings[b], weights), same: false, apart: separateBodies(spellings[a], spellings[b]) });
   }
   if (pairs.length < 50 || others.length < 50) {
     // Too little to learn from: weights set by hand from the full build of 2026-12-23.
@@ -461,6 +468,7 @@ function learnMatches(spellings: Named[], keys: string[], sharedNumber: Map<stri
     return { model: new MatchModel([0.01, 1.77, -0.83, 0.27, 0.21, 0.55, 1.4, 0.08, -0.43], -5.18, [0.62, 0.19, 0.33, 0.13, 0.12, -0.02, -0.02, 0.05, 0.7], [0.15, 0.24, 0.3, 0.33, 0.28, 0.35, 0.4, 0.2, 0.19].slice(0, width)), quality: { trained: false as const } };
   }
   shuffle(pairs, random);
+  const joins = (p: (typeof pairs)[number]) => !p.apart && model.probability(p.x) >= JOIN_AT;
   const cut = (list: typeof pairs) => Math.floor(list.length * 0.7);
   const model = MatchModel.train([...pairs.slice(0, cut(pairs)), ...others.slice(0, cut(others))]);
   const heldSame = pairs.slice(cut(pairs));
@@ -472,9 +480,9 @@ function learnMatches(spellings: Named[], keys: string[], sharedNumber: Map<stri
       joinAt: JOIN_AT,
       askAt: ASK_AT,
       heldOutSame: heldSame.length,
-      joined: heldSame.filter((p) => model.probability(p.x) >= JOIN_AT).length / heldSame.length,
+      joined: heldSame.filter(joins).length / heldSame.length,
       heldOutDifferent: heldOther.length,
-      wronglyJoined: heldOther.filter((p) => model.probability(p.x) >= JOIN_AT).length,
+      wronglyJoined: heldOther.filter(joins).length,
     },
   };
 }

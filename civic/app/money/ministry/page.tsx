@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 
 import { Bars } from "@/components/bars";
 import { OpinionBox } from "@/components/opinion-box";
+import { Caution } from "@/components/caution";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
+import { issuesFor } from "@/lib/money/known-issues";
 import { isBuilt, programs, topRecipients, yearLabel, years } from "@/lib/money/queries";
 import { dollars } from "@/lib/money/rules";
 import { mlaLetter } from "@/lib/say/letters";
@@ -37,6 +39,7 @@ export default async function MinistryPage({ searchParams }: { searchParams: Sea
           {list.length === 60 && ", counting its 60 largest programs"}
         </p>
       </header>
+      <Caution issues={issuesFor({ ministry: name, year })} />
       <OpinionBox id={`ministry:${name}:${year}`} subject={`${name}'s grants`} letter={mlaLetter({ subject: `${name}'s grants in ${yearLabel(year)}`, amount: dollars(total), detail: `The largest program was ${list[0].program}, at ${dollars(list[0].cents)}.` })} />
       <section>
         <h2 className="text-xl font-semibold">Programs</h2>
@@ -45,7 +48,7 @@ export default async function MinistryPage({ searchParams }: { searchParams: Sea
       </section>
       <section>
         <h2 className="text-xl font-semibold">Who got the most</h2>
-        <Bars caption="" unit="Dollars" bars={topRecipients({ year, ministry: name, limit: 25 }).map((o) => ({ label: o.name, value: o.cents, shown: dollars(o.cents), href: `/org/${o.slug}` }))} />
+        <Bars caption="" unit="Dollars" bars={topRecipients({ year, ministry: name, limit: 25 }).map((o) => ({ label: o.name, value: o.cents, shown: dollars(o.cents), href: o.slug ? `/org/${o.slug}` : undefined }))} />
       </section>
     </div>
   );

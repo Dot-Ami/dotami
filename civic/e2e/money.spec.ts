@@ -94,6 +94,12 @@ test("closed routes say closed, open ones say open, and a link opens its card", 
   await expect(page.getByTestId("mla")).toContainText("Imaginary Member");
 });
 
+test("a firm that is one person isn't named in a ranked list", async ({ page }) => {
+  await page.goto("/money?year=2025");
+  await expect(page.getByText("A firm named after a person")).toBeVisible();
+  await expect(page.getByText(/glimmerstone/i)).toHaveCount(0);
+});
+
 test("no private person can be found, by page or by API", async ({ page, request }) => {
   for (const name of ["quillfeather", "wimplethorpe", "pennywhisk"]) {
     await page.goto(`/money/search?q=${name}`);

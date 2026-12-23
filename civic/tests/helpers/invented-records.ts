@@ -17,6 +17,9 @@ const FEDERAL = ["reference_number", "procurement_id", "vendor_name", "contract_
 /** Private people in the invented files. None of these may ever reach a database. */
 export const PEOPLE = ["ZEPHYRINE QUILLFEATHER", "TOBIAS WIMPLETHORPE", "MARGOLOTTA PENNYWHISK", "OSWIN BRACKLETHWAITE"];
 
+/** An invented person whose own corporation was paid: findable as a firm, never in a ranked list. */
+export const PERSON_FIRM = "PERPETUA GLIMMERSTONE";
+
 export const EXAMPLES = "Examples and Samples";
 export const TESTING = "Testing";
 
@@ -28,6 +31,7 @@ export const GRANTS: Row[] = [
   grant("Invented Learning Society", "MADE-UP LITERACY", "100000.00", 2024),
   grant("TOWN OF NOWHERE", "PRETEND ROADS", "900000.50"),
   grant("", "POOLED PRETEND BILLINGS", "5000000.00"),
+  grant(`${PERSON_FIRM} PROFESSIONAL CORPORATION`, "PRETEND SETTLEMENTS", "3000000.00"),
   grant("SMALLISH EXAMPLE CLUB", "PRETEND SPORTS", "400.00"),
   ...PEOPLE.map((name) => grant(name, "IMAGINARY SCHOLARSHIP", "2500.00")),
   grant("INVENTED LEARNING SOCIETY", "UNREADABLE", "not a number"),

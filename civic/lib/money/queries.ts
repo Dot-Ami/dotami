@@ -1,3 +1,4 @@
+import { KNOWN_ISSUES, SOUND_GRANTS } from "./known-issues.ts";
 import { database } from "./db.ts";
 import type { ManifestEntry } from "../../pipeline/fetch.ts";
 import type { Lead, RuleId } from "./leads.ts";
@@ -105,10 +106,10 @@ export interface OrgRow {
 export function topRecipients({ year, ministry, publicBodies = true, limit = 25 }: { year?: number; ministry?: string; publicBodies?: boolean; limit?: number }) {
   const where = [year ? "g.year = ?" : "", ministry ? "g.ministry = ?" : "", publicBodies ? "" : "o.public_body = 0"].filter(Boolean).join(" AND ");
   const args = [year, ministry].filter((v): v is string | number => v !== undefined);
-  return all<{ name: string; slug: string; public_body: number; cents: number }>(
-    `SELECT o.name, o.slug, o.public_body, SUM(g.cents) cents FROM grant_total g JOIN org o ON o.id = g.org_id ${where ? `WHERE ${where}` : ""} GROUP BY o.id ORDER BY cents DESC LIMIT ?`,
+  return all<{ name: string; slug: string; public_body: number; person_named: number; cents: number }>(
+    `SELECT o.name, o.slug, o.public_body, o.person_named, SUM(g.cents) cents FROM grant_total g JOIN org o ON o.id = g.org_id ${where ? `WHERE ${where}` : ""} GROUP BY o.id ORDER BY cents DESC LIMIT ?`,
     ...args, limit,
-  );
+  ).map((o) => (o.person_named ? { ...o, name: "A firm named after a person", slug: null } : o));
 }
 
 /** Finds organisations by any spelling the records use. Every word typed must appear. */
@@ -138,9 +139,10 @@ export function organisation(slug: string) {
       org.id, org.id,
     ),
     grants: all<{ ministry: string; program: string; cents: number; payments: number; reversed: number; from: number; to: number }>(
-      `SELECT ministry, program, SUM(cents) cents, SUM(payments) payments, SUM(reversed_cents) reversed, MIN(year) "from", MAX(year) "to" FROM grant_total WHERE org_id = ? GROUP BY ministry, program ORDER BY cents DESC LIMIT 40`,
+      `SELECT ministry, program, SUM(cents) cents, SUM(payments) payments, SUM(reversed_cents) reversed, MIN(year) "from", MAX(year) "to" FROM grant_total WHERE org_id = ? AND ${SOUND_GRANTS} GROUP BY ministry, program ORDER BY cents DESC LIMIT 40`,
       org.id,
     ),
+    cautions: KNOWN_ISSUES.filter((k) => one("SELECT 1 FROM grant_total WHERE org_id = ? AND ministry = ? AND year = ? LIMIT 1", org.id, k.ministry, k.year)),
     contracts: contractRows("c.org_id = ?", [org.id], 60),
     federal: all<{ buyer: string; date: string | null; cents: number; original_cents: number | null; amendments: number; description: string | null; procedure: string | null; bids: number | null }>(
       "SELECT buyer, date, cents, original_cents, amendments, description, procedure, bids FROM federal WHERE org_id = ? ORDER BY cents DESC LIMIT 40",

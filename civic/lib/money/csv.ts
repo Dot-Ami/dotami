@@ -111,6 +111,6 @@ export function isoDate(value: string): string | null {
 /** Dollars as whole cents, so sums are exact. Null for anything that isn't a number. */
 export function cents(value: string): number | null {
   const cleaned = value.replace(/[$,\s]/g, "");
-  if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return null;
+  if (!/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(cleaned)) return null;
   return Math.round(Number(cleaned) * 100);
 }

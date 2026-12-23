@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Bars } from "@/components/bars";
+import { Caution } from "@/components/caution";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
+import { issuesFor } from "@/lib/money/known-issues";
 import { byYear, grantParts, isBuilt, ministries, topRecipients, yearLabel, years } from "@/lib/money/queries";
 import { dollars } from "@/lib/money/rules";
 
@@ -51,6 +53,8 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
         </div>
       </header>
 
+      <Caution issues={issuesFor({ year })} />
+
       <section>
         <h2 className="text-xl font-semibold">Who got it</h2>
         <Bars
@@ -81,13 +85,13 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
       <section>
         <h2 className="text-xl font-semibold">Largest recipients{withPublic ? "" : ", leaving out public bodies"}</h2>
         <p className="text-sm text-muted">
-          {withPublic ? "Health bodies, school boards, cities and universities included." : "Health bodies, school boards, cities, First Nations and universities get most grant money and are left out here."}{" "}
+          {withPublic ? "Health bodies, school boards, cities and universities included." : "Health bodies, school boards, cities, First Nations and universities get most grant money and are left out here, as far as their names show it."}{" "}
           <Link href={`/money?year=${year}${withPublic ? "" : "&public=1"}`}>{withPublic ? "Leave them out" : "Include them"}</Link>. Size alone says nothing about whether it was well spent.
         </p>
         <Bars
           caption=""
           unit="Dollars"
-          bars={topRecipients({ year, publicBodies: withPublic, limit: 20 }).map((o) => ({ label: o.name, value: o.cents, shown: dollars(o.cents), href: `/org/${o.slug}` }))}
+          bars={topRecipients({ year, publicBodies: withPublic, limit: 20 }).map((o) => ({ label: o.name, value: o.cents, shown: dollars(o.cents), href: o.slug ? `/org/${o.slug}` : undefined }))}
         />
       </section>
 
@@ -96,7 +100,7 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
         <Bars
           caption="All grants in the file. The newest year is only part done. Not adjusted for prices or population, and ministries were reorganised several times."
           unit="Dollars"
-          bars={byYear().map((y) => ({ label: `${yearLabel(y.year)}${y.year === all[0] ? " (so far)" : ""}`, value: y.cents, shown: dollars(y.cents), href: `/money?year=${y.year}` }))}
+          bars={byYear().map((y) => ({ label: `${yearLabel(y.year)}${y.year === all[0] ? " (so far)" : issuesFor({ year: y.year }).length ? " (reads too high)" : ""}`, value: y.cents, shown: dollars(y.cents), href: `/money?year=${y.year}` }))}
         />
       </section>
     </div>

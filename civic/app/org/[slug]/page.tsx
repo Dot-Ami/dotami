@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Bars } from "@/components/bars";
+import { Caution } from "@/components/caution";
 import { ContractTable } from "@/components/contract-table";
 import { OpinionBox } from "@/components/opinion-box";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
@@ -48,6 +49,8 @@ export default async function OrganisationPage({ params }: Params) {
       </dl>
       <p className="text-sm text-muted">{totals.length > 1 && "Different kinds of record, so don't add them together. "}Being paid public money isn&rsquo;t a sign of anything wrong.</p>
 
+      <Caution issues={org.cautions}>We left it out of this organisation&rsquo;s total.</Caution>
+
       <OpinionBox id={`org:${org.slug}`} subject={`public money to ${org.name}`} letter={mlaLetter({ subject: `public money paid to ${org.name}`, amount: totals.map((t) => `${dollars(t.cents)} (${t.label.toLowerCase()})`).join(", "), detail: org.grants[0] ? `Most of the grants came from ${org.grants[0].ministry}, under ${org.grants[0].program}.` : "" })} />
 
       {org.leads.length > 0 && (
@@ -67,7 +70,7 @@ export default async function OrganisationPage({ params }: Params) {
       {org.perYear.some((y) => y.grants !== 0) && (
         <section>
           <h2 className="text-xl font-semibold">Alberta grants by year</h2>
-          <Bars caption="" unit="Dollars" bars={org.perYear.map((y) => ({ label: yearLabel(y.year), value: y.grants, shown: dollars(y.grants) }))} />
+          <Bars caption="" unit="Dollars" bars={org.perYear.map((y) => ({ label: `${yearLabel(y.year)}${org.cautions.some((k) => k.year === y.year) ? " (reads too high)" : ""}`, value: y.grants, shown: dollars(y.grants) }))} />
         </section>
       )}
 
@@ -92,7 +95,7 @@ export default async function OrganisationPage({ params }: Params) {
                     <td className="py-1.5 pr-3">{g.ministry}</td>
                     <td className="whitespace-nowrap py-1.5 pr-3">{g.from === g.to ? yearLabel(g.from) : `${yearLabel(g.from)} to ${yearLabel(g.to)}`}</td>
                     <td className="py-1.5 pr-3 text-right tabular-nums">{g.payments.toLocaleString("en-CA")}</td>
-                    <td className="py-1.5 text-right tabular-nums">
+                    <td className="whitespace-nowrap py-1.5 pl-3 text-right tabular-nums">
                       {dollars(g.cents)}
                       {g.reversed < 0 && <span className="block text-muted">after {dollars(-g.reversed)} returned or corrected</span>}
                     </td>
@@ -132,7 +135,7 @@ export default async function OrganisationPage({ params }: Params) {
                     <td className="whitespace-nowrap py-1.5 pr-3">{f.date ?? "Not given"}</td>
                     <td className="py-1.5 pr-3">{f.buyer}</td>
                     <td className="py-1.5 pr-3">{f.description ?? "Not given"}</td>
-                    <td className="py-1.5 text-right tabular-nums">
+                    <td className="whitespace-nowrap py-1.5 pl-3 text-right tabular-nums">
                       {dollars(f.cents)}
                       {f.original_cents !== null && f.amendments > 0 && f.original_cents !== f.cents && <span className="block text-muted">was {dollars(f.original_cents)}</span>}
                     </td>
