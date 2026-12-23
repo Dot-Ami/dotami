@@ -1136,6 +1136,6 @@ export const UNSCANNED_FOLDERS: readonly UnscannedFolder[] = [
   },
   {
     folder: "civic",
-    why: "A separate prototype (a civic investigation tool on made-up demo data) with its own package.json, dependencies and server, run by hand from that folder. It imports nothing from DotAmi and DotAmi imports nothing from it; it is not part of DotAmi's server build, its typecheck (tsconfig.json excludes it) or the desktop app, whose packager stages a fixed list of files.",
+    why: "A separate prototype (a tool for following public money in Alberta) with its own package.json, dependencies and server, run by hand from that folder. Its own download step fetches government open-data files when a person runs it. It imports nothing from DotAmi and DotAmi imports nothing from it; it is not part of DotAmi's server build, its typecheck (tsconfig.json excludes it) or the desktop app, whose packager stages a fixed list of files.",
   },
 ];

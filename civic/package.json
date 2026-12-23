@@ -2,18 +2,21 @@
   "name": "civic-trace-prototype",
   "version": "0.0.1",
   "private": true,
-  "description": "Local prototype of a public-interest investigation and civic-action platform. Synthetic demo data only.",
+  "description": "Local prototype for following public money in Alberta, asking fair questions about it, and having a say.",
   "scripts": {
     "dev": "node scripts/next.mjs dev -H 127.0.0.1 -p 3200",
     "build": "node scripts/next.mjs build",
     "start": "node scripts/next.mjs start -H 127.0.0.1 -p 3200",
+    "data": "npm run data:fetch && npm run data:build",
+    "data:fetch": "node --no-warnings pipeline/fetch.ts",
+    "data:build": "node --no-warnings pipeline/build.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "playwright test",
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.18.0"
   },
   "dependencies": {
     "next": "^15.5.28",
