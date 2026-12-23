@@ -1,19 +1,24 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { load, save } from "@/lib/local-store";
 import type { Step, StepId } from "@/lib/money/next-steps";
-import { summarise, toMarkdown, type CaseNotes, type StepState } from "@/lib/money/case";
-import { checkText } from "@/lib/rules/moderation";
+import { JUST_DATES, stateLabel, summarise, toMarkdown, type CaseNotes, type StepState } from "@/lib/money/case";
+import { checkText, type FindingKind } from "@/lib/rules/moderation";
 
-const STATES: { value: StepState; label: string }[] = [
-  { value: "todo", label: "Not done" },
-  { value: "waiting", label: "Asked, waiting" },
-  { value: "stuck", label: "Hit a wall" },
-  { value: "clears", label: "Points to an ordinary reason" },
-  { value: "deepens", label: "Still unexplained" },
-];
+const STATES: StepState[] = ["todo", "waiting", "stuck", "clears", "deepens"];
+
+/** The file is the person's own, so a note is never blocked, only questioned before it is passed on. */
+const DETAILS = "Take out anyone's contact details or address before you share this file.";
+const NOTE_WARNING: Record<FindingKind, string> = {
+  email: DETAILS,
+  phone: DETAILS,
+  "street-address": DETAILS,
+  "personal-details": DETAILS,
+  accusation: "This says someone did wrong, as a fact. Write what the record shows instead, before you share this file.",
+};
 
 /**
  * The person's own file on one question: what they tried, what came back, and what to try when a
@@ -72,11 +77,11 @@ export function CaseFile({ id, question, rows, ordinary, steps }: { id: string; 
               )}
               <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
                 <div>
-                  <dt className="font-semibold">An ordinary reason, if</dt>
+                  <dt className="font-semibold">{JUST_DATES.has(step.id) ? "Nothing to add, if" : "An ordinary reason, if"}</dt>
                   <dd>{step.settles.clears}</dd>
                 </div>
                 <div>
-                  <dt className="font-semibold">Still a question, if</dt>
+                  <dt className="font-semibold">{JUST_DATES.has(step.id) ? "A date to write down, if" : "Still a question, if"}</dt>
                   <dd>{step.settles.deepens}</dd>
                 </div>
               </dl>
@@ -85,15 +90,15 @@ export function CaseFile({ id, question, rows, ordinary, steps }: { id: string; 
                   Where it stands
                   <select value={mine.state} onChange={(e) => change(step.id, { state: e.target.value as StepState })} className="mt-1 block rounded border border-line bg-paper p-2">
                     {STATES.map((s) => (
-                      <option key={s.value} value={s.value}>
-                        {s.label}
+                      <option key={s} value={s}>
+                        {stateLabel(step.id, s)}
                       </option>
                     ))}
                   </select>
                 </label>
-                <label className="min-w-0 flex-1 text-sm">
+                <label className="w-full text-sm sm:w-auto sm:min-w-0 sm:flex-1">
                   What came back, and when
-                  <input value={mine.note} maxLength={2000} onChange={(e) => change(step.id, { note: e.target.value })} className="mt-1 block w-full rounded border border-line bg-paper p-2" />
+                  <textarea rows={2} value={mine.note} maxLength={2000} onChange={(e) => change(step.id, { note: e.target.value })} className="mt-1 block w-full rounded border border-line bg-paper p-2" />
                 </label>
               </div>
               <details className="mt-3 text-sm" open={mine.state === "stuck" || undefined}>
@@ -110,11 +115,11 @@ export function CaseFile({ id, question, rows, ordinary, steps }: { id: string; 
       </ol>
       {flagged.length > 0 && (
         <p role="alert" className="text-sm text-warn">
-          Before you save a copy, fix your note under &ldquo;{flagged[0].step}&rdquo;: {flagged[0].message}
+          {NOTE_WARNING[flagged[0].kind]} It&rsquo;s in your note under &ldquo;{flagged[0].step}&rdquo;: &ldquo;{flagged[0].match}&rdquo;. If you have evidence of a crime, <Link href="/report">here is who to take it to</Link>.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={download} disabled={flagged.length > 0} className="rounded bg-ink px-4 py-2 font-semibold text-paper disabled:opacity-50">
+        <button type="button" onClick={download} className="rounded bg-ink px-4 py-2 font-semibold text-paper">
           Save the case file
         </button>
         <span className="text-sm text-muted">A text file with the rows, the ordinary reasons, and your notes. It goes to your computer and nowhere else.</span>

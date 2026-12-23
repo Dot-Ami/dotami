@@ -1,7 +1,7 @@
 import { KNOWN_ISSUES, SOUND_GRANTS } from "./known-issues.ts";
 import { database } from "./db.ts";
 import type { ManifestEntry } from "../../pipeline/fetch.ts";
-import type { Lead, RuleId } from "./leads.ts";
+import { EVERY_DEPARTMENT, type Lead, type Luck, type RuleId } from "./leads.ts";
 import { questionFor } from "./rules.ts";
 import { SOURCES } from "./sources.ts";
 
@@ -23,14 +23,19 @@ export function isBuilt(): boolean {
   return database() !== null;
 }
 
+/** Who a grant went to. All but "organisations" are only counted, never named. */
+export type GrantKind = "organisations" | "unnamed" | "people" | "unsure" | "small";
+export type PaidKind = "organisations" | "pooled" | "people" | "unsure" | "small";
+
 export interface Quality {
   builtOn: string;
-  rows: { grants: number; soleSource: number; federal: number; duplicates: number; unreadable: number };
+  rows: { grants: number; soleSource: number; federal: number; paid: number; duplicates: number; mayRepeat: number; unreadable: number };
   names: { distinct: number; organisations: number; spellings: number; withheld: number };
-  grantCents: { organisations: number; unnamed: number; people: number; small: number };
+  grantCents: Record<GrantKind, number>;
+  paidCents: Record<PaidKind, number>;
   kind: { trained: false } | { trained: true; heldOutPeople: number; peopleNamed: number; heldOutOrganisations: number; organisationsFound: number };
   match: { trained: false } | { trained: true; joinAt: number; askAt: number; heldOutSame: number; joined: number; heldOutDifferent: number; wronglyJoined: number };
-  chance: Partial<Record<RuleId, number>>;
+  chance: Partial<Record<RuleId, Luck>>;
   leads: Partial<Record<RuleId, number>>;
 }
 
@@ -52,40 +57,48 @@ export function years(): number[] {
   return all<{ year: number }>("SELECT DISTINCT year FROM grant_total WHERE year >= 2014 ORDER BY year DESC").map((r) => r.year);
 }
 
-/** Every grant dollar of a year (or all years), by who it went to. The four parts add up to the file's total. */
-export function grantParts(year?: number) {
-  const where = year ? "WHERE year = ?" : "";
-  const args = year ? [year] : [];
-  const sum = (table: string) => one<{ cents: number; payments: number }>(`SELECT COALESCE(SUM(cents), 0) cents, COALESCE(SUM(payments), 0) payments FROM ${table} ${where}`, ...args) ?? { cents: 0, payments: 0 };
-  return { organisations: sum("grant_total"), unnamed: sum("unnamed"), people: sum("people"), small: sum("small") };
+/** Every grant row in one shape, whoever it went to. `inside` marks money granted to the province's own funds and departments. */
+const GRANTS = `(SELECT 'organisations' kind, g.ministry, g.program, g.year, g.payments, g.cents, o.public_body = 2 inside FROM grant_total g JOIN org o ON o.id = g.org_id
+  UNION ALL SELECT kind, ministry, program, year, payments, cents, 0 FROM rest)`;
+
+type Part = { cents: number; payments: number };
+
+/** Every grant dollar of a year (or all years, or one ministry's), by who it went to. The parts add up to the file's total; `inside` is within organisations. */
+export function grantParts(year?: number, ministry?: string): Record<GrantKind | "inside" | "all", Part> {
+  const where = [year ? "year = ?" : "", ministry ? "ministry = ?" : ""].filter(Boolean).join(" AND ");
+  const rows = all<Part & { kind: GrantKind; inside: number }>(
+    `SELECT kind, inside, SUM(cents) cents, SUM(payments) payments FROM ${GRANTS} ${where ? `WHERE ${where}` : ""} GROUP BY kind, inside`,
+    ...[year, ministry].filter((v): v is string | number => v !== undefined),
+  );
+  const add = (which: (row: (typeof rows)[number]) => boolean): Part => rows.filter(which).reduce((sum, r) => ({ cents: sum.cents + r.cents, payments: sum.payments + r.payments }), { cents: 0, payments: 0 });
+  const of = (kind: GrantKind) => add((r) => r.kind === kind);
+  return { organisations: of("organisations"), unnamed: of("unnamed"), people: of("people"), unsure: of("unsure"), small: of("small"), inside: add((r) => r.inside === 1), all: add(() => true) };
 }
 
 export function byYear() {
   return all<{ year: number; cents: number }>(
-    "SELECT year, SUM(cents) cents FROM (SELECT year, cents FROM grant_total UNION ALL SELECT year, cents FROM unnamed UNION ALL SELECT year, cents FROM people UNION ALL SELECT year, cents FROM small) WHERE year >= 2014 GROUP BY year ORDER BY year",
+    `SELECT year, SUM(cents) cents FROM ${GRANTS} WHERE year >= 2014 GROUP BY year ORDER BY year`,
   );
 }
 
 export function ministries(year: number) {
   return all<{ ministry: string; cents: number; unnamed: number }>(
-    `SELECT ministry, SUM(cents) cents, SUM(gap) unnamed FROM (
-       SELECT ministry, cents, 0 gap FROM grant_total WHERE year = ? UNION ALL SELECT ministry, cents, cents FROM unnamed WHERE year = ?
-       UNION ALL SELECT ministry, cents, 0 FROM people WHERE year = ? UNION ALL SELECT ministry, cents, 0 FROM small WHERE year = ?)
-     GROUP BY ministry ORDER BY cents DESC`,
-    year, year, year, year,
+    `SELECT ministry, SUM(cents) cents, SUM(CASE WHEN kind = 'unnamed' THEN cents ELSE 0 END) unnamed FROM ${GRANTS} WHERE year = ? GROUP BY ministry ORDER BY cents DESC`,
+    year,
   );
 }
 
-export function programs(ministry: string, year: number) {
-  return all<{ program: string; cents: number; payments: number; kind: "organisations" | "unnamed" | "people" | "small" }>(
-    `SELECT program, SUM(cents) cents, SUM(payments) payments, kind FROM (
-       SELECT program, cents, payments, 'organisations' kind FROM grant_total WHERE ministry = ? AND year = ?
-       UNION ALL SELECT program, cents, payments, 'unnamed' FROM unnamed WHERE ministry = ? AND year = ?
-       UNION ALL SELECT program, cents, payments, 'people' FROM people WHERE ministry = ? AND year = ?
-       UNION ALL SELECT program, cents, payments, 'small' FROM small WHERE ministry = ? AND year = ?)
-     GROUP BY program, kind ORDER BY cents DESC LIMIT 60`,
-    ministry, year, ministry, year, ministry, year, ministry, year,
+/**
+ * A ministry's programs in a year, largest first, and one closing row for the rest, so the list
+ * always adds up to the ministry's total. The rest can be negative: corrections sort last.
+ */
+export function programs(ministry: string, year: number, limit = 60): { list: { program: string; cents: number; payments: number; kind: GrantKind }[]; others: Part & { count: number } } {
+  const rows = all<{ program: string; cents: number; payments: number; kind: GrantKind }>(
+    `SELECT program, SUM(cents) cents, SUM(payments) payments, kind FROM ${GRANTS} WHERE ministry = ? AND year = ? GROUP BY program, kind ORDER BY cents DESC, program`,
+    ministry, year,
   );
+  const others = rows.slice(limit);
+  return { list: rows.slice(0, limit), others: { count: others.length, cents: others.reduce((sum, r) => sum + r.cents, 0), payments: others.reduce((sum, r) => sum + r.payments, 0) } };
 }
 
 export interface OrgRow {
@@ -98,6 +111,7 @@ export interface OrgRow {
   grants_cents: number;
   sole_cents: number;
   federal_cents: number;
+  paid_cents: number;
   sole_count: number;
   first_year: number | null;
   last_year: number | null;
@@ -112,14 +126,42 @@ export function topRecipients({ year, ministry, publicBodies = true, limit = 25 
   ).map((o) => (o.person_named ? { ...o, name: "A firm named after a person", slug: null } : o));
 }
 
-/** Finds organisations by any spelling the records use. Every word typed must appear. */
-export function searchOrganisations(query: string, limit = 40): (OrgRow & { also: string | null })[] {
+/** The fiscal years with supplier payments, newest first. */
+export const paidYears = () => all<{ year: number }>("SELECT DISTINCT year FROM paid ORDER BY year DESC").map((r) => r.year);
+
+/** What departments paid suppliers in a year. `pooled` is the government's own lump of payees under $10,000. */
+export function paidParts(year: number, buyer?: string) {
+  const [where, args] = buyer ? ["year = ? AND buyer = ?", [year, buyer]] : ["year = ?", [year]];
+  const other = all<{ kind: string; cents: number }>(`SELECT kind, SUM(cents) cents FROM paid_other WHERE ${where} GROUP BY kind`, ...args);
+  const of = (kind: string) => other.find((o) => o.kind === kind)?.cents ?? 0;
+  const parts = { organisations: one<{ cents: number }>(`SELECT COALESCE(SUM(cents), 0) cents FROM paid WHERE ${where}`, ...args)?.cents ?? 0, pooled: of("pooled"), people: of("people"), unsure: of("unsure"), small: of("small") };
+  return { ...parts, all: Object.values(parts).reduce((sum, cents) => sum + cents, 0) };
+}
+
+export const paidByDepartment = (year: number) =>
+  all<{ buyer: string; cents: number }>("SELECT buyer, SUM(cents) cents FROM (SELECT buyer, cents FROM paid WHERE year = ? UNION ALL SELECT buyer, cents FROM paid_other WHERE year = ?) GROUP BY buyer ORDER BY cents DESC", year, year);
+
+export function topSuppliers({ year, buyer, publicBodies = true, limit = 25 }: { year: number; buyer?: string; publicBodies?: boolean; limit?: number }) {
+  return all<{ name: string; slug: string; person_named: number; cents: number }>(
+    `SELECT o.name, o.slug, o.person_named, SUM(p.cents) cents FROM paid p JOIN org o ON o.id = p.org_id WHERE p.year = ? ${buyer ? "AND p.buyer = ?" : ""} ${publicBodies ? "" : "AND o.public_body = 0"} GROUP BY o.id ORDER BY cents DESC LIMIT ?`,
+    ...[year, ...(buyer ? [buyer] : []), limit],
+  ).map((o) => (o.person_named ? { ...o, name: "A firm named after a person", slug: null } : o));
+}
+
+const ORG_COLUMNS = "o.name, o.slug, o.city, o.public_body, o.grants_cents, o.sole_cents, o.federal_cents, o.paid_cents, o.sole_count, o.first_year, o.last_year";
+
+/**
+ * Finds organisations by any spelling the records use. Every word typed must appear. Firms named
+ * after a person come last and in order of name, so a search can't be used as a league table of
+ * people, and the answer doesn't say which they are.
+ */
+export function searchOrganisations(query: string, limit = 40): (Omit<OrgRow, "id" | "person_named"> & { also: string | null })[] {
   const words = query.toUpperCase().replace(/[^A-Z0-9 ]+/gu, " ").split(/\s+/).filter((w) => w.length > 1).slice(0, 6);
   if (words.length === 0) return [];
   const match = words.map(() => "UPPER(a.name) LIKE ?").join(" AND ");
   return all(
-    `SELECT o.*, MIN(CASE WHEN UPPER(a.name) <> UPPER(o.name) THEN a.name END) also FROM alias a JOIN org o ON o.id = a.org_id WHERE ${match}
-     GROUP BY o.id ORDER BY (o.grants_cents + o.sole_cents + o.federal_cents) DESC LIMIT ?`,
+    `SELECT ${ORG_COLUMNS}, MIN(CASE WHEN UPPER(a.name) <> UPPER(o.name) THEN a.name END) also FROM alias a JOIN org o ON o.id = a.org_id WHERE ${match}
+     GROUP BY o.id ORDER BY o.person_named, CASE WHEN o.person_named THEN 0 ELSE (o.grants_cents + MAX(o.sole_cents, o.paid_cents) + o.federal_cents) END DESC, o.name LIMIT ?`,
     ...words.map((w) => `%${w}%`), limit,
   );
 }
@@ -131,11 +173,11 @@ export function organisation(slug: string) {
     ...org,
     spellings: all<{ name: string; score: number; records: number }>("SELECT name, score, records FROM alias WHERE org_id = ? ORDER BY records DESC", org.id),
     maybe: all<{ name: string; slug: string; score: number; cents: number }>(
-      `SELECT o.name, o.slug, m.score, (o.grants_cents + o.sole_cents + o.federal_cents) cents FROM maybe_same m JOIN org o ON o.id = CASE WHEN m.a = ? THEN m.b ELSE m.a END WHERE m.a = ? OR m.b = ? ORDER BY m.score DESC LIMIT 12`,
+      `SELECT o.name, o.slug, m.score, (o.grants_cents + MAX(o.sole_cents, o.paid_cents) + o.federal_cents) cents FROM maybe_same m JOIN org o ON o.id = CASE WHEN m.a = ? THEN m.b ELSE m.a END WHERE m.a = ? OR m.b = ? ORDER BY m.score DESC LIMIT 12`,
       org.id, org.id, org.id,
     ),
     perYear: all<{ year: number; grants: number; sole: number }>(
-      `SELECT year, SUM(g) grants, SUM(s) sole FROM (SELECT year, cents g, 0 s FROM grant_total WHERE org_id = ? UNION ALL SELECT year, 0, cents FROM contract WHERE org_id = ?) WHERE year >= 2014 GROUP BY year ORDER BY year`,
+      `SELECT year, SUM(g) grants, SUM(s) sole FROM (SELECT year, cents g, 0 s FROM grant_total WHERE org_id = ? UNION ALL SELECT year, 0, cents FROM contract WHERE org_id = ? AND repeat = 0) WHERE year >= 2014 GROUP BY year ORDER BY year`,
       org.id, org.id,
     ),
     grants: all<{ ministry: string; program: string; cents: number; payments: number; reversed: number; from: number; to: number }>(
@@ -144,6 +186,7 @@ export function organisation(slug: string) {
     ),
     cautions: KNOWN_ISSUES.filter((k) => one("SELECT 1 FROM grant_total WHERE org_id = ? AND ministry = ? AND year = ? LIMIT 1", org.id, k.ministry, k.year)),
     contracts: contractRows("c.org_id = ?", [org.id], 60),
+    paid: all<{ buyer: string; year: number; cents: number }>("SELECT buyer, year, cents FROM paid WHERE org_id = ? ORDER BY year DESC, cents DESC", org.id),
     federal: all<{ buyer: string; date: string | null; cents: number; original_cents: number | null; amendments: number; description: string | null; procedure: string | null; bids: number | null }>(
       "SELECT buyer, date, cents, original_cents, amendments, description, procedure, bids FROM federal WHERE org_id = ? ORDER BY cents DESC LIMIT 40",
       org.id,
@@ -158,6 +201,8 @@ export interface ContractRow {
   row: number;
   number: string;
   amendment: number;
+  /** 1: probably an earlier row entered again. Listed, but not added up. */
+  repeat: number;
   buyer: string;
   vendor: string | null;
   start: string;
@@ -169,7 +214,7 @@ export interface ContractRow {
 }
 
 function contractRows(where: string, args: Value[], limit: number): ContractRow[] {
-  return all(`SELECT c.id, c.row, c.number, c.amendment, c.buyer, c.vendor, c.start, c.end, c.cents, c.services, c.reason, c.year FROM contract c WHERE ${where} ORDER BY c.start DESC, c.id LIMIT ?`, ...args, limit);
+  return all(`SELECT c.id, c.row, c.number, c.amendment, c.repeat, c.buyer, c.vendor, c.start, c.end, c.cents, c.services, c.reason, c.year FROM contract c WHERE ${where} ORDER BY c.start DESC, c.id LIMIT ?`, ...args, limit);
 }
 
 interface LeadRow {
@@ -209,7 +254,7 @@ function leadViews(where: string, args: Value[], order: string, limit = 500) {
 export type LeadView = ReturnType<typeof leadViews>[number];
 
 export function buyers(): string[] {
-  return all<{ buyer: string }>("SELECT DISTINCT buyer FROM lead WHERE org_id IS NOT NULL ORDER BY buyer").map((r) => r.buyer);
+  return all<{ buyer: string }>("SELECT DISTINCT buyer FROM lead WHERE buyer <> ? ORDER BY buyer", EVERY_DEPARTMENT).map((r) => r.buyer);
 }
 
 export function leads({ rule, buyer }: { rule?: RuleId; buyer?: string } = {}): LeadView[] {
@@ -222,14 +267,16 @@ export function lead(id: string) {
   if (!view) return null;
   const marks = view.contractIds.map(() => "?").join(", ");
   const rows = contractRows(`c.id IN (${marks})`, view.contractIds, 300);
-  // The description can carry the owner's name as easily as the vendor field.
-  return { ...view, contracts: view.vendorSlug === null && view.vendor ? rows.map((r) => ({ ...r, vendor: null, services: null })) : rows };
+  // Judged row by row: a question about a whole department still lists small firms that carry their
+  // owner's name, and the description can carry it as easily as the vendor field.
+  const hidden = new Set(all<{ id: number }>(`SELECT c.id FROM contract c LEFT JOIN org o ON o.id = c.org_id WHERE c.id IN (${marks}) AND (o.id IS NULL OR o.person_named = 1)`, ...view.contractIds).map((r) => r.id));
+  return { ...view, contracts: rows.map((r) => (hidden.has(r.id) ? { ...r, vendor: null, services: null } : r)) };
 }
 
 /** New sole-source contracts by size, in steps of $5,000: the picture behind the $75,000 pattern. */
 export function contractSizes() {
   return all<{ step: number; count: number }>(
-    `SELECT cents / 500000 step, COUNT(*) count FROM contract WHERE amendment = 0 AND human_services = 0 AND reason IN ('g','h','i','l','z') AND cents >= 1000000 AND cents < 15000000 AND cents % 1000000 <> 0 AND cents <> 7500000 GROUP BY step ORDER BY step`,
+    `SELECT cents / 500000 step, COUNT(*) count FROM contract WHERE amendment = 0 AND repeat = 0 AND human_services = 0 AND reason IN ('g','h','i','l','z') AND cents >= 1000000 AND cents < 15000000 AND cents % 1000000 <> 0 AND cents <> 7500000 GROUP BY step ORDER BY step`,
   ).map((r) => ({ from: r.step * 5000, count: r.count }));
 }
 

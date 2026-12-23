@@ -23,7 +23,7 @@ export default function Home() {
             Company, charity, town or school board
           </label>
           <input id="q" name="q" required minLength={2} placeholder="A company, charity, town or school board" className="min-w-0 flex-1 rounded border border-line bg-card px-3 py-2" />
-          <button className="rounded bg-ink px-4 py-2 font-semibold text-paper">See what they were paid</button>
+          <button className="rounded bg-ink px-4 py-2 font-semibold text-paper">See what the records say</button>
         </form>
         {!built && (
           <p className="mt-2 text-sm text-open">

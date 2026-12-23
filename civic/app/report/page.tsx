@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { Cites } from "@/components/cite";
 import { formatDate } from "@/lib/dates";
-import { HOW_TO_REPORT, OFFICES, URGENT } from "@/lib/say/report";
+import { COMPLAINTS_SOURCE, HOW_TO_REPORT, OFFICES, URGENT } from "@/lib/say/report";
 import { CHECKED_ON } from "@/lib/say/routes";
 
 export const metadata: Metadata = { title: "Report wrongdoing" };
@@ -14,7 +14,7 @@ export default function ReportPage() {
       <header className="max-w-3xl">
         <h1 className="text-2xl font-semibold">Report wrongdoing</h1>
         <p className="mt-2">
-          If you know about a crime, the people below can get warrants, protect witnesses and lay charges. A website can&rsquo;t. This page collects nothing: there is no form here, and nothing you do on it is recorded.
+          If you know about a crime, the people below can get warrants, protect witnesses and lay charges. A website can&rsquo;t. This site keeps nothing about your visit. Your browser still keeps a history, so use a device nobody else checks.
         </p>
       </header>
 
@@ -41,6 +41,7 @@ export default function ReportPage() {
                 </>
               )}
               {u.note && <span className="block text-sm">{u.note}</span>}
+              <Cites items={u.citations} />
             </li>
           ))}
         </ul>
@@ -53,6 +54,9 @@ export default function ReportPage() {
             <li key={h}>{h}</li>
           ))}
         </ul>
+        <div className="mt-2">
+          <Cites items={[COMPLAINTS_SOURCE]} />
+        </div>
       </section>
 
       <section>

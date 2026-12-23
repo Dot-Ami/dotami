@@ -43,6 +43,21 @@ const GRANT_YEARS: [string, string][] = [
   ["2025-26", "1e95ba75-b4b1-44df-9426-988d60b6cff7"],
 ];
 
+/**
+ * The Blue Book's supplier payments, by fiscal year. Left out for now: 2016-17 to 2019-20 (an older
+ * file format), 2020-21 (two files that overlap by six months), and the separate lists of
+ * purchasing-card payments and, up to 2021-22, wire transfers.
+ */
+const PAID_FILES = "https://open.alberta.ca/dataset/7e66f8a0-ed3c-4eb9-a049-fb15b3490b51/resource";
+const PAID_YEARS: [string, string][] = [
+  ["2021-22", "9a5630e9-be07-47d5-9f8e-4653b385e59b/download/tbf-blue-book-2021-22-4th-quarter-supplies-services-2021-0401-to-2022-0331.xlsx"],
+  ["2022-23", "3d8f9ee7-8928-4882-9d79-da22c0c5d1be/download/tbf-blue-book-2022-23-4th-quarter-supplies-services-2022-0401-to-2023-0331.xlsx"],
+  ["2023-24", "e2b878cf-9dd8-46bf-a389-41f2c98aead5/download/tbf-blue-book-2023-24-4th-quarter-supplies-services-2023-0401-to-2024-0331.xlsx"],
+  ["2024-25", "90a2949e-3b93-4f79-97d8-738daba76d01/download/tbf-blue-book-2024-25-supplies-services.xlsx"],
+  ["2025-26", "114a57a7-6f7e-45d0-9dc7-04b195c9f32b/download/tbf-blue-book-2025-26-supplies-services.xlsx"],
+  ["2026-27", "4aa33394-c94d-4b4f-848e-be96f9427a64/download/tbf-blue-book-2026-27-supplies-services.xlsx"],
+];
+
 const GRANTS = {
   publisher: "Government of Alberta, Treasury Board and Finance",
   page: GRANTS_PAGE,
@@ -81,6 +96,19 @@ export const SOURCES: DataSource[] = [
     file: "ab-grants-current.csv",
     wait: 5,
   },
+  ...PAID_YEARS.map(([year, file]) => ({
+    id: `ab-paid-${year}`,
+    title: `Blue Book supplier payments, ${year}`,
+    publisher: "Government of Alberta, Treasury Board and Finance",
+    page: "https://open.alberta.ca/opendata/general-revenue-fund-details-of-expenditure-by-payee-data",
+    url: `${PAID_FILES}/${file}`,
+    file: `ab-paid-${year}.xlsx`,
+    ...OGL_AB,
+    covers: "What each department paid each supplier in the year for services, supplies, buildings and equipment, where that came to more than $10,000. Tendered or not.",
+    leavesOut:
+      "Grants, pay, travel, purchasing-card payments, and what agencies, health bodies and schools buy. It gives no reason for a payment. If a supplier signed its payments over to a bank or lawyer, the bank or lawyer is listed instead.",
+    wait: 11,
+  })),
   {
     id: "ca-contracts",
     title: "Federal contracts over $10,000, vendors with an Alberta postal code",

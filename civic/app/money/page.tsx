@@ -3,8 +3,9 @@ import Link from "next/link";
 
 import { Bars } from "@/components/bars";
 import { Caution } from "@/components/caution";
+import { MoneyTabs } from "@/components/money-tabs";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
-import { issuesFor } from "@/lib/money/known-issues";
+import { issueLabel, issuesFor } from "@/lib/money/known-issues";
 import { byYear, grantParts, isBuilt, ministries, topRecipients, yearLabel, years } from "@/lib/money/queries";
 import { dollars } from "@/lib/money/rules";
 
@@ -18,15 +19,15 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
   const year = all.includes(Number(params.year)) ? Number(params.year) : (all[1] ?? all[0]);
   const withPublic = params.public === "1";
   const parts = grantParts(year);
-  const total = parts.organisations.cents + parts.unnamed.cents + parts.people.cents + parts.small.cents;
   const unfinished = year === all[0];
   return (
     <div className="space-y-10">
       <RecordsNote>These are grants: money departments hand to others to run something. Pay, purchases and what health bodies and schools spend are not here.</RecordsNote>
+      <MoneyTabs here="grants" />
       <header>
         <h1 className="text-2xl font-semibold">Where Alberta&rsquo;s grant money went, {yearLabel(year)}</h1>
         <p className="mt-2 text-3xl font-semibold tabular-nums">
-          {dollars(total)}
+          {dollars(parts.all.cents)}
           {unfinished && <span className="ml-2 text-base font-normal text-muted">so far: this year isn&rsquo;t over</span>}
         </p>
         <div className="mt-4 flex flex-wrap items-end gap-6">
@@ -63,7 +64,8 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
           bars={[
             { label: "Organisations named in the file", value: parts.organisations.cents, shown: dollars(parts.organisations.cents) },
             { label: "Nobody named: paid in one lump", value: parts.unnamed.cents, gap: parts.unnamed.cents, shown: dollars(parts.unnamed.cents) },
-            { label: "People (we never show names)", value: parts.people.cents, shown: dollars(parts.people.cents) },
+            { label: "People, and names we couldn't tell from a person's (never shown)", value: parts.people.cents, shown: dollars(parts.people.cents) },
+            { label: "Paid $100,000 or more under a name we couldn't place", value: parts.unsure.cents, shown: dollars(parts.unsure.cents) },
             { label: "Organisations paid under $10,000 in all", value: parts.small.cents, shown: dollars(parts.small.cents) },
           ]}
         />
@@ -71,6 +73,11 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
           The hatched money is mostly pooled payments, such as doctors&rsquo; fees and disability benefits. The province says it lists payments under the program&rsquo;s name when it withholds names to protect
           personal information. You can still ask what a program paid for: see <Link href="/say#access-request">asking for the records</Link>.
         </p>
+        {parts.inside.cents > 0 && (
+          <p className="mt-2 max-w-3xl text-sm">
+            {dollars(parts.inside.cents)} of the money to named organisations moved inside the provincial government, such as to one of its own funds. It may be counted again when the fund pays it out.
+          </p>
+        )}
       </section>
 
       <section>
@@ -100,7 +107,7 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
         <Bars
           caption="All grants in the file. The newest year is only part done. Not adjusted for prices or population, and ministries were reorganised several times."
           unit="Dollars"
-          bars={byYear().map((y) => ({ label: `${yearLabel(y.year)}${y.year === all[0] ? " (so far)" : issuesFor({ year: y.year }).length ? " (reads too high)" : ""}`, value: y.cents, shown: dollars(y.cents), href: `/money?year=${y.year}` }))}
+          bars={byYear().map((y) => ({ label: `${yearLabel(y.year)}${y.year === all[0] ? " (so far)" : issueLabel({ year: y.year })}`, value: y.cents, shown: dollars(y.cents), href: `/money?year=${y.year}` }))}
         />
       </section>
     </div>

@@ -54,6 +54,8 @@ export interface NameParts {
   legal: string[];
   /** Words joined: the exact-match key. */
   key: string;
+  /** A school board, whose key ignores its number and the 2020 change from "District" to "Division". */
+  board?: boolean;
   /** Digit groups in the name. Two names with different numbers are different ("1372860 Alberta"). */
   numbers: string[];
 }
@@ -79,7 +81,8 @@ export function nameParts(raw: string): NameParts {
   const legalName =
     raw
       .replace(/\s*\((?!.*\().*?\)\s*$/, " ")
-      .split(/\b(?:o\/?a|d\/?b\/?a|operating as|doing business as|t\/?a|t\/n of|trade ?name of|c\/o)\b/i)[0]
+      .replace(/\s*\([A-Z]{2,6}\)/g, " ")
+      .split(/\b(?:o\/?a|d\/?b\/?a|operating as|doing business as|t\/?a|t\/n of|trade ?name of|c\/o|attn)\b/i)[0]
       .trim() || raw;
   const legal: string[] = [];
   const words: string[] = [];
@@ -94,7 +97,33 @@ export function nameParts(raw: string): NameParts {
   if (/^(?:CITY|TOWN|VILLAGE|COUNTY|UNIVERSITY)$/.test(kept[0] ?? "") && kept.length > 2) {
     while (kept.length > 2 && MAILROOM.has(kept[kept.length - 1])) kept = kept.slice(0, -1);
   }
+  if (kept.length > 3 && /^ACCOUNTS (?:RECEIVABLE|PAYABLE)$/.test(kept.slice(-2).join(" "))) kept = kept.slice(0, -2);
+  const board = schoolBoard(kept);
+  if (board) return { words: board, legal: [], key: board.join(" "), numbers: [], board: true };
   return { words: kept, legal, key: kept.join(" "), numbers: kept.filter((w) => /^\d+$/.test(w)) };
+}
+
+/** Everyday or cut-off names of boards, checked by hand against the province's files on 2026-12-23. */
+const BOARD_NAMES = new Map([["CALGARY BOARD EDUCATION", "CALGARY"], ["MEDICINE HAT PUBLIC SCHOOL", "MEDICINE HAT"], ["CHRIST REDEEMER CATHOLIC", "CHRIST REDEEMER CATHOLIC"]]);
+const BOARD_WORD = /^(?:ROMAN|CATHOLIC|SEP|SEPARATE|SEPARTATE|PUBLIC|PROTESTANT|REGIONAL|SCHOOLS?|FRANCOPHONE|BOARD|EDUCATION)$/;
+
+/**
+ * Every Alberta school board was renamed in 2020 ("Calgary School District No. 19" became "The
+ * Calgary School Division"), and the grant files cut long names off at 35 letters. Left alone,
+ * each board's money is split over two to five pages. The place, and whether the board is
+ * Catholic or francophone, say which one it is: no two Alberta boards share both.
+ */
+export function schoolBoard(words: string[]): string[] | null {
+  const all = words[0] === "BOARD" && words[1] === "TRUSTEES" ? words.slice(2) : words;
+  const text = all.join(" ");
+  if (/\b(?:SOCIETY|FOUNDATION|ASSOCIATION|COUNCIL|ALUMNI|NETWORK|FEDERATION|UNION|PARENTS?)\b/.test(text)) return null;
+  const known = BOARD_NAMES.get(text);
+  if (!known && !/\bSCHOOLS? (?:\w+ )?(?:DIV\w*|DIST\w*)\b|\bPUBLIC (?:SCHOOLS|SD|SCHOOL BOARD)\b|\bCATHOLIC (?:SCHOOLS|SEP|SEPAR\w*|REGIONAL|SCHOOL BOARD|BOARD EDUCATION)\b|\bROMAN CATHOLIC$|\bREGIONAL DIV\w*|\bFRANCOPHONE EDUCATION\b/.test(text)) return null;
+  const end = all.findIndex((w) => BOARD_WORD.test(w));
+  const place = known ? known.split(" ") : all.slice(0, end);
+  if (place.length === 0 || place.length > 5) return null;
+  const kind = known || all.includes("PROTESTANT") ? [] : all.includes("FRANCOPHONE") ? ["FRANCOPHONE"] : all.some((w) => /^(?:CATHOLIC|SEPAR)/.test(w)) ? ["CATHOLIC"] : [];
+  return [...place, ...kind, "SCHOOL", "DIVISION"];
 }
 
 /** "T5J 3G3", "t5j3g3" → "T5J3G3"; null when it isn't a Canadian postal code. */
@@ -116,13 +145,16 @@ export function displayName(raw: string): string {
   if (/^(?:CITY|TOWN|VILLAGE|COUNTY|UNIVERSITY)$/i.test(words[0]) && /^of$/i.test(words[1] ?? "") && words.length > 3) {
     while (words.length > 3 && MAILROOM.has(words[words.length - 1].toUpperCase())) words = words.slice(0, -1);
   }
-  const name = words.join(" ");
+  const name = words.join(" ").replace(/(?<=\S+ \S+ .*)\s+accounts (?:receivable|payable)$/i, "");
+  words = name.split(" ");
   if (name !== name.toUpperCase()) return name.replace(/\b(?:Llp|Lp|Ulc|Llc|[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2})\b(?!\.)/g, (m) => (m === "Ltd" ? m : m.toUpperCase())); // "Mnp Llp"
   if (words.length === 1 && name.length <= 5) return name; // "NICE", "ATCO": more often initials than a word
   return words
     .map((word, i) => {
       if (/^\([A-Z]{2,6}\)[.,]?$/.test(word)) return word; // "(FRIAA)"
       const bare = word.replace(/[.,]/g, "");
+      if (bare === "ST") return "St.";
+      if (/^MC[A-Z]{3,}$/.test(bare)) return `Mc${word[2]}${word.slice(3).toLowerCase()}`;
       if (FORMS[bare]) return FORMS[bare] + (word.endsWith(",") ? "," : "");
       if (/\d/.test(word) || /^[^AEIOUY]{2,4}$/.test(bare) || /^(?:[A-Z]\.){2,}$/.test(word)) return word; // "MNP", "Y.M.C.A."
       const lower = word.toLowerCase();

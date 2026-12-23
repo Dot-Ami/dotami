@@ -32,14 +32,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       ) : (
         <ul className="divide-y divide-line">
           {found.map((o) => (
-            <li key={o.id} className="py-3">
+            <li key={o.slug} className="py-3">
               <Link href={`/org/${o.slug}`} className="font-semibold">
                 {o.name}
               </Link>
               {o.city && <span className="text-muted"> · {o.city}</span>}
               {o.also && <span className="block text-sm text-muted">Also written {o.also}</span>}
               <span className="block text-sm">
-                {[o.grants_cents ? `${dollars(o.grants_cents)} in Alberta grants` : "", o.sole_count ? `${dollars(o.sole_cents)} in ${o.sole_count} Alberta contracts without competition` : "", o.federal_cents ? `${dollars(o.federal_cents)} in federal contracts` : ""]
+                {[o.grants_cents ? `${dollars(o.grants_cents)} in Alberta grants` : "", o.sole_count ? `${dollars(o.sole_cents)} in ${o.sole_count} Alberta contracts without competition` : "", o.paid_cents ? `${dollars(o.paid_cents)} paid by Alberta departments` : "", o.federal_cents ? `${dollars(o.federal_cents)} in federal contracts` : ""]
                   .filter(Boolean)
                   .join(" · ")}
               </span>

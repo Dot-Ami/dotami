@@ -31,8 +31,8 @@ export default function SayPage() {
 
       <section>
         <h2 className="text-xl font-semibold">First: who actually decides?</h2>
-        <div className="mt-2 overflow-x-auto">
-          <table className="w-full min-w-xl text-sm">
+        <div className="mt-2">
+          <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-line text-left">
                 <th className="py-2 pr-3">If it&rsquo;s about</th>

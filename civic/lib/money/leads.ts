@@ -33,6 +33,8 @@ export interface Contract {
   reason: string;
   year: number;
   humanServices: boolean;
+  /** Probably an earlier row entered again. Left out of every rule. */
+  repeat?: boolean;
 }
 
 export type RuleId = "outside-rules" | "split" | "grew" | "only-supplier-again" | "urgent-again" | "urgent-long" | "under-the-line";
@@ -72,7 +74,8 @@ interface Options {
   publicBodies?: ReadonlySet<number>;
 }
 
-export function findLeads(all: Contract[], { publicBodies = new Set() }: Options = {}): Lead[] {
+export function findLeads(every: Contract[], { publicBodies = new Set() }: Options = {}): Lead[] {
+  const all = every.filter((c) => !c.repeat);
   const usable = all.filter((c): c is Contract & { orgId: number } => c.orgId !== null && !c.humanServices && !publicBodies.has(c.orgId));
   const asked = usable.filter((c) => !NOT_COMPETITIVE.has(c.reason));
   return [
@@ -142,28 +145,38 @@ function outsideRules(contracts: Known[]): Lead[] {
   return [...groups.values()].map((group) => lead("outside-rules", group, { count: distinct(group), onlyAmendments: Number(group.every((c) => c.amendment)) }));
 }
 
+/** One new contract per number: when a number is printed with two amounts, the larger row stands for it. */
+function onePerNumber(contracts: Known[]): Known[] {
+  return [...groupBy(contracts.filter(isNew), (c) => c.base ?? `row${c.row}`).values()].map((rows) => rows.reduce((best, c) => (c.cents > best.cents ? c : best)));
+}
+
+/** "SuperNet NGN Services UID30317": one line per circuit. Different IDs are different jobs, by the file's own account. */
+const siteId = (c: Contract) => /\b(?:UID|AX)\d+/i.exec(c.services ?? "")?.[0].toUpperCase();
+const differentSites = (a: Contract, b: Contract) => siteId(a) !== undefined && siteId(b) !== undefined && siteId(a) !== siteId(b);
+
 /**
- * Several contracts, each under the line, close together, for similar work, that pass it when
- * added up. One lead per department and vendor, however many times it happened.
+ * Several contracts, each under the line, close together, for similar work and with the same reason
+ * given, that pass it when added up. One lead per department and vendor, however many times it happened.
  */
 function split(contracts: Known[]): Lead[] {
   const leads: Lead[] = [];
-  const originals = contracts.filter((c) => isNew(c) && c.cents >= FLOOR && c.cents < LINE);
-  for (const group of groupBy(originals, (c) => `${c.buyer}|${c.orgId}`).values()) {
-    group.sort((a, b) => a.start.localeCompare(b.start) || a.id - b.id);
+  for (const whole of groupBy(contracts, (c) => `${c.buyer}|${c.orgId}`).values()) {
+    const originals = onePerNumber(whole).sort((a, b) => a.start.localeCompare(b.start) || a.id - b.id);
+    const group = originals.filter((c) => c.cents >= FLOOR && c.cents < LINE);
     const clusters: Known[][] = [];
     const used = new Set<number>();
     for (const first of group) {
       if (used.has(first.id)) continue;
-      const near = group.filter((c) => !used.has(c.id) && c.start >= first.start && daysBetween(first.start, c.start) <= 90 && similarWork(first, c));
-      // The same contract number twice is one contract disclosed in two parts, not two contracts.
-      if (near.length < 2 || sum(near) < LINE || distinct(near) < 2) continue;
+      const near = group.filter((c) => !used.has(c.id) && c.start >= first.start && daysBetween(first.start, c.start) <= 90 && c.reason === first.reason && similarWork(first, c) && !differentSites(first, c));
+      if (near.length < 2 || sum(near) < LINE) continue;
+      // A department that also gave this supplier an open $75,000 contract for the same work wasn't keeping it under the line.
+      if (originals.some((c) => c.cents >= LINE && Math.abs(daysBetween(first.start, c.start)) <= 90 && similarWork(first, c))) continue;
       near.forEach((c) => used.add(c.id));
       clusters.push(near);
     }
     if (clusters.length === 0) continue;
     const all = clusters.flat();
-    leads.push(lead("split", all, { count: distinct(all), times: clusters.length, largestCents: Math.max(...all.map((c) => c.cents)) }));
+    leads.push(lead("split", all, { count: all.length, times: clusters.length, largestCents: Math.max(...all.map((c) => c.cents)) }));
   }
   return leads;
 }
@@ -176,8 +189,10 @@ export function similarWork(a: Contract, b: Contract): boolean {
   const words = (c: Contract) => new Set(tokens(c.services ?? "").filter((w) => w.length > 2 && !PLAIN.has(w) && !/^\d+$/.test(w)));
   const [x, y] = [words(a), words(b)];
   if (x.size === 0 || y.size === 0) return false;
-  const shared = [...x].filter((w) => y.has(w)).length;
-  return shared / Math.min(x.size, y.size) >= 1 / 3;
+  const shared = [...x].filter((w) => y.has(w));
+  // "Fraud investigation" and "workplace investigation" share a word, not a job.
+  if (shared.every((w) => w.startsWith("INVESTIGATION"))) return false;
+  return shared.length / Math.min(x.size, y.size) >= 1 / 3;
 }
 
 /**
@@ -209,12 +224,12 @@ function grew(contracts: Known[]): Lead[] {
   });
 }
 
-/** The densest run of `YEARS_LOOKED_AT` fiscal years, if it holds at least `least` contracts. */
-function busiestYears(group: Known[], least: number): Known[] | null {
+/** The densest run of `YEARS_LOOKED_AT` fiscal years, if `count` finds at least `least` in it. */
+function busiestYears(group: Known[], least: number, count: (run: Known[]) => number = distinct): Known[] | null {
   let best: Known[] | null = null;
   for (const from of new Set(group.map((c) => c.year))) {
     const run = group.filter((c) => c.year >= from && c.year < from + YEARS_LOOKED_AT);
-    if (distinct(run) >= least && (!best || run.length > best.length || (run.length === best.length && sum(run) > sum(best)))) best = run;
+    if (count(run) >= least && (!best || run.length > best.length || (run.length === best.length && sum(run) > sum(best)))) best = run;
   }
   return best;
 }
@@ -228,28 +243,50 @@ function onlySupplierAgain(contracts: Known[]): Lead[] {
   });
 }
 
-/** "Unforeseeable urgency", for the same supplier, several times. */
+/** How many separate times: contracts that start within 60 days of the last one counted answer the same event. */
+function occasions(contracts: Contract[]): number {
+  let count = 0;
+  let last = "";
+  for (const start of contracts.map((c) => c.start).sort()) {
+    if (last && daysBetween(last, start) < 60) continue;
+    count += 1;
+    last = start;
+  }
+  return count;
+}
+
+/** "Unforeseeable urgency", for the same supplier, at several separate times. */
 function urgentAgain(contracts: Known[]): Lead[] {
   const groups = groupBy(contracts.filter((c) => c.reason === "h" && isNew(c)), (c) => `${c.buyer}|${c.orgId}`);
   return [...groups.values()].flatMap((group) => {
-    const run = busiestYears(group, 3);
-    return run ? [lead("urgent-again", run, { count: distinct(run) })] : [];
+    const run = busiestYears(group, 3, occasions);
+    return run ? [lead("urgent-again", run, { count: distinct(run), occasions: occasions(run) })] : [];
   });
 }
+
+/** From this many suppliers with one end month, it is one programme of the department's, not a question about each supplier. */
+const ONE_PROGRAMME = 5;
 
 /** Given without competition because it was urgent, and planned from the start to run more than a year. */
 function urgentLong(contracts: Known[]): Lead[] {
   const long = contracts.filter((c) => c.reason === "h" && isNew(c) && daysBetween(c.start, c.end) > 366 && c.cents >= 50_000_00);
-  return [...groupBy(long, (c) => `${c.buyer}|${c.orgId}`).values()].map((group) =>
-    lead("urgent-long", group, { count: distinct(group), days: Math.max(...group.map((c) => daysBetween(c.start, c.end))) }),
-  );
+  const facts = (group: Known[]) => ({ count: distinct(group), days: Math.max(...group.map((c) => daysBetween(c.start, c.end))) });
+  const suppliers = (group: Known[]) => new Set(group.map((c) => c.orgId)).size;
+  const programmes = [...groupBy(long, (c) => `${c.buyer}|${c.end.slice(0, 7)}`).values()].filter((group) => suppliers(group) >= ONE_PROGRAMME);
+  const covered = new Set(programmes.flat().map((c) => c.id));
+  const others = groupBy(long.filter((c) => !covered.has(c.id)), (c) => `${c.buyer}|${c.orgId}`);
+  return [
+    ...programmes.map((group) => lead("urgent-long", group, { ...facts(group), suppliers: suppliers(group) }, sum(group), null)),
+    ...[...others.values()].map((group) => lead("urgent-long", group, facts(group))),
+  ];
 }
 
 /**
  * A department whose contracts bunch just under $75,000. Counts those within $5,000 below the line
  * and within $5,000 above it, leaving out the round figures $70,000, $75,000 and $80,000, which
- * people pick because they are round. With no bunching the two counts would be about even, with a
- * few more below because smaller contracts are commoner, so the test allows 55 in 100.
+ * people pick because they are round. Tendered contracts over the line aren't in this file at all, so
+ * even honest amounts would give somewhat fewer above it; the test allows 55 in 100 below. The counts
+ * without "z" are kept beside it, because that is where missing tendered contracts matter most.
  */
 function underTheLine(contracts: Contract[]): Lead[] {
   const leads: Lead[] = [];
@@ -263,7 +300,13 @@ function underTheLine(contracts: Contract[]): Lead[] {
     const chance = binomialTail(below.length, group.length, 0.55);
     // Many departments are tested, so each has to clear a stricter bar (Bonferroni).
     if (chance * groups.size > 0.05) continue;
-    leads.push({ ...lead("under-the-line", below, { below: below.length, above, chance: Number(chance.toPrecision(2)) }, -Math.log10(chance), null), buyer });
+    leads.push({ ...lead("under-the-line", below, {
+      below: below.length,
+      above,
+      belowListed: below.filter((c) => c.reason !== "z").length,
+      aboveListed: group.filter((c) => c.cents > LINE && c.reason !== "z").length,
+      chance: Number(chance.toPrecision(2)),
+    }, -Math.log10(chance), null), buyer });
   }
   return leads;
 }
@@ -279,28 +322,42 @@ export function binomialTail(k: number, n: number, p: number): number {
   return Math.min(1, total);
 }
 
+/** How many a rule finds in shuffled records: the average, and the range nine rounds in ten fall in. */
+export interface Luck {
+  about: number;
+  from: number;
+  to: number;
+}
+
 /**
  * How many leads chance alone would give, for the rules where chance is a real rival explanation:
  * the vendors are dealt out again at random among each department's contracts of the same year,
  * so each vendor keeps its number of contracts but not which ones they are. A rule that finds as
- * much in shuffled records as in the real ones is finding coincidences. (A "two vendors at one
+ * much in shuffled records as in the real ones is finding coincidences, and the screens say so: "only
+ * one supplier", five times over, does little better than luck. (A "two vendors at one
  * address" rule was tried on 2026-12-23 and dropped: most hits were one company under two names.)
  *
  * The other rules state a fact about the records ("the province marked this z", "it grew
  * fourfold"), which can't be a coincidence, though it can still have a good reason, and
  * under-the-line carries its own test.
  */
-export function byChance(all: Contract[], options: Options, rounds = 20): Partial<Record<RuleId, number>> {
+export function byChance(all: Contract[], options: Options, rounds = 100): Partial<Record<RuleId, Luck>> {
   const random = seeded(23);
-  const counts = { split: 0, "urgent-again": 0 };
+  const rules: RuleId[] = ["split", "only-supplier-again", "urgent-again"];
+  const counts = new Map(rules.map((rule) => [rule, [] as number[]]));
   for (let round = 0; round < rounds; round++) {
     const dealt = [...groupBy(all, (c) => `${c.buyer}|${c.year}|${c.humanServices}`).values()].flatMap((group) => {
       const vendors = shuffle(group.map(({ orgId, vendor }) => ({ orgId, vendor })), random);
       return group.map((c, i) => ({ ...c, ...vendors[i] }));
     });
     const found = findLeads(dealt, options);
-    counts.split += found.filter((l) => l.rule === "split").length / rounds;
-    counts["urgent-again"] += found.filter((l) => l.rule === "urgent-again").length / rounds;
+    for (const [rule, list] of counts) list.push(found.filter((l) => l.rule === rule).length);
   }
-  return Object.fromEntries(Object.entries(counts).map(([rule, n]) => [rule, Math.round(n * 10) / 10]));
+  return Object.fromEntries(
+    [...counts].map(([rule, list]) => {
+      list.sort((a, b) => a - b);
+      const at = (share: number) => list[Math.round(share * (list.length - 1))];
+      return [rule, { about: Math.round(list.reduce((a, b) => a + b, 0) / list.length), from: at(0.05), to: at(0.95) }];
+    }),
+  );
 }

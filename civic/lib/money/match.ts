@@ -183,6 +183,11 @@ function toldApart(a: NameParts, b: NameParts): boolean {
   if ([...pa].some((p) => !pb.has(p)) && [...pb].some((p) => !pa.has(p))) return true;
   const only = (one: string[], other: string[]) => (a.words.some((w) => one.includes(w)) && b.words.some((w) => other.includes(w)) && !a.words.some((w) => other.includes(w)) && !b.words.some((w) => one.includes(w)));
   const either = (one: string[], other: string[]) => only(one, other) || only(other, one);
+  const onlyOne = (test: (parts: NameParts) => boolean) => test(a) !== test(b);
+  // A Catholic board beside one that doesn't say so, and a First Nation beside the company it owns.
+  if (onlyOne((p) => p.words.includes("CATHOLIC"))) return true;
+  const nation = (p: NameParts) => p.words.some((w) => ["NATION", "BAND", "TRIBE", "SETTLEMENT"].includes(w));
+  if ((nation(a) || nation(b)) && onlyOne((p) => p.legal.some((form) => form !== "CO") || p.words.some((w) => ["ENTERPRISES", "HOLDINGS", "DEVELOPMENT", "DEVELOPMENTS", "CONSTRUCTION", "CONTRACTING", "VENTURES", "INDUSTRIES", "RESOURCES"].includes(w)))) return true;
   return either(["COLLEGE"], ["UNIVERSITY"]) || either(["METIS"], ["FIRST", "CREE"]) || either(["CATHOLIC", "SEPARATE"], ["PUBLIC"]);
 }
 
@@ -202,6 +207,9 @@ export function separateBodies(a: Named, b: Named): boolean {
   return legalConflict(a.parts, b.parts) === 1 && overlap(a.postal, b.postal) !== 1;
 }
 
+/** Names whose words are all the same are always compared, however common the words. */
+const EXACT = "=";
+
 /**
  * Which names are worth comparing: those sharing a telling word, a postal code, or their opening
  * letters. Comparing every name with every other would be hundreds of millions of pairs.
@@ -216,13 +224,16 @@ export function* candidatePairs(names: Named[], weights: WordWeights, largestBlo
   names.forEach((name, i) => {
     const telling = [...new Set(name.parts.words)].sort((x, y) => weights.weight(y) - weights.weight(x)).slice(0, 3);
     for (const word of telling) put(`w:${word}`, i);
+    // Two common words together are still telling ("UNIVERSITY ALBERTA"), where each alone is not.
+    if (telling.length > 1) put(`t:${telling.slice(0, 2).join(" ")}`, i);
+    put(`${EXACT}${name.parts.key}`, i);
     put(`p:${name.parts.key.replace(/ /g, "").slice(0, 8)}`, i);
     for (const code of name.postal) put(`c:${code}`, i);
   });
   const seen = new Set<number>();
-  for (const block of blocks.values()) {
+  for (const [key, block] of blocks) {
     // A huge block means the word or address isn't telling after all (a tower, "MINISTRIES").
-    if (block.length < 2 || block.length > largestBlock) continue;
+    if (block.length < 2 || (block.length > largestBlock && !key.startsWith(EXACT))) continue;
     for (let x = 0; x < block.length; x++) {
       for (let y = x + 1; y < block.length; y++) {
         const id = Math.min(block[x], block[y]) * names.length + Math.max(block[x], block[y]);

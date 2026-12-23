@@ -67,7 +67,7 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
             <p className="max-w-3xl text-sm">{r.why}</p>
             {byLuck !== undefined && (
               <p className="max-w-3xl text-sm text-muted">
-                About {Math.round(byLuck)} of these {mine.length} would turn up by luck alone, going by the same records with the suppliers shuffled.
+                The same test on shuffled records finds about {byLuck.about} ({byLuck.from}–{byLuck.to}), so some of these {mine.length} are likely coincidence.
               </p>
             )}
             <ul className="mt-3 divide-y divide-line rounded border border-line bg-card">

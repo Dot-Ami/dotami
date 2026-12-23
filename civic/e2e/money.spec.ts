@@ -20,7 +20,7 @@ test("every screen opens cleanly, fits a phone, and carries the right label", as
   const question = (await page.locator("main li a").first().getAttribute("href"))!;
   for (const width of [1100, 360]) {
     await page.setViewportSize({ width, height: 800 });
-    for (const path of ["/", "/money", "/money/ministry?name=Examples+and+Samples&year=2025", "/money/search?q=invented", "/org/fabricated-software", "/questions", question, "/say", "/report", "/learn", "/data", "/method"]) {
+    for (const path of ["/", "/money", "/money/ministry?name=Examples+and+Samples&year=2025", "/money/paid", "/money/paid?year=2025&department=Testing", "/money/search?q=invented", "/org/fabricated-software", "/questions", question, "/say", "/report", "/learn", "/data", "/method"]) {
       const answer = await page.goto(path);
       expect(answer!.status(), path).toBe(200);
       await expect(page.locator("h1"), path).toHaveCount(1);
@@ -35,7 +35,7 @@ test("from a name to a view to a letter, and the view stays in this browser", as
   const problems = watch(page);
   await page.goto("/");
   await page.getByLabel("Company, charity, town or school board").fill("learning");
-  await page.getByRole("button", { name: "See what they were paid" }).click();
+  await page.getByRole("button", { name: "See what the records say" }).click();
   await page.getByRole("link", { name: "Invented Learning Society" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invented Learning Society");
   await expect(page.getByText("$310,000", { exact: true })).toBeVisible();
@@ -47,11 +47,17 @@ test("from a name to a view to a letter, and the view stays in this browser", as
   await expect(letter).toHaveValue(/\$310,000/);
   await expect(page.getByText("Fill in the parts in [brackets]")).toBeVisible();
   await letter.fill("Dear MLA, they are corrupt.");
-  await expect(page.getByRole("button", { name: "Copy the letter" })).toBeDisabled();
-  await letter.fill("Dear MLA, why was this paid?");
+  // A warning, not a block: it is the writer's letter.
+  await expect(page.getByRole("alert").filter({ hasText: "states wrongdoing as fact" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy the letter" })).toBeEnabled();
+  await letter.fill("Dear MLA, why was this paid?");
+  await expect(page.getByRole("alert").filter({ hasText: "states wrongdoing as fact" })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("button", { name: "I don't like it" })).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: "Clear what this browser kept" }).click();
+  await page.getByRole("button", { name: "Clear them" }).click();
+  await expect(page.getByRole("button", { name: "I don't like it" })).toHaveAttribute("aria-pressed", "false");
   expect(problems).toEqual([]);
 });
 
@@ -80,7 +86,8 @@ test("a question carries its ordinary reasons, and a case file remembers and sav
   expect(text).toContain("Two buildings, two budgets.");
   expect(text).toContain("EX200002");
   await ask.getByRole("textbox").fill("They took a bribe.");
-  await expect(page.getByRole("button", { name: "Save the case file" })).toBeDisabled();
+  await expect(page.getByRole("alert").filter({ hasText: "This says someone did wrong, as a fact" }).getByRole("link")).toHaveAttribute("href", "/report");
+  await expect(page.getByRole("button", { name: "Save the case file" })).toBeEnabled();
   expect(problems).toEqual([]);
 });
 
@@ -92,6 +99,23 @@ test("closed routes say closed, open ones say open, and a link opens its card", 
   await expect(page.getByTestId("route-budget-survey")).toContainText("Open");
   await page.getByLabel("Your riding").selectOption("Nowhere-East (invented)");
   await expect(page.getByTestId("mla")).toContainText("Imaginary Member");
+});
+
+test("supplier payments: who was paid, by which department, and what the list doesn't name", async ({ page }) => {
+  await page.goto("/money/paid");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Suppliers Alberta’s departments paid, 2025-26");
+  await expect(page.getByText("$1.25 million")).toBeVisible();
+  await page.getByRole("link", { name: "Testing" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Suppliers Testing paid, 2025-26");
+  await page.getByRole("link", { name: "Fabricated Software Inc." }).click();
+  await expect(page.getByRole("heading", { name: "What Alberta departments paid it" })).toBeVisible();
+});
+
+test("a question about a whole department lists its suppliers, and asks the department", async ({ page }) => {
+  await page.goto("/questions?rule=urgent-long&department=Testing");
+  await page.getByRole("link", { name: /^Why did Testing give 5 suppliers/ }).click();
+  await expect(page.getByText("Alpha Example Aviation Ltd.").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Find out who the company is/ })).toHaveCount(0);
 });
 
 test("a firm that is one person isn't named in a ranked list", async ({ page }) => {

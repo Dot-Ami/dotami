@@ -7,9 +7,11 @@ import { DB_FILE, INDEXES, SCHEMA } from "../lib/money/db.ts";
 import { ASK_AT, JOIN_AT, MatchModel, WordWeights, candidatePairs, compare, jaroWinkler, join, named, separateBodies, type Named } from "../lib/money/match.ts";
 import { SOUND_GRANTS } from "../lib/money/known-issues.ts";
 import { displayName, nameParts, postalCode } from "../lib/money/names.ts";
-import { KindModel, PEOPLE_PROGRAM, hasLegalForm, namedAfterPerson, saysOrganisation, seeded, shuffle, withoutPerson, type Labelled } from "../lib/money/recipient-kind.ts";
+import { PersonWords, carriesPersonsName, mayName, storedDescription, storedName, storedNumber, type Judge } from "../lib/money/private.ts";
+import { KindModel, PEOPLE_PROGRAM, hasLegalForm, saysOrganisation, seeded, shuffle, type Labelled } from "../lib/money/recipient-kind.ts";
 import { byChance, findLeads, type Contract } from "../lib/money/leads.ts";
 import { SOURCES } from "../lib/money/sources.ts";
+import { readXlsx } from "../lib/money/xlsx.ts";
 
 /**
  * Builds data/alberta.db from the files in data/raw/. Reads every file twice: once to learn which
@@ -21,6 +23,8 @@ import { SOURCES } from "../lib/money/sources.ts";
  * back from training, and the build stops if the first one lets too many people through.
  */
 
+/** One payment this large to a name we can't place is more likely an organisation's than a person's. */
+const LARGE_PAYMENT = 100_000_00;
 /** Below this an organisation is counted, not named. The government's own floor for naming a contract. */
 export const NAME_FLOOR = 10_000_00;
 /** A business this small that carries its owner's name is, in practice, that person. */
@@ -32,8 +36,21 @@ const WORST_LEAK = 0.002;
 /** Too few names to learn from (the tests' small files): only the word rules decide. */
 const ENOUGH_TO_LEARN = 2000;
 
+/**
+ * Alberta's own departments and funds. Money "granted" to them has moved inside government, and can
+ * be counted again when they pay it out. Checked by hand against the largest recipients of each
+ * year, 2026-12-23: these are paying units in the same files.
+ */
+const GOVERNMENT =
+  /\b(?:ALBERTA SCHOOL FOUNDATION FUND|ALBERTA SOCIAL HOUSING CORP(?:ORATION)?|^ ?ENVIRONMENT AND (?:PARKS|PROTECTED AREAS)|EP AND ENHANCEMENT FUND|ENVIRONMENTAL PROTECTION AND ENHANCEMENT FUND|TECHNOLOGY ?,? ?INNOVATION ?(?:&|AND)? ?EMISSIONS ?RED\w*|ALBERTA FOUNDATION FOR THE ARTS|ALBERTA SPORT CONNECTION|ENERGY EFFICIENCY ALBERTA|ALBERTA RISK MANAGEMENT FUND)/;
 const PUBLIC_BODY =
-  /\b(?:SCHOOL (?:DIVISION|DISTRICT|AUTHORITY)|SCHOOL JURISDICTION|REGIONAL DIVISION|UNIVERSITY|COLLEGE|POLYTECHNIC|TOWN OF|CITY OF|VILLAGE OF|COUNTY|MUNICIPAL DISTRICT|M D OF|MD OF|REGIONAL MUNICIPALITY|SPECIAL AREAS|HEALTH SERVICES|HEALTH AUTHORITY|RECEIVER GENERAL|R C M P|RCMP|GOVERNMENT OF|MINISTER OF|FIRST NATION|CREE NATION|METIS SETTLEMENT|TRIBE|INSTITUTE OF TECHNOLOGY|CATHOLIC SEPARATE|CATHOLIC SCHOOLS|FRANCOPHONE EDUCATION|CONSEIL SCOLAIRE|AGRICULTURE FINANCIAL SERVICES|CALGARY HOUSING COMPANY|CIVIDA|HORSE RACING ALBERTA|FNDF|FIRST NATIONS DEVELOPMENT|METIS NATION|(?:TSUU T ?INA|STONEY NAKODA|SIKSIKA|PIIKANI|ENOCH|ERMINESKIN|SAMSON|MONTANA) NATION|CHARTER ACADEMY|HOUSING AUTHORITY|FOUNDATION FOR THE ARTS|LAW ENFORCEMENT RESPONSE|SOCIAL HOUSING CORPORATION|RECOVERY ALBERTA|ACUTE CARE ALBERTA|PRIMARY CARE ALBERTA|ASSISTED LIVING ALBERTA|ALBERTA INNOVATES|TRAVEL ALBERTA|ALBERTA BLUE CROSS)\b/;
+  /\b(?:WORKERS COMPENSATION BOARD|ALBERTA ENERGY REGULATOR|TEACHERS RETIREMENT FUND|CLIMATE CHANGE AND EMISSIONS MANAGEMENT|EMISSIONS REDUCTION ALBERTA|ALBERTA CAPITAL FINANCE|INVEST ALBERTA CORPORATION|CANADIAN ENERGY CENTRE|LIVESTOCK (?:& |AND )?MEAT AGENCY|CANADA MORTGAGE (?:& |AND )?HOUSING|HEALTH SHARED SERVICES|METIS SETTLEMENTS GENERAL COUNCIL|BANFF CENTRE|CAPITAL REGION HOUSING|AEMERA|CHARTER SCHOOL|(?:WASTEWATER|WATER) (?:SERVICES )?COMMISSION|STATISTICS CANADA|BROADCASTING CORPORATION|CONVENTION CENTRE AUTHORITY|FINANCE CANADA|BOARD OF EDUCATION|PUBLIC SCHOOLS|PUBLIC SD|ALBERTA PETROLEUM MARKETING|ALBERTA ELECTRIC SYSTEM OPERATOR|ALBERTA GAMING|SCHOOL (?:DIVISION|DISTRICT|AUTHORITY)|SCHOOL JURISDICTION|REGIONAL DIVISION|UNIVERSITY|COLLEGE|POLYTECHNIC|TOWN OF|CITY OF|VILLAGE OF|COUNTY|MUNICIPAL DISTRICT|M D OF|MD OF|REGIONAL MUNICIPALITY|SPECIAL AREAS|HEALTH SERVICES|HEALTH AUTHORITY|RECEIVER GENERAL|R C M P|RCMP|GOVERNMENT OF|MINISTER OF|FIRST NATION|CREE NATION|METIS SETTLEMENT|TRIBE|INSTITUTE OF TECHNOLOGY|CATHOLIC SEPARATE|CATHOLIC SCHOOLS|FRANCOPHONE EDUCATION|CONSEIL SCOLAIRE|AGRICULTURE FINANCIAL SERVICES|CALGARY HOUSING COMPANY|CIVIDA|HORSE RACING ALBERTA|FNDF|FIRST NATIONS DEVELOPMENT|METIS NATION|(?:TSUU T ?INA|STONEY NAKODA|SIKSIKA|PIIKANI|ENOCH|ERMINESKIN|SAMSON|MONTANA) NATION|CHARTER ACADEMY|HOUSING AUTHORITY|FOUNDATION FOR THE ARTS|LAW ENFORCEMENT RESPONSE|SOCIAL HOUSING CORPORATION|RECOVERY ALBERTA|ACUTE CARE ALBERTA|PRIMARY CARE ALBERTA|ASSISTED LIVING ALBERTA|ALBERTA INNOVATES|TRAVEL ALBERTA|ALBERTA BLUE CROSS)\b/;
+
+/** Two funds the grant files shorten past recognising. */
+const WRITTEN_OUT = new Map([
+  ["TECHNOLOGYINNOVATION&EMISSIONSREDTNFUND", "Technology Innovation and Emissions Reduction Fund"],
+  ["EP AND ENHANCEMENT FUND", "Environmental Protection and Enhancement Fund"],
+]);
 
 /** A doctor's or lawyer's own corporation is one person, however much passes through it. */
 const ONE_PROFESSIONAL = /\bprof(?:essional)?\.? corp/i;
@@ -46,6 +63,8 @@ interface NameInfo {
   cents: number;
   /** Money that moved either way. A payment and its reversal net to nothing but are still worth naming. */
   moved: number;
+  /** What departments paid it as a supplier. Kept apart: the same work may already be counted as a contract. */
+  paid: number;
   contracts: number;
   postal: Set<string>;
   city: Set<string>;
@@ -64,10 +83,34 @@ export function fiscalYear(value: string): number | null {
 const SMALL = new Set(["AND", "OF", "THE", "FOR", "IN", "TO"]);
 /** "ADVANCED EDUCATION" → "Advanced Education", so one ministry isn't listed twice for its capitals. */
 export function ministryName(raw: string): string {
-  return clean(raw)
+  return clean(raw.replace(/^["'\s]+|["'\s]+$/g, ""))
+    .replace(/,(?=\S)/g, ", ")
     .replace(/&/g, "and")
     .toLowerCase()
     .replace(/[a-z][a-z'’]*/g, (word, at) => (at > 0 && SMALL.has(word.toUpperCase()) ? word : word[0].toUpperCase() + word.slice(1)));
+}
+
+/** Two names the files misspell. */
+const MISSPELT: Record<string, string> = { "Public Service Commision": "Public Service Commission", "Mental Health and Addictions": "Mental Health and Addiction" };
+
+/**
+ * One name for each ministry. Two years print one of them without spaces
+ * ("CULTURE,MULTICULTURALISMANDSTATUSOFWOMEN"), so names are compared without spaces or marks and the
+ * best-spaced spelling is the one shown.
+ */
+export class Ministries {
+  private readonly best = new Map<string, string>();
+  private readonly key = (name: string) => name.toLowerCase().replace(/&/g, "and").replace(/[^a-z]/g, "");
+  learn(raw: string | undefined): void {
+    const name = ministryName(raw ?? "");
+    const before = this.best.get(this.key(name));
+    if (!before || name.split(" ").length > before.split(" ").length) this.best.set(this.key(name), name);
+  }
+  name(raw: string | undefined): string {
+    const name = ministryName(raw ?? "");
+    const best = this.best.get(this.key(name)) ?? name;
+    return MISSPELT[best] ?? best;
+  }
 }
 
 /**
@@ -76,7 +119,7 @@ export function ministryName(raw: string): string {
  * "(a)", but Health, Service Alberta and Technology write a bare "a" after the number.
  */
 export function contractNumber(raw: string): { base: string | null; amendment: boolean } {
-  const mark = /\(\s*[a-z](?:-?\d+)?\s*\)|(?<=\d)\s?a$|\/?\s*amend(?:ment)?\.?\s*\d*\s*$/i;
+  const mark = /\(\s*[a-z](?:-?\d+)?\s*\)|(?<=\d)\s?a$|(?<=\d)[-_ ]?A0?\d$|\/?\s*amend(?:ment)?\.?\s*\d*\s*$/i;
   const trimmed = clean(raw);
   const at = trimmed.search(mark);
   const base = (at > 0 ? trimmed.slice(0, at) : trimmed).toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -102,11 +145,12 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
 
   // --- first reading: every name, and what it was paid for ---------------------------------------
   const names = new Map<string, NameInfo>();
+  const ministries = new Ministries();
   const see = (rawName: string, amount: number): NameInfo | null => {
     const key = nameKey(rawName);
     if (!key) return null;
     let info = names.get(key);
-    if (!info) names.set(key, (info = { raw: clean(rawName), peoplePayments: 0, otherPayments: 0, cents: 0, moved: 0, contracts: 0, postal: new Set(), city: new Set(), records: 0 }));
+    if (!info) names.set(key, (info = { raw: clean(rawName), peoplePayments: 0, otherPayments: 0, cents: 0, moved: 0, paid: 0, contracts: 0, postal: new Set(), city: new Set(), records: 0 }));
     // Grants are printed in capitals; keep the better-written spelling when another file has one.
     if (isShouting(info.raw) && !isShouting(clean(rawName))) info.raw = clean(rawName);
     info.cents += amount;
@@ -119,6 +163,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     for await (const row of readCsv(p)) {
       const info = see(row.Recipient, cents(row.Amount ?? "") ?? 0);
       grantRows += 1;
+      ministries.learn(row.Ministry);
       if (!info) continue;
       if (PEOPLE_PROGRAM.test((row.Program ?? "").toUpperCase())) info.peoplePayments += 1;
       else info.otherPayments += 1;
@@ -128,6 +173,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   const sharedNumber = new Map<string, Set<string>>();
   for await (const row of readCsv(soleFile)) {
     sole.push(row);
+    ministries.learn(row.department);
     const info = see(row.vendor, cents(row.contractAmount) ?? 0);
     if (!info) continue;
     info.contracts += 1;
@@ -152,27 +198,45 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
       }
     }
   }
+  const paidFiles = SOURCES.filter((s) => s.id.startsWith("ab-paid")).map((s) => path.join(raw, s.file)).filter((p) => existsSync(p));
+  const paid = paidFiles.flatMap(paymentsIn);
+  for (const p of paid) {
+    ministries.learn(p.buyer);
+    if (p.pooled) continue;
+    const info = see(p.payee, 0)!;
+    info.paid += Math.abs(p.cents);
+    info.otherPayments += 1;
+  }
   log(`${grantRows.toLocaleString("en-CA")} grant payments, ${sole.length.toLocaleString("en-CA")} sole-source contracts, ${names.size.toLocaleString("en-CA")} distinct names`);
 
   // --- who is an organisation ----------------------------------------------------------------------
   const { model, quality: kindQuality } = learnKinds(names);
-  const keep = new Set<string>();
+  const judge: Judge = {
+    model,
+    words: new PersonWords(
+      [...names.values()].filter(onlyPaidAsPerson).map((info) => info.raw),
+      [...names.values()].filter((info) => hasLegalForm(info.raw)).map((info) => info.raw),
+    ),
+  };
+  /** What each kept name is stored as. Every name written below comes from here, never from the file. */
+  const stored = new Map<string, string>();
   let withheldNames = 0;
   for (const [key, info] of names) {
-    const byWords = saysOrganisation(info.raw);
+    const text = storedName(info.raw, model);
+    const byWords = saysOrganisation(text);
     // Where every payment came from a program for private people, only the words can vouch for a name.
-    const byModel = !byWords && model !== null && !(info.peoplePayments > 0 && info.otherPayments === 0) && model.probability(info.raw) >= KEEP_AT;
-    if (!byWords && !byModel) withheldNames += 1;
-    else keep.add(key);
+    const byModel = !byWords && model !== null && !(info.peoplePayments > 0 && info.otherPayments === 0) && model.probability(text) >= KEEP_AT;
+    if (mayName(info.raw, text, byWords || byModel, Math.max(info.moved, info.paid) >= SMALL_BUSINESS, judge)) stored.set(key, text);
+    else withheldNames += 1;
   }
 
   // --- which spellings are one organisation -------------------------------------------------------
   const spellings: Named[] = [];
   const spellingKeys: string[] = [];
-  for (const key of keep) {
+  for (const [key, text] of stored) {
     const info = names.get(key)!;
     // A spelling below the floor may still belong to an organisation above it, so all are compared.
-    spellings.push(named(info.raw, info.postal, info.city, info.records));
+    spellings.push(named(text, info.postal, info.city, info.records));
     spellingKeys.push(key);
   }
   const weights = new WordWeights(spellings.map((s) => s.parts));
@@ -184,9 +248,13 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   joined.leader.forEach((leader, i) => (groups.get(leader) ?? groups.set(leader, []).get(leader)!).push(i));
   const total = (members: number[]) => members.reduce((sum, i) => sum + names.get(spellingKeys[i])!.cents, 0);
   const moved = (members: number[]) => members.reduce((sum, i) => sum + names.get(spellingKeys[i])!.moved, 0);
-  const isNamed = (members: number[]) => moved(members) >= NAME_FLOOR || members.some((i) => names.get(spellingKeys[i])!.contracts > 0);
+  // The larger of the two, not their sum: a contract and the payment for it are the same money.
+  const size = (members: number[]) => Math.max(moved(members), members.reduce((sum, i) => sum + names.get(spellingKeys[i])!.paid, 0));
+  const isNamed = (members: number[]) => size(members) >= NAME_FLOOR || members.some((i) => names.get(spellingKeys[i])!.contracts > 0);
   const ranked = [...groups.entries()].filter(([, members]) => isNamed(members)).sort((a, b) => total(b[1]) - total(a[1]) || a[0] - b[0]);
   const orgOf = new Map<string, number>();
+  /** Small firms that carry a person's name. */
+  const hiddenOrgs = new Set<number>();
   const idOfSpelling = new Map<number, number>();
 
   const partial = `${out}.partial`;
@@ -205,19 +273,26 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     // Some files cut long names off mid-word ("…Catholic Separate Scho"). Prefer a spelling that finishes the word.
     const cut = spellings[shown].raw.toUpperCase();
     const whole = cut.length < 30 ? undefined : members.find((i) => spellings[i].raw.length > cut.length && spellings[i].raw.toUpperCase().startsWith(cut) && /[A-Z]/i.test(spellings[i].raw[cut.length]));
-    const name = displayName(withoutPerson(spellings[whole ?? shown].raw, model));
+    // A board goes by its newest full name: "Calgary School Division", not "Calgary School District 19".
+    const board = members.filter((i) => spellings[i].parts.board && /\b(?:DIVISION|REGION)$/i.test(spellings[i].raw)).sort((a, b) => spellings[b].records - spellings[a].records)[0];
+    const name = WRITTEN_OUT.get(cut) ?? displayName(board === undefined ? spellings[whole ?? shown].raw : spellings[board].raw.replace(/^the (?:board of trustees of (?:the )?)?/i, "").replace(/separtate/i, "SEPARATE"));
     const cities = new Map<string, number>();
     for (const i of members) for (const city of spellings[i].city) cities.set(city, (cities.get(city) ?? 0) + spellings[i].records);
     const city = [...cities.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
     let slug = nameParts(name).key.toLowerCase().replace(/ /g, "-").slice(0, 70) || "organisation";
     if (slugs.has(slug)) slug = `${slug}-${id}`;
     slugs.add(slug);
-    insertOrg.run(id, name, slug, city ? ministryName(city) : null, Number(members.some((i) => PUBLIC_BODY.test(` ${spellings[i].parts.words.join(" ")} ${spellings[i].raw.toUpperCase()} `))), Number(ONE_PROFESSIONAL.test(name) ? model === null || namedAfterPerson(name, model) : moved(members) < SMALL_BUSINESS && namedAfterPerson(name, model)));
+    const personNamed = ONE_PROFESSIONAL.test(name) ? model === null || carriesPersonsName(name, judge) : size(members) < SMALL_BUSINESS && members.some((i) => carriesPersonsName(spellings[i].raw, judge));
+    insertOrg.run(id, name, slug, city ? ministryName(city) : null, members.some((i) => GOVERNMENT.test(spellings[i].raw.toUpperCase())) ? 2 : Number(members.some((i) => spellings[i].parts.board || PUBLIC_BODY.test(` ${spellings[i].parts.words.join(" ")} ${spellings[i].raw.toUpperCase().replace(/'/g, "")} `))), Number(personNamed));
+    const written = new Map<string, { score: number; records: number }>();
     for (const i of members) {
       orgOf.set(spellingKeys[i], id);
       idOfSpelling.set(i, id);
-      insertAlias.run(id, withoutPerson(spellings[i].raw, model), i === leader ? 1 : joined.score[i], spellings[i].records);
+      const before = written.get(spellings[i].raw);
+      written.set(spellings[i].raw, { score: Math.max(before?.score ?? 0, i === leader ? 1 : joined.score[i]), records: (before?.records ?? 0) + spellings[i].records });
     }
+    for (const [text, { score, records }] of written) insertAlias.run(id, text, score, records);
+    if (personNamed) hiddenOrgs.add(id);
   });
   const insertMaybe = db.prepare("INSERT INTO maybe_same (a, b, score) VALUES (?, ?, ?)");
   const maybeSeen = new Set<string>();
@@ -230,10 +305,11 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
 
   // --- second reading: the money --------------------------------------------------------------------
   const contracts: Contract[] = [];
-  const insertContract = db.prepare("INSERT INTO contract VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const insertContract = db.prepare("INSERT INTO contract VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   let duplicates = 0;
   let unreadable = 0;
-  const contractSeen = new Set<string>();
+  let mayRepeat = 0;
+  const contractSeen = new Map<string, string[]>();
   const numbersOf = new Map<string, Set<string>>();
   for (const row of sole) {
     const key = `${ministryName(row.department)}|${nameKey(row.vendor)}`;
@@ -248,44 +324,55 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
       unreadable += 1;
       return;
     }
-    // The same contract printed twice, every field alike, is one contract.
-    const same = JSON.stringify([row.contractNumber, row.vendor, row.contractAmount, row.startDate, row.endDate, row.contractServices, row.department, row.fiscalYear]);
-    if (contractSeen.has(same)) {
+    // One contract printed twice. Most are alike in every column; a few differ in an address or in the reason given.
+    const listing = JSON.stringify([row.contractNumber, row.vendor, row.contractAmount, row.startDate, row.endDate, row.contractServices, row.department, row.fiscalYear]);
+    if (contractSeen.has(listing)) {
       duplicates += 1;
       return;
     }
-    contractSeen.add(same);
-    const { base, amendment } = contractNumber(row.contractNumber);
+    contractSeen.set(listing, []);
+    // The same number, supplier, amount and dates again, with the work described in nearly the same
+    // words, is probably one contract entered twice. It stays in the list, marked, and out of totals.
+    const twin = JSON.stringify([clean(row.contractNumber).replace(/\W/g, "").toUpperCase(), orgOf.get(nameKey(row.vendor)) ?? nameKey(row.vendor), amount, start, end, ministryName(row.department)]);
+    const work = nameKey(row.contractServices);
+    const repeat = (contractSeen.get(twin) ?? []).some((other) => nearlySame(other, work));
+    if (repeat) mayRepeat += 1;
+    contractSeen.set(twin, [...(contractSeen.get(twin) ?? []), work]);
+    const numbered = contractNumber(row.contractNumber);
+    const base = numbered.base;
+    // Some rows say it in words only: "Amendment for electricity retail services…", $40 million.
+    const amendment = numbered.amendment || /^(?:contract )?amend(?:ment|ing)\b/i.test(clean(row.contractServices));
     const orgId = orgOf.get(nameKey(row.vendor)) ?? null;
+    const hidden = orgId === null || hiddenOrgs.has(orgId);
+    const reason = clean(row.permittedSituations).toLowerCase();
     const contract: Contract = {
       id: contracts.length + 1,
       row: i + 2, // the row in the government's file, counting its heading as row 1
-      number: clean(row.contractNumber),
-      base,
+      number: storedNumber(clean(row.contractNumber), row.vendor, hidden),
+      base: hidden ? (base === null ? null : storedNumber(base, row.vendor, true)) : base,
       amendment,
+      repeat,
       followOn: !amendment && followsOn(row.contractNumber, numbersOf.get(`${ministryName(row.department)}|${nameKey(row.vendor)}`)!),
-      buyer: ministryName(row.department),
+      buyer: ministries.name(row.department),
       orgId,
-      vendor: orgId ? withoutPerson(clean(row.vendor), model) : null,
+      vendor: orgId ? stored.get(nameKey(row.vendor))! : null,
       city: orgId ? clean(row.vendorCity) || null : null,
       start,
       end,
       cents: amount,
       // What the work was can name the person who did it, so it goes with the name.
-      services: orgId ? clean(row.contractServices) || null : null,
-      reason: clean(row.permittedSituations).toLowerCase(),
+      services: orgId ? storedDescription(clean(row.contractServices), reason, judge) : null,
+      reason,
       year,
       humanServices: row.special === "True",
     };
     contracts.push(contract);
-    insertContract.run(contract.id, contract.row, contract.number, base, amendment ? 1 : contract.followOn ? 2 : 0, contract.buyer, orgId, contract.vendor, contract.city, start, end, amount, contract.services, contract.reason, year, Number(contract.humanServices));
+    insertContract.run(contract.id, contract.row, contract.number, contract.base, amendment ? 1 : contract.followOn ? 2 : 0, contract.buyer, orgId, contract.vendor, contract.city, start, end, amount, contract.services, contract.reason, year, Number(contract.humanServices), Number(repeat));
   });
 
   const grants = new Map<string, { orgId: number; ministry: string; program: string; year: number; payments: number; cents: number; reversed: number; first: string | null; last: string | null }>();
-  const people = new Map<string, { ministry: string; program: string; year: number; payments: number; cents: number }>();
-  const unnamed: typeof people = new Map();
-  const small = new Map<string, { ministry: string; program: string; year: number; payments: number; cents: number }>();
-  const sums = { organisations: 0, unnamed: 0, people: 0, small: 0 };
+  const rest = new Map<string, { kind: string; ministry: string; program: string; year: number; payments: number; cents: number }>();
+  const sums = { organisations: 0, unnamed: 0, people: 0, unsure: 0, small: 0 };
   for (const { path: p } of grantFiles) {
     for await (const row of readCsv(p)) {
       const amount = cents(row.Amount ?? "");
@@ -294,19 +381,18 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
         unreadable += 1;
         continue;
       }
-      const ministry = ministryName(row.Ministry);
+      const ministry = ministries.name(row.Ministry);
       const program = clean(row.Program) || "Not stated";
       const key = nameKey(row.Recipient);
       const orgId = orgOf.get(key);
       if (!orgId) {
         // Some rows name nobody: pooled sums such as all doctors' billings. The government's choice, not our filter's.
-        const kind = !key ? "unnamed" : keep.has(key) ? "small" : "people";
-        const bucket = { unnamed, small, people }[kind];
-        const id = `${ministry}|${program}|${year}`;
-        const entry = bucket.get(id) ?? { ministry, program, year, payments: 0, cents: 0 };
+        const kind = !key ? "unnamed" : stored.has(key) ? "small" : Math.abs(amount) >= LARGE_PAYMENT ? "unsure" : "people";
+        const id = `${kind}|${ministry}|${program}|${year}`;
+        const entry = rest.get(id) ?? { kind, ministry, program, year, payments: 0, cents: 0 };
         entry.payments += 1;
         entry.cents += amount;
-        bucket.set(id, entry);
+        rest.set(id, entry);
         sums[kind] += amount;
         continue;
       }
@@ -324,15 +410,38 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   }
   const insertGrant = db.prepare("INSERT INTO grant_total VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
   for (const g of grants.values()) insertGrant.run(g.orgId, g.ministry, g.program, g.year, g.payments, g.cents, g.reversed, g.first, g.last);
-  for (const [table, bucket] of [["people", people], ["small", small], ["unnamed", unnamed]] as const) {
-    const insert = db.prepare(`INSERT INTO ${table} VALUES (?, ?, ?, ?, ?)`);
-    for (const e of bucket.values()) insert.run(e.ministry, e.program, e.year, e.payments, e.cents);
+  const insertRest = db.prepare("INSERT INTO rest VALUES (?, ?, ?, ?, ?, ?)");
+  for (const e of rest.values()) insertRest.run(e.kind, e.ministry, e.program, e.year, e.payments, e.cents);
+
+  const paidSums = { organisations: 0, pooled: 0, people: 0, unsure: 0, small: 0 };
+  const paidTo = new Map<string, number>();
+  for (const p of paid) {
+    const key = nameKey(p.payee);
+    const orgId = p.pooled ? undefined : orgOf.get(key);
+    const kind = orgId ? "organisations" : p.pooled ? "pooled" : stored.has(key) ? "small" : Math.abs(p.cents) >= LARGE_PAYMENT ? "unsure" : "people";
+    paidSums[kind] += p.cents;
+    const id = `${orgId ?? kind}|${ministries.name(p.buyer)}|${p.year}`;
+    paidTo.set(id, (paidTo.get(id) ?? 0) + p.cents);
+  }
+  const insertPaid = db.prepare("INSERT INTO paid VALUES (?, ?, ?, ?)");
+  const insertPaidOther = db.prepare("INSERT INTO paid_other VALUES (?, ?, ?, ?)");
+  for (const [id, value] of paidTo) {
+    const [who, buyer, year] = id.split("|");
+    if (/^\d+$/.test(who)) insertPaid.run(Number(who), buyer, Number(year), value);
+    else insertPaidOther.run(buyer, Number(year), who, value);
   }
 
   const insertFederal = db.prepare("INSERT INTO federal VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  latestFederal(federal).forEach(({ row, cents: value, amendments }, i) => {
+  // Now that spellings are joined, one contract reported under two of them is still one contract.
+  const federalOnce = new Map<string, ReturnType<typeof latestFederal>[number]>();
+  latestFederal(federal).forEach((contract, i) => {
+    const id = contract.row.procurement_id ? `${contract.row.owner_org}|${contract.row.procurement_id}|${orgOf.get(nameKey(contract.row.vendor_name)) ?? nameKey(contract.row.vendor_name)}` : `row${i}`;
+    const before = federalOnce.get(id);
+    if (!before || (contract.row.reporting_period ?? "") > (before.row.reporting_period ?? "")) federalOnce.set(id, { ...contract, amendments: Math.max(contract.amendments, before?.amendments ?? 0) });
+  });
+  [...federalOnce.values()].forEach(({ row, cents: value, amendments }, i) => {
     const orgId = orgOf.get(nameKey(row.vendor_name)) ?? null;
-    insertFederal.run(i + 1, orgId, clean(row.procurement_id) || null, clean(row.owner_org_title).split("|")[0].trim(), isoDate(row.contract_date), value, cents(row.original_value ?? ""), amendments, orgId ? clean(row.description_en) || null : null, clean(row.solicitation_procedure) || null, /^\d+$/.test(row.number_of_bids ?? "") ? Number(row.number_of_bids) : null);
+    insertFederal.run(i + 1, orgId, clean(row.procurement_id) || null, clean(row.owner_org_title).split("|")[0].trim(), isoDate(row.contract_date), value, cents(row.original_value ?? ""), amendments, orgId ? storedDescription(clean(row.description_en), "", judge) : null, clean(row.solicitation_procedure) || null, /^\d+$/.test(row.number_of_bids ?? "") ? Number(row.number_of_bids) : null);
   });
 
   const mlaFile = file("ab-mlas");
@@ -344,8 +453,10 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     const heading = records.findIndex((r) => r[0] === "Constituency Number");
     const at = (name: string) => records[heading].indexOf(name);
     for (const r of records.slice(heading + 1)) {
+      // The first is the Legislature office, blank for nearly everyone; the second is the office in the riding.
+      const phone = clean(r[records[heading].lastIndexOf("Phone Number")]) || clean(r[at("Phone Number")]) || null;
       const field = (name: string) => clean(r[at(name)]) || null;
-      if (field("Constituency Name") && field("MLA Last Name")) insert.run(field("Constituency Name"), `${field("MLA First Name")} ${field("MLA Last Name")}`, field("MLA Title"), field("Caucus"), field("Email"), field("Phone Number"));
+      if (field("Constituency Name") && field("MLA Last Name")) insert.run(field("Constituency Name"), `${field("MLA First Name")} ${field("MLA Last Name")}`, field("MLA Title"), field("Caucus"), field("Email"), phone);
     }
   }
 
@@ -353,25 +464,27 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   db.exec(`
     UPDATE org SET
       grants_cents = COALESCE((SELECT SUM(cents) FROM grant_total WHERE org_id = org.id AND ${SOUND_GRANTS}), 0),
-      sole_cents = COALESCE((SELECT SUM(cents) FROM contract WHERE org_id = org.id), 0),
+      sole_cents = COALESCE((SELECT SUM(cents) FROM contract WHERE org_id = org.id AND repeat = 0), 0),
       sole_count = (SELECT COUNT(*) FROM contract WHERE org_id = org.id),
-      federal_cents = COALESCE((SELECT SUM(cents) FROM federal WHERE org_id = org.id), 0);
+      federal_cents = COALESCE((SELECT SUM(cents) FROM federal WHERE org_id = org.id), 0),
+      paid_cents = COALESCE((SELECT SUM(cents) FROM paid WHERE org_id = org.id), 0);
   `);
   db.exec(`UPDATE org SET
-      first_year = (SELECT MIN(y) FROM (SELECT MIN(year) y FROM grant_total WHERE org_id = org.id UNION ALL SELECT MIN(year) FROM contract WHERE org_id = org.id)),
-      last_year = (SELECT MAX(y) FROM (SELECT MAX(year) y FROM grant_total WHERE org_id = org.id UNION ALL SELECT MAX(year) FROM contract WHERE org_id = org.id))`);
+      first_year = (SELECT MIN(y) FROM (SELECT MIN(year) y FROM grant_total WHERE org_id = org.id UNION ALL SELECT MIN(year) FROM contract WHERE org_id = org.id UNION ALL SELECT MIN(year) FROM paid WHERE org_id = org.id)),
+      last_year = (SELECT MAX(y) FROM (SELECT MAX(year) y FROM grant_total WHERE org_id = org.id UNION ALL SELECT MAX(year) FROM contract WHERE org_id = org.id UNION ALL SELECT MAX(year) FROM paid WHERE org_id = org.id))`);
 
   // --- patterns worth a question --------------------------------------------------------------------
-  const publicBodies = new Set((db.prepare("SELECT id FROM org WHERE public_body = 1").all() as { id: number }[]).map((o) => o.id));
+  const publicBodies = new Set((db.prepare("SELECT id FROM org WHERE public_body > 0").all() as { id: number }[]).map((o) => o.id));
   const leads = findLeads(contracts, { publicBodies });
   const insertLead = db.prepare("INSERT INTO lead VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   for (const l of leads) insertLead.run(l.id, l.rule, l.orgId, l.buyer, l.yearFrom, l.yearTo, l.cents, l.strength, JSON.stringify(l.facts), JSON.stringify(l.contracts));
 
   const quality = {
     builtOn: today,
-    rows: { grants: grantRows, soleSource: contracts.length, federal: federal.length, duplicates, unreadable },
+    rows: { grants: grantRows, soleSource: contracts.length, federal: federal.length, paid: paid.length, duplicates, mayRepeat, unreadable },
     names: { distinct: names.size, organisations: ranked.length, spellings: spellings.length, withheld: withheldNames },
     grantCents: sums,
+    paidCents: paidSums,
     kind: kindQuality,
     match: matchQuality,
     chance: byChance(contracts, { publicBodies }),
@@ -385,6 +498,41 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   db.close();
   renameSync(partial, out);
   return quality;
+}
+
+/**
+ * Payees in the Blue Book that aren't anybody: the province's own lump for small suppliers, and
+ * programs it lists in place of the people or firms it paid. Read off the files by hand, down to the
+ * smallest, because nothing in them marks which is which.
+ */
+const POOLED = new RegExp(
+  `^(?:20\\d\\d ?)?(?:SUNDRY\\b.*|COMMUNITY ACCESS SUPPORT PROGRAM|CHILD INTERVENTION SERVICES|KINSHIP (?:&|AND) FOSTER CARE SUPPORTS?|SUPPORTS TO PROGRAM DELIVERY SYSTEM|SUPPORTS? FOR PERMANENCY|EMPLOYMENT(?: SUPPORTS?)?|SUPPORTS? TO PERSONS WITH DISABILITIES|SPECIALIZED COMMUNITY SUPPORTS|PROV DISABILITY SUPPORTS INITIATIVE|PDD PROGRAM MANAGEMENT|LOW INCIDENCE SUPPORT SERVICES|CHILD CARE SUBSIDY.*|MOTOR VEHICLE ACCIDENT CLAIMS|ABANDONED SEIZED VEHICLE PROGRAM|COVID-19\\b.*|REGISTRY SERVICE DELIVERY REVIEW|WITNESS (?:EXPENSES|PROGRAM)|SETTLEMENT PROGRAM|(?:SPRING|SOUTHERN ALBERTA|AB|ALBERTA) (?:FLOOD(?:ING)?|WILDFIRES?)\\b.*|REG MUNICIPALITY WOOD BUFFALO RECOVERY)$`,
+  "i",
+);
+
+/** "IBM CANADA LIMITEDIBM CANADA LIMITEE": the English and French names run together. The first is kept. */
+export const oneLanguage = (name: string) => name.replace(/^((\S+?),?\s.*?\b(?:LIMITED|LTD\.?|INC\.?|LLP|CORPORATION|FOUNDATION))\s?(?=\2\b).+$/i, "$1");
+
+/**
+ * One Blue Book file. The columns are found by their headings, because one year has a title line
+ * above them. An amount that can't be read stops the build: these files have no blank ones.
+ */
+function paymentsIn(file: string): { payee: string; buyer: string; year: number; cents: number; pooled: boolean }[] {
+  const rows = readXlsx(file);
+  const heading = rows.findIndex((r) => r.some((cell) => /^payee name$/i.test(cell.trim())));
+  const at = (name: RegExp) => rows[heading]?.findIndex((cell) => name.test(cell.trim())) ?? -1;
+  const [payee, amount, buyer] = [at(/^payee name$/i), at(/^amount\b/i), at(/^(?:department|ministry)\b/i)];
+  if (Math.min(payee, amount, buyer) < 0) throw new Error(`${file}: the columns have changed`);
+  const year = fiscalYear(path.basename(file))!;
+  return rows
+    .slice(heading + 1)
+    .filter((r) => r.some((cell) => cell.trim() !== ""))
+    .map((r, i) => {
+      const value = cents(r[amount] ?? "");
+      if (value === null || !clean(r[payee])) throw new Error(`${file}: row ${heading + i + 2} can't be read`);
+      const name = oneLanguage(clean(r[payee]));
+      return { payee: name, buyer: ministryName(r[buyer] ?? ""), year, cents: value, pooled: POOLED.test(name) };
+    });
 }
 
 function isShouting(name: string): boolean {
@@ -413,13 +561,23 @@ export function latestFederal(rows: Row[]): { row: Row; cents: number; amendment
   return [...contracts.values()];
 }
 
+/** Paid only by programs for private people, and nothing in the name says otherwise. */
+const onlyPaidAsPerson = (info: NameInfo) => info.peoplePayments > 0 && info.otherPayments === 0 && info.contracts === 0 && !hasLegalForm(info.raw) && !saysOrganisation(info.raw);
+
+/** Two descriptions of the same work, give or take a word. */
+export function nearlySame(a: string, b: string): boolean {
+  const [x, y] = [nameParts(a).words, nameParts(b).words];
+  const shared = x.filter((w) => y.includes(w)).length;
+  return a === b || shared / Math.max(1, Math.min(x.length, y.length)) >= 0.75 || jaroWinkler(x.join(" "), y.join(" ")) >= 0.95;
+}
+
 /** Trains the person-or-organisation model and measures it on names it never saw. */
 function learnKinds(names: Map<string, NameInfo>) {
   const people: string[] = [];
   const organisations: string[] = [];
   for (const info of names.values()) {
     if (hasLegalForm(info.raw)) organisations.push(info.raw);
-    else if (info.peoplePayments > 0 && info.otherPayments === 0 && info.contracts === 0 && !saysOrganisation(info.raw)) people.push(info.raw);
+    else if (onlyPaidAsPerson(info)) people.push(info.raw);
   }
   if (people.length < ENOUGH_TO_LEARN || organisations.length < ENOUGH_TO_LEARN) return { model: null, quality: { trained: false as const } };
   const random = seeded(7);

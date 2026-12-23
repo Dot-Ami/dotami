@@ -127,9 +127,9 @@ export default function MethodPage() {
         <ul className="list-disc pl-5">
           <li>No accounts, no analytics, no cookies. The server holds no data about you.</li>
           <li>
-            Your place, your drafts, your coalition notes and your own log are kept in this
-            browser&rsquo;s storage only, under keys starting <code>civic-trace:</code>. The
-            coalition page has a button that clears them.
+            Your riding, opinions, letters, case notes, drafts and coalition notes are kept in this
+            browser&rsquo;s storage only, under keys starting <code>civic-trace:</code>. The button
+            at the foot of every page clears them.
           </li>
           <li>
             The browser is told to block connections and form posts to any other site, and the

@@ -21,7 +21,8 @@ const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const PHONE =
   /(?<![\w-])(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}(?![\w-])/g;
 const STREET =
-  /\b\d{1,5}\s+(?:[A-Z][a-z]+\s+){1,3}(?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Lane|Ln|Crescent|Cres|Way|Boulevard|Blvd|Court|Ct|Place|Pl|Close|Terrace)\b\.?/g;
+  /\b(?:\d{1,5}[A-Z]?\s*[-,]?\s+)?\d{1,5}\s+(?:(?:[A-Z][a-z]+|\d{1,3}[A-Za-z]?(?:st|nd|rd|th)?)\s+){1,3}(?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Lane|Ln|Crescent|Cres|Way|Boulevard|Blvd|Court|Ct|Place|Pl|Close|Terrace)\b\.?/g;
+const POSTAL = /\b[ABCEGHJ-NPRSTVXY]\d[A-Z][ -]?\d[A-Z]\d\b/gi;
 const PERSONAL =
   /\b(?:lives at|home address|where (?:he|she|they) lives?|(?:his|her|their) (?:kids?|children)'s school|licen[cs]e plate)\b/gi;
 const ACCUSATION =
@@ -46,6 +47,7 @@ export function checkText(text: string): Finding[] {
   add("email", EMAIL);
   add("phone", PHONE);
   add("street-address", STREET);
+  add("street-address", POSTAL);
   add("personal-details", PERSONAL);
   add("accusation", ACCUSATION);
   return findings;

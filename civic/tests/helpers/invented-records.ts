@@ -17,6 +17,9 @@ const FEDERAL = ["reference_number", "procurement_id", "vendor_name", "contract_
 /** Private people in the invented files. None of these may ever reach a database. */
 export const PEOPLE = ["ZEPHYRINE QUILLFEATHER", "TOBIAS WIMPLETHORPE", "MARGOLOTTA PENNYWHISK", "OSWIN BRACKLETHWAITE"];
 
+/** Reads like a person, but was paid too much to be counted as one: kept apart, and never named either. */
+export const UNPLACED = "HORATIUS VANDERMOLE";
+
 /** An invented person whose own corporation was paid: findable as a firm, never in a ranked list. */
 export const PERSON_FIRM = "PERPETUA GLIMMERSTONE";
 
@@ -32,6 +35,9 @@ export const GRANTS: Row[] = [
   grant("TOWN OF NOWHERE", "PRETEND ROADS", "900000.50"),
   grant("", "POOLED PRETEND BILLINGS", "5000000.00"),
   grant(`${PERSON_FIRM} PROFESSIONAL CORPORATION`, "PRETEND SETTLEMENTS", "3000000.00"),
+  grant(UNPLACED, "PRETEND SETTLEMENTS", "150000.00"),
+  // moved from one part of the government to another
+  grant("ALBERTA SCHOOL FOUNDATION FUND", "PRETEND TRANSFERS", "700000.00"),
   grant("SMALLISH EXAMPLE CLUB", "PRETEND SPORTS", "400.00"),
   ...PEOPLE.map((name) => grant(name, "IMAGINARY SCHOLARSHIP", "2500.00")),
   grant("INVENTED LEARNING SOCIETY", "UNREADABLE", "not a number"),
@@ -60,8 +66,10 @@ export const CONTRACTS: Row[] = [
   sole("Growing Example Corp.", "EX300001(a)", 200000, "9/1/2023", "3/31/2025", "g", { contractServices: "Pretend study, more" }),
   // only-supplier-again: five in two years
   ...[1, 2, 3, 4, 5].map((n) => sole("Singular Widgets Inc.", `EX40000${n}`, 90000 + n * 1000, `${n + 3}/1/2024`, "3/31/2025", "g", { contractServices: `Widget kind ${"abcde"[n - 1].repeat(5)}` })),
-  // urgent-again: three separate ones
-  ...[1, 2, 3].map((n) => sole("Pretend Pumps Ltd.", `EX50000${n}`, 20000, `${n + 4}/1/2024`, "12/31/2024", "h", { contractServices: "Pumping" })),
+  // urgent-again: three, a season apart
+  ...[1, 2, 3].map((n) => sole("Pretend Pumps Ltd.", `EX50000${n}`, 20000, `${n * 3 + 2}/1/2024`, "12/31/2024", "h", { contractServices: "Pumping" })),
+  // not urgent-again: three contracts for one flood
+  ...[1, 2, 3].map((n) => sole("Same Flood Ltd.", `EX52000${n}`, 20000, `5/${n * 5}/2024`, "6/30/2024", "h", { contractServices: "Sandbags" })),
   // not urgent-again: one contract and its amendments, numbered the way Health does
   sole("Single Emergency Ltd.", "EX510001", 20000, "5/1/2024", "12/31/2024", "h"),
   sole("Single Emergency Ltd.", "EX510001a", 20000, "6/1/2024", "12/31/2024", "h"),
@@ -69,6 +77,8 @@ export const CONTRACTS: Row[] = [
   sole("Single Emergency Ltd.", "EX510001_01", 22000, "8/1/2024", "12/31/2024", "h"),
   // urgent-long
   sole("Lengthy Example LLP", "EX600001", 150000, "5/1/2024", "4/30/2027", "h"),
+  // urgent-long, but one programme: five suppliers with the same end month are one question about the department
+  ...["Alpha", "Beta", "Gamma", "Delta", "Epsilon"].map((n, i) => sole(`${n} Example Aviation Ltd.`, `TS60000${i}`, 90000, "5/1/2024", "10/31/2026", "h", { department: TESTING, contractServices: "Pretend standby" })),
   // never flagged: lawyers, a public body, human services, a non-profit code
   sole("Imaginary Law LLP", "EX700001", 74000, "5/1/2024", "6/1/2024", "j"),
   sole("Imaginary Law LLP", "EX700002", 74000, "6/1/2024", "7/1/2024", "j"),
@@ -77,6 +87,9 @@ export const CONTRACTS: Row[] = [
   // a private person hired directly, and a business that carries its owner's name
   sole(PEOPLE[0], "EX800001", 30000, "5/1/2024", "6/1/2024", "z", { contractServices: "Advice from Zephyrine" }),
   sole(`${PEOPLE[1]} o/a Whimsical Day Home`, "EX810001", 30000, "5/1/2024", "6/1/2024", "g"),
+  // one contract entered twice: the words differ a little, so it is marked and not added up
+  sole("Twice Entered Example Ltd.", "EX830001", 40000, "5/1/2024", "6/1/2024", "g", { contractServices: "Pretend survey of the bridge" }),
+  sole("Twice Entered Example Ltd.", "EX830001", 40000, "5/1/2024", "6/1/2024", "g", { contractServices: "Pretend survey of the bridge." }),
   // an exact repeat, and a row with no readable amount
   sole("Fabricated Software Inc.", "EX100001", 500000, "5/1/2024", "4/30/2025", "z", { contractServices: "Pretend licences", vendorStreet: "1 Pretend Street" }),
   { ...sole("Fabricated Software Inc.", "EX100009", 1, "5/1/2024", "4/30/2025", "g"), contractAmount: "unknown" },
@@ -88,10 +101,56 @@ export const CONTRACTS: Row[] = [
 const FEDERAL_ROWS: Row[] = [
   { procurement_id: "FED-1", vendor_name: "Fabricated Software Inc.", contract_date: "2024-05-01", description_en: "Pretend licences", original_value: "100000", contract_value: "100000", instrument_type: "C", solicitation_procedure: "OB", number_of_bids: "3", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period: "2024-2025-Q1" },
   { procurement_id: "FED-1", vendor_name: "Fabricated Software Inc.", contract_date: "2024-05-01", description_en: "Pretend licences", original_value: "100000", amendment_value: "50000", contract_value: "150000", instrument_type: "A", solicitation_procedure: "OB", number_of_bids: "3", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period: "2024-2025-Q3" },
+  // the same contract, reported again under another spelling of the supplier
+  { procurement_id: "FED-1", vendor_name: "FABRICATED SOFTWARE INC", contract_date: "2024-05-01", description_en: "Pretend licences", original_value: "100000", amendment_value: "50000", contract_value: "150000", instrument_type: "A", solicitation_procedure: "OB", number_of_bids: "3", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period: "2024-2025-Q2" },
   { procurement_id: "FED-2", vendor_name: "Fabricated Software Inc.", contract_date: "2024-05-01", contract_value: "9000000", instrument_type: "SOSA", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period: "2024-2025-Q1" },
 ];
 
-const MLAS = ["Date file created", '"2030-Jan-01 00:00:00 -07:00"', "", '"Constituency Number","Constituency Name","MLA Title","MLA First Name","MLA Middle Names","MLA Last Name","Caucus","Phone Number","Phone Number","Email"', '"01","Nowhere-East (invented)","","Imaginary","","Member","Example Party","555-0100","555-0199","nowhere.east@example.invalid"'].join("\r\n");
+const MLAS = ["Date file created", '"2030-Jan-01 00:00:00 -07:00"', "", '"Constituency Number","Constituency Name","MLA Title","MLA First Name","MLA Middle Names","MLA Last Name","Caucus","Phone Number","Phone Number","Email"', '"01","Nowhere-East (invented)","","Imaginary","","Member","Example Party","555-0100","555-0199","nowhere.east@example.invalid"', '"02","Nowhere-West (invented)","","Fictional","","Member","Example Party","555-0101","","nowhere.west@example.invalid"'].join("\r\n");
+
+/** Supplier payments, the way the Blue Book lists them: a title line, then payee, amount and department. */
+export const PAYMENTS: [string, number, string][] = [
+  ["FABRICATED SOFTWARE INC", 640000.25, EXAMPLES],
+  ["FABRICATED SOFTWARE INC", 20000, TESTING],
+  ["TENDERED & PRETEND ROADS LTD", 1250000, EXAMPLES],
+  [`WHIMSICAL DAY HOME TRADE NAME OF ${PEOPLE[2]}`, 15000, EXAMPLES],
+  [PEOPLE[3], 48000, EXAMPLES],
+  // the way the province lists a program when it withholds who was paid
+  ["COMMUNITY ACCESS SUPPORT PROGRAM", 9000000, EXAMPLES],
+  ["SUNDRY, OTHER VENDORS BELOW $10,000", 33000.5, EXAMPLES],
+];
+
+/** The smallest .xlsx that is still one: a zip, not compressed, holding the text list and one sheet. */
+export function xlsx(rows: (string | number)[][]): Buffer {
+  const texts = [...new Set(rows.flat().filter((c): c is string => typeof c === "string"))];
+  const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const cell = (c: string | number, x: number, y: number) => `<c r="${"ABCD"[x]}${y + 1}"${typeof c === "string" ? ` t="s"><v>${texts.indexOf(c)}` : `><v>${c}`}</v></c>`;
+  const files = {
+    "xl/sharedStrings.xml": `<sst>${texts.map((t) => `<si><t>${escape(t)}</t></si>`).join("")}</sst>`,
+    "xl/worksheets/sheet1.xml": `<worksheet><sheetData>${rows.map((r, y) => `<row r="${y + 1}">${r.map((c, x) => cell(c, x, y)).join("")}</row>`).join("")}</sheetData></worksheet>`,
+  };
+  const [bodies, list]: [Buffer[], Buffer[]] = [[], []];
+  let at = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(name.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt32LE(data.length, 20);
+    entry.writeUInt16LE(name.length, 28);
+    entry.writeUInt32LE(at, 42);
+    bodies.push(local, Buffer.from(name), data);
+    list.push(entry, Buffer.from(name));
+    at += 30 + name.length + data.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(list.length / 2, 10);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...bodies, ...list, end]);
+}
 
 export function writeInventedRecords(dir: string, { before = [] as Row[] } = {}): void {
   mkdirSync(dir, { recursive: true });
@@ -100,6 +159,8 @@ export function writeInventedRecords(dir: string, { before = [] as Row[] } = {})
   write("ab-sole-source.csv", csv(SOLE, [...before, ...CONTRACTS]));
   write("ca-contracts-alberta.csv", csv(FEDERAL, FEDERAL_ROWS));
   write("ab-mlas.csv", MLAS);
+  const period = "For The Year Ended March 31, 2026";
+  writeFileSync(path.join(dir, "ab-paid-2025-26.xlsx"), xlsx([["Pretend payments"], ["Reporting Period", "Payee Name", "Amount", "Department"], ...PAYMENTS.map(([payee, amount, department]) => [period, payee, amount, department])]));
 }
 
 export const inventedContract = sole;

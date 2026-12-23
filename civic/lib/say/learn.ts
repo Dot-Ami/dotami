@@ -75,6 +75,7 @@ export const WHO_DECIDES: { about: string; decides: string; ask: string }[] = [
   { about: "Hospitals, schools, highways, provincial grants", decides: "The provincial government", ask: "Your MLA, then the minister" },
   { about: "Local roads, transit, zoning, police budgets, property tax", decides: "Your town, city or county council", ask: "Your councillor, then a council meeting" },
   { about: "The army, employment insurance, immigration, federal contracts", decides: "The federal government", ask: "Your member of Parliament" },
-  { about: "What is taught, school closures, school buses", decides: "Your school board, inside provincial rules", ask: "Your trustee" },
+  { about: "What is taught (the curriculum)", decides: "The provincial government", ask: "Your MLA, then the education minister" },
+  { about: "School closures, buses, how a school is run", decides: "Your school board, inside provincial rules", ask: "Your trustee" },
   { about: "What a private company does with its own money", decides: "The company, inside the law", ask: "The company, or the body that regulates it" },
 ];

@@ -7,7 +7,7 @@ import { Caution } from "@/components/caution";
 import { ContractTable } from "@/components/contract-table";
 import { OpinionBox } from "@/components/opinion-box";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
-import { isBuilt, organisation, yearLabel } from "@/lib/money/queries";
+import { isBuilt, organisation, paidYears, yearLabel } from "@/lib/money/queries";
 import { RULES, dollars } from "@/lib/money/rules";
 import { mlaLetter } from "@/lib/say/letters";
 
@@ -23,7 +23,8 @@ export default async function OrganisationPage({ params }: Params) {
   if (!org) notFound();
   const totals = [
     { label: "Alberta grants since 2014", cents: org.grants_cents, note: "Money to run something, paid by a department." },
-    { label: "Alberta contracts given without competition since 2015", cents: org.sole_cents, note: `${org.sole_count} row${org.sole_count === 1 ? "" : "s"} on the province's list, amendments included. Contracts won in a competition aren't on it.` },
+    { label: "Alberta contracts given without competition, published since 2015", cents: org.sole_cents, note: `${org.sole_count} row${org.sole_count === 1 ? "" : "s"} on the province's list, amendments included. Contract values, often over several years, not what was paid. Contracts won in a competition aren't on it.` },
+    { label: `Paid by Alberta departments since ${paidYears().at(-1)}`, cents: org.paid_cents, note: "For services, supplies and building work, tendered or not. It can include payments on the contracts beside it." },
     { label: "Federal contracts, latest value", cents: org.federal_cents, note: "For suppliers with an Alberta address. A ceiling, not what was paid." },
   ].filter((t) => t.cents !== 0);
   const other = org.spellings.filter((s) => s.name.toUpperCase() !== org.name.toUpperCase());
@@ -38,7 +39,7 @@ export default async function OrganisationPage({ params }: Params) {
         </p>
       </header>
 
-      <dl className="grid gap-4 sm:grid-cols-3">
+      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {totals.map((t) => (
           <div key={t.label} className="rounded border border-line bg-card p-4">
             <dt className="text-sm text-muted">{t.label}</dt>
@@ -47,11 +48,15 @@ export default async function OrganisationPage({ params }: Params) {
           </div>
         ))}
       </dl>
-      <p className="text-sm text-muted">{totals.length > 1 && "Different kinds of record, so don't add them together. "}Being paid public money isn&rsquo;t a sign of anything wrong.</p>
+      <p className="text-sm text-muted">{org.grants_cents < 0 && "More was corrected or returned than paid in these records. "}{totals.length > 1 && "These lists overlap, so don't add them together. "}Being paid public money isn&rsquo;t a sign of anything wrong.</p>
 
-      <Caution issues={org.cautions}>We left it out of this organisation&rsquo;s total.</Caution>
+      <Caution issues={org.cautions.filter((k) => k.leftOut)}>We left it out of this organisation&rsquo;s total.</Caution>
 
-      <OpinionBox id={`org:${org.slug}`} subject={`public money to ${org.name}`} letter={mlaLetter({ subject: `public money paid to ${org.name}`, amount: totals.map((t) => `${dollars(t.cents)} (${t.label.toLowerCase()})`).join(", "), detail: org.grants[0] ? `Most of the grants came from ${org.grants[0].ministry}, under ${org.grants[0].program}.` : "" })} />
+      {org.person_named ? (
+        <p className="text-sm">This firm is named after a person, so we don&rsquo;t ask for opinions about it here. If you want to question the choice to pay it, ask the department.</p>
+      ) : (
+      <OpinionBox id={`org:${org.slug}`} subject={`public money to ${org.name}`} letter={mlaLetter({ subject: `public money and contracts for ${org.name}`, amount: totals.map((t) => `${dollars(t.cents)} (${t.label.toLowerCase()})`).join(", "), detail: org.grants[0] ? `Most of the grants came from ${org.grants[0].ministry}, under ${org.grants[0].program}.` : "" })} />
+      )}
 
       {org.leads.length > 0 && (
         <section>
@@ -70,7 +75,7 @@ export default async function OrganisationPage({ params }: Params) {
       {org.perYear.some((y) => y.grants !== 0) && (
         <section>
           <h2 className="text-xl font-semibold">Alberta grants by year</h2>
-          <Bars caption="" unit="Dollars" bars={org.perYear.map((y) => ({ label: `${yearLabel(y.year)}${org.cautions.some((k) => k.year === y.year) ? " (reads too high)" : ""}`, value: y.grants, shown: dollars(y.grants) }))} />
+          <Bars caption="" unit="Dollars" bars={everyYear(org.perYear).map((y) => ({ label: `${yearLabel(y.year)}${org.cautions.some((k) => k.year === y.year && k.leftOut) ? " (reads too high)" : ""}`, value: y.grants, shown: dollars(y.grants) }))} />
         </section>
       )}
 
@@ -113,6 +118,15 @@ export default async function OrganisationPage({ params }: Params) {
           <h2 className="text-xl font-semibold">Alberta contracts given without competition</h2>
           <ContractTable rows={org.contracts} />
           {org.sole_count > org.contracts.length && <p className="text-sm text-muted">The newest {org.contracts.length} of {org.sole_count}.</p>}
+        </section>
+      )}
+
+      {org.paid.length > 0 && (
+        <section>
+          <h2 className="text-xl font-semibold">What Alberta departments paid it</h2>
+          <p className="text-sm text-muted">From the Blue Book, the province&rsquo;s own list of who it paid. The list gives no reason for a payment, and leaves out grants and any supplier a department paid less than $10,000 that year.{/in trust/i.test(org.name) && " “In trust” means the firm was holding the money for someone else."}</p>
+          <Table heads={["Year", "Department"]} rows={org.paid.slice(0, 60).map((p) => [yearLabel(p.year), p.buyer, dollars(p.cents)])} />
+          {org.paid.length > 60 && <p className="text-sm text-muted">The newest 60 of {org.paid.length}.</p>}
         </section>
       )}
 
@@ -178,6 +192,43 @@ export default async function OrganisationPage({ params }: Params) {
           </details>
         )}
       </section>
+    </div>
+  );
+}
+
+/** The years between the first and last grant, with the empty ones in, so a gap shows as a gap. */
+function everyYear(rows: { year: number; grants: number }[]) {
+  const paid = rows.filter((r) => r.grants !== 0).map((r) => r.year);
+  const first = Math.min(...paid);
+  return Array.from({ length: Math.max(...paid) - first + 1 }, (_, i) => ({ year: first + i, grants: rows.find((r) => r.year === first + i)?.grants ?? 0 }));
+}
+
+function Table({ heads, rows }: { heads: string[]; rows: string[][] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full max-w-3xl text-sm">
+        <thead>
+          <tr className="border-b border-line text-left">
+            {heads.map((h) => (
+              <th key={h} className="py-2 pr-3">
+                {h}
+              </th>
+            ))}
+            <th className="py-2 text-right">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.join("|")} className="border-b border-line/60 align-top">
+              {r.map((cell, i) => (
+                <td key={i} className={i === r.length - 1 ? "whitespace-nowrap py-1.5 text-right tabular-nums" : "py-1.5 pr-3"}>
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

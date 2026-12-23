@@ -14,6 +14,8 @@ describe("the content check blocks doxxing and accusations stated as fact", () =
   it("where someone lives", () => {
     expect(kinds("she lives at the corner house")).toContain("personal-details");
     expect(kinds("go to 42 Maple Crescent")).toContain("street-address");
+    expect(kinds("go to 10235 101 Street")).toContain("street-address");
+    expect(kinds("their code is T0T 0T0")).toContain("street-address");
   });
 
   it("wrongdoing stated as fact", () => {

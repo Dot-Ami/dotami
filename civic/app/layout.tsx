@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 
+import { ClearButton } from "@/components/clear-button";
 import { SiteNav } from "@/components/site-nav";
 
 import "./globals.css";
@@ -41,6 +42,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <p>
             Not legal advice. A pattern here is a question, never proof that anyone did wrong. <Link href="/data">Where the numbers come from</Link>
           </p>
+          <ClearButton />
         </footer>
       </body>
     </html>

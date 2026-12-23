@@ -1,5 +1,5 @@
 import type { RuleId } from "./leads.ts";
-import { RULES } from "./rules.ts";
+import { COORDINATORS, FORMER, LIST_KEEPER, RULES, isFormer } from "./rules.ts";
 
 /**
  * How to take a question further, one public record at a time, and what to try when a door shuts.
@@ -28,8 +28,14 @@ export interface CaseFacts {
   vendor: string;
   numbers: string[];
   years: string;
-  about: "vendor" | "department";
+  /** "department": about how it buys, not about one supplier. "everyone": about all departments at once. */
+  about: "vendor" | "department" | "everyone";
+  /** The supplier is a small firm that carries a person's name. Then no step looks into the firm itself. */
+  hidden?: boolean;
 }
+
+/** Who answers, and holds the records. */
+const holder = (facts: CaseFacts) => (facts.about === "everyone" ? LIST_KEEPER : facts.buyer);
 
 export function nextSteps(facts: CaseFacts): Step[] {
   const rule = RULES[facts.rule];
@@ -39,7 +45,7 @@ export function nextSteps(facts: CaseFacts): Step[] {
       id: "row",
       title: "Check the government's own record first",
       how: `Open the province's table and find ${facts.about === "vendor" ? `${facts.vendor} under ${facts.buyer}` : "the contracts listed below"}. Our copy can be out of date, and a correction may already be there.`,
-      settles: { clears: facts.about === "vendor" ? "The record has been corrected, or we joined two organisations that aren't the same." : "The records have been corrected, and the bunching is gone.", deepens: "It says what we say it says." },
+      settles: { clears: facts.about === "vendor" ? "The record has been corrected, or we joined two organisations that aren't the same." : "The records have been corrected, and the pattern is gone.", deepens: "It says what we say it says." },
       cost: "Free, ten minutes",
       link: { label: "Sole-source contracts table", url: "https://www.alberta.ca/sole-source-contracts-disclosure-table" },
       ifStuck: ["If the row has gone, note the date. Ask the department why it was removed: a removed row is a record too."],
@@ -51,12 +57,12 @@ export function nextSteps(facts: CaseFacts): Step[] {
       settles: { clears: "They give a reason you can check.", deepens: "The answer doesn't match the record, or none comes." },
       cost: "Free",
       link: { label: "Alberta government contacts", url: "https://www.alberta.ca/contact" },
-      ifStuck: ["Ask your MLA to put the same question to the minister. MLAs get answers that residents don't.", "Ask the vendor too. They often know the history better than anyone, and they deserve the chance to answer."],
+      ifStuck: ["Ask your MLA to put the same question to the minister. MLAs get answers that residents don't.", ...(facts.about === "vendor" && !facts.hidden ? ["Ask the supplier too. They often know the history better than anyone, and they deserve the chance to answer."] : [])],
     },
     {
       id: "request",
       title: "Request the file behind the decision",
-      how: `Under the Access to Information Act, ask ${facts.about === "vendor" ? facts.buyer : "Treasury Board and Finance"} for: ${rule.ask.map((a) => a[0].toLowerCase() + a.slice(1).replace(/\.$/, "")).join("; ")}.`,
+      how: `Under the Access to Information Act, ask ${holder(facts)} for: ${rule.ask.map((a) => a[0].toLowerCase() + a.slice(1).replace(/\.$/, "")).join("; ")}.${facts.about === "everyone" ? " Each department keeps its own contract files, so a question about one contract goes to that department. Guidance to all of them may sit with the Strategic Procurement Office in Executive Council." : ""}${isFormer(facts.buyer) ? ` ${FORMER}` : ""}`,
       settles: { clears: "The justification was written at the time and holds up.", deepens: "There is no justification, or it was written afterwards." },
       cost: "$25, 30 business days",
       link: { label: "Make an access request", url: "https://www.alberta.ca/access-to-information-requests" },
@@ -64,7 +70,8 @@ export function nextSteps(facts: CaseFacts): Step[] {
         "“No records”: ask for the retention schedule that let them be destroyed, and for the invoices and payment records, which are kept longest.",
         "Blacked out: ask for a review by the Information and Privacy Commissioner within 60 business days. It's free.",
         "Too expensive: narrow it to one contract and one month around its start date.",
-        "Too slow: file it as a continuing request ($50), so later records come to you.",
+        "Too slow: no answer in 30 business days, or by the new date they gave you, counts as a refusal. Try once to settle it with them, then ask the Information and Privacy Commissioner for a review. It's free, so don't wait.",
+        `Nobody knows who has the file: the ${COORDINATORS.label} (${COORDINATORS.url.replace("https://", "")}) lists who to ask at each public body.`,
       ],
     },
   ];
@@ -77,9 +84,11 @@ export function nextSteps(facts: CaseFacts): Step[] {
       settles: { clears: "There was a competition, and this continues it.", deepens: "There is no trace of one." },
       cost: "Free, half an hour",
       link: { label: "Alberta Purchasing Connection", url: "https://purchasing.alberta.ca/" },
-      ifStuck: ["Old postings drop off. Search the vendor's name with the words “award” and the department on a general search engine, and in the Internet Archive.", "Ask the department for the posting number."],
+      ifStuck: [facts.hidden ? "Old postings drop off. Ask the department for the posting number." : "Old postings drop off. Search the supplier's name with “award” and the department on a general search engine, and in the Internet Archive.", ...(facts.hidden ? [] : ["Ask the department for the posting number."])],
     },
     );
+  }
+  if (facts.about === "vendor" && !facts.hidden) {
     steps.push(
       {
         id: "registry",
@@ -107,10 +116,10 @@ export function nextSteps(facts: CaseFacts): Step[] {
         id: "donations",
         title: "Check organisation donations",
         how: `Search ${facts.vendor} in Elections Alberta's contributor search. Companies could give to parties until 2015 and again since July 4, 2025. Look up the organisation, not its staff.`,
-        settles: { clears: "Nothing recorded, or amounts and dates with no connection.", deepens: "A donation close in time to the contract. That is still legal for most companies." },
+        settles: { clears: "Nothing over $250 recorded, or amounts and dates with no connection.", deepens: "A donation close in time to the contract. That is still legal for most companies." },
         cost: "Free",
         link: { label: "Elections Alberta contributor search", url: "https://efpublic.elections.ab.ca/efContributorSearch.cfm?MID=CT" },
-        ifStuck: ["Names are as filed and often misspelled. Try the numbered company and the trade name."],
+        ifStuck: ["Names are as filed and often misspelled. Try the numbered company and the trade name.", "Gifts of $250 or less aren't listed by name."],
       },
     );
   }
@@ -118,7 +127,7 @@ export function nextSteps(facts: CaseFacts): Step[] {
     {
       id: "audit",
       title: "See whether an auditor has been here",
-      how: `Search the Auditor General's reports for ${facts.about === "vendor" ? facts.buyer : "sole-sourcing"}, and its list of recommendations not yet carried out.`,
+      how: `Search the Auditor General's reports for ${facts.about === "everyone" ? "sole-sourcing" : facts.buyer}, and its list of recommendations not yet carried out.`,
       settles: { clears: "It was looked at and explained.", deepens: "The same weakness was found before and not fixed." },
       cost: "Free",
       link: { label: "Auditor General: recommendations", url: "https://www.oag.ab.ca/news-section/recommendations-to-government/" },
@@ -140,9 +149,14 @@ export function nextSteps(facts: CaseFacts): Step[] {
 /** A starting text for the access request. The person edits and sends it; nothing is sent from here. */
 export function requestDraft(facts: CaseFacts): string {
   const rule = RULES[facts.rule];
-  const about = facts.about === "vendor" ? `contracts between ${facts.buyer} and ${facts.vendor}` : "new sole-source service contracts valued from $70,000 to $80,000";
+  const about = {
+    vendor: `contracts between ${facts.buyer} and ${facts.vendor}`,
+    department: facts.rule === "under-the-line" ? "new sole-source service contracts valued from $70,000 to $80,000" : "sole-source service contracts given as an unforeseeable situation of urgency (reason h)",
+    everyone: "guidance to departments on sole-source service contracts valued from $70,000 to $80,000",
+  }[facts.about];
   return [
-    `To: Access to Information office, ${facts.about === "vendor" ? facts.buyer : "Treasury Board and Finance"}`,
+    `To: Access to Information office, ${holder(facts)}`,
+    ...(isFormer(facts.buyer) ? ["[This department has since been renamed or split up. Look up who holds its files now, and address it to them.]"] : []),
     "",
     `Under the Access to Information Act, I request records about ${about}, for ${facts.years}.`,
     ...(facts.numbers.length ? ["", `Contract numbers: ${facts.numbers.slice(0, 20).join(", ")}.`] : []),

@@ -25,13 +25,16 @@ export interface Office {
 const read = (title: string, url: string, quote?: string): Citation => ({ title, url, quote, seen: "page", on: CHECKED_ON });
 const searched = (title: string, url: string, quote?: string): Citation => ({ title, url, quote, seen: "search", on: CHECKED_ON });
 
+const CHILD = "https://www.alberta.ca/report-child-abuse";
+const POLICE_COMPLAINTS = "https://www.alberta.ca/policing-complaints-appeals-and-compliments";
+
 /** People in danger or being exploited. Shown first, alone, with nothing to fill in. */
-export const URGENT: { name: string; when: string; phone?: string; url?: string; note?: string }[] = [
-  { name: "Call", when: "Anyone is in danger right now", phone: "911" },
-  { name: "Your local police, or the RCMP at 310-RCMP", when: "A crime has happened, whoever did it", phone: "310-7267", note: "Say you have information about a sexual offence or exploitation and ask for that unit. You can go with someone you trust." },
-  { name: "Child Intervention, Alberta", when: "You think a child is being hurt or is at risk", phone: "1-800-638-0715", note: "Open day and night. You can stay anonymous. In Alberta, reporting this is the law." },
-  { name: "Cybertip.ca", when: "Sexual exploitation of a child online", url: "https://cybertip.ca/en/report/", note: "Report the address you saw. Never search for, save or share such material: that is a crime, even to help." },
-  { name: "Canadian Human Trafficking Hotline", when: "Someone may be trafficked, or you are", phone: "1-833-900-1010", note: "Confidential, day and night, in many languages." },
+export const URGENT: { name: string; when: string; phone?: string; url?: string; note?: string; citations: Citation[] }[] = [
+  { name: "Call", when: "Anyone is in danger right now", phone: "911", citations: [read("Report child abuse, neglect or exploitation", CHILD)] },
+  { name: "Your local police, or the RCMP at 310-RCMP", when: "A crime has happened, whoever did it", phone: "310-7267", note: "Say you have information about a sexual offence or exploitation and ask for that unit. You can go with someone you trust.", citations: [searched("RCMP in Alberta: how to report", "https://rcmp.ca/en/alberta/reporting-crime")] },
+  { name: "Child Intervention, Alberta", when: "You think a child is being hurt or is at risk", phone: "1-800-638-0715", note: "Open day and night. You may wait in a queue, and calls are recorded. You can stay anonymous. In Alberta, reporting this is the law.", citations: [read("Report child abuse, neglect or exploitation", CHILD, "You will be placed in a queue and informed that calls are recorded")] },
+  { name: "Cybertip.ca", when: "Sexual exploitation of a child online", url: "https://cybertip.ca/en/report/", note: "Report the address you saw. Never search for, save or share such material: that is a crime, even to help.", citations: [searched("Cybertip.ca, report", "https://cybertip.ca/en/report/")] },
+  { name: "Canadian Human Trafficking Hotline", when: "Someone may be trafficked, or you are", phone: "1-833-900-1010", note: "Confidential, day and night, in many languages.", citations: [searched("Canadian Human Trafficking Hotline", "https://www.canadianhumantraffickinghotline.ca/")] },
 ];
 
 /** What makes a report useful, whoever it goes to. */
@@ -40,8 +43,11 @@ export const HOW_TO_REPORT = [
   "Keep originals: messages, emails, receipts. Copy them, and don't edit, crop or rename the originals.",
   "Don't confront the person, go undercover or set traps. It can put you in danger and ruin the case.",
   "Don't post it. A name online can warn someone guilty, wreck someone innocent and change what witnesses remember. In Alberta it can also get you sued.",
-  "Get a file number and the officer's name. If nothing happens, ask for a supervisor, then the police force's complaints office.",
+  "Get a file number and the officer's name. If nothing happens, ask for a supervisor. After that, complaints about municipal and First Nations police go to the Police Review Commission. For the RCMP, go to the detachment or the Civilian Review and Complaints Commission. Complain within a year.",
 ];
+
+/** Where the line on police complaints comes from. */
+export const COMPLAINTS_SOURCE: Citation = read("Policing complaints, appeals and compliments", POLICE_COMPLAINTS, "generally be submitted within one year");
 
 export const OFFICES: Office[] = [
   {
@@ -60,7 +66,7 @@ export const OFFICES: Office[] = [
     handles: "Wrongdoing inside the provincial public sector: breaking the law, danger to people or the environment, gross mismanagement of public money.",
     anonymous: "The office may accept it.",
     bring: "What happened, where, when, and any document that shows it.",
-    notes: ["Made for public employees, who are protected from being punished for speaking up. The office may also take a complaint from the public, but doesn't have to.", "It may turn away things discovered more than two years earlier. It passes crimes to police."],
+    notes: ["Made for public employees. Protection from being punished starts when an employee takes it to their supervisor, the Designated Officer or the Commissioner, not when they tell anyone else. The office may also take a complaint from the public, but doesn't have to.", "It may turn away things discovered more than two years earlier. It passes crimes to police."],
     contact: [{ label: "Public Interest Commissioner", url: "https://yourvoiceprotected.ca/" }, { label: "Whistleblower protection (Government of Alberta)", url: "https://www.alberta.ca/public-sector-whistleblower-protection" }],
     citations: [read("Public sector whistleblower protection", "https://www.alberta.ca/public-sector-whistleblower-protection", "investigate disclosures of wrongdoing and complaints of reprisals made by employees to whom the act applies"), searched("Public Interest Commissioner, questions", "https://yourvoiceprotected.ca/faq/")],
   },

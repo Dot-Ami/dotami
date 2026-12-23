@@ -1,19 +1,51 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { summarise, toMarkdown } from "../lib/money/case.ts";
 import { CsvParser, cents, isoDate } from "../lib/money/csv.ts";
-import { binomialTail } from "../lib/money/leads.ts";
+import { type Contract, binomialTail, findLeads } from "../lib/money/leads.ts";
 import { named, neverSame, separateBodies } from "../lib/money/match.ts";
-import { displayName, nameParts } from "../lib/money/names.ts";
+import { displayName, nameParts, schoolBoard, tokens } from "../lib/money/names.ts";
 import { nextSteps, requestDraft, type CaseFacts } from "../lib/money/next-steps.ts";
 import { KindModel, namedAfterPerson, saysOrganisation, withoutPerson } from "../lib/money/recipient-kind.ts";
-import { RULES, dollars, questionFor } from "../lib/money/rules.ts";
+import { PersonWords, carriesPersonsName, mayName, storedDescription, storedName, storedNumber, withoutAddress } from "../lib/money/private.ts";
+import { RULES, contextFor, dollars, isFormer, ordinaryFor, questionFor } from "../lib/money/rules.ts";
 import { checkText } from "../lib/rules/moderation.ts";
 import { departmentLetter, mlaLetter } from "../lib/say/letters.ts";
-import { contractNumber, fiscalYear, followsOn, ministryName } from "../pipeline/build.ts";
+import { contractNumber, fiscalYear, oneLanguage, followsOn, ministryName, Ministries } from "../pipeline/build.ts";
+
+import { readXlsx } from "../lib/money/xlsx.ts";
+import { xlsx } from "./helpers/invented-records.ts";
+
+describe("two languages run together", () => {
+  it("keeps the first name, and leaves other names alone", () => {
+    expect(oneLanguage("PRETEND CANADA LIMITEDPRETEND CANADA LIMITEE")).toBe("PRETEND CANADA LIMITED");
+    expect(oneLanguage("IMAGINARY INC.IMAGINARY CANADA INC.")).toBe("IMAGINARY INC.");
+    expect(oneLanguage("MADE UP WORKS INC.MADE UP TRAVAUX INC.")).toBe("MADE UP WORKS INC.");
+    expect(oneLanguage("PRETEND FOUNDATION OF PRETEND TOWN")).toBe("PRETEND FOUNDATION OF PRETEND TOWN");
+  });
+});
+
+describe("reading a spreadsheet", () => {
+  const read = (rows: (string | number)[][]) => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), "civic-xlsx-")), "a.xlsx");
+    writeFileSync(file, xlsx(rows));
+    try {
+      return readXlsx(file);
+    } finally {
+      rmSync(path.dirname(file), { recursive: true });
+    }
+  };
+  it("gives back every cell in its column, with marks like & as they were", () => {
+    expect(read([["Payee Name", "Amount"], ["PRETEND & SONS <TEST>", 12.5], ["", 3]])).toEqual([["Payee Name", "Amount"], ["PRETEND & SONS <TEST>", "12.5"], ["", "3"]]);
+  });
+  it("refuses a file that isn't one", () => {
+    expect(() => readXlsx(import.meta.filename)).toThrow(/not a zip/);
+  });
+});
 
 describe("reading the files", () => {
   it("handles commas, quotes and line breaks inside a cell, split anywhere", () => {
@@ -32,6 +64,10 @@ describe("reading the files", () => {
   it("names years and ministries one way", () => {
     expect([fiscalYear("2026 - 2027"), fiscalYear("2015"), fiscalYear("")]).toEqual([2026, 2015, null]);
     expect(ministryName("JOBS, ECONOMY & TRADE")).toBe("Jobs, Economy and Trade");
+    expect(ministryName('"PRETEND,EXAMPLES AND TESTS')).toBe("Pretend, Examples and Tests");
+    const ministries = new Ministries();
+    for (const name of ["PRETEND,EXAMPLESANDTESTS", "Pretend, Examples and Tests"]) ministries.learn(name);
+    expect(ministries.name("PRETEND,EXAMPLESANDTESTS")).toBe("Pretend, Examples and Tests");
   });
 });
 
@@ -42,6 +78,7 @@ describe("contract numbers", () => {
     ["ACS264533(a) CW2251440", "ACS264533", true],
     ["037488a", "037488", true],
     ["C11151/Amend 1", "C11151", true],
+    ["F17-051-A02", "F17051", true],
     ["C17152", "C17152", false],
     ["352010 (direct pay)", "352010DIRECTPAY", false],
     ["N/A", null, false],
@@ -91,7 +128,17 @@ describe("names", () => {
     expect(withoutPerson("Whimsical Day Home Trade Name of Tobias Wimplethorpe", null)).toBe("Whimsical Day Home");
     expect(withoutPerson("Tobias Wimplethorpe o/a Whimsical Wonders", null)).toBe("Whimsical Wonders");
     expect(withoutPerson("Pretend Fund c/o Tobias Wimplethorpe", null)).toBe("Pretend Fund");
+    expect(withoutPerson("Pretend Pipers (Canada) LLP", null)).toBe("Pretend Pipers (Canada) LLP");
+    expect(withoutPerson("Whimsical Wonders Ltd. (Tobias Wimplethorpe)", null)).toBe("Whimsical Wonders Ltd.");
     expect(withoutPerson("123456 Alberta Ltd. o/a Pretend Cleaning Services", null)).toBe("123456 Alberta Ltd. o/a Pretend Cleaning Services");
+  });
+  it("knows a school board by its old name, its new one and the cut-off one, and keeps the Catholic one apart", () => {
+    const board = (name: string) => schoolBoard(tokens(name).filter((w) => w !== "THE" && w !== "OF"))?.join(" ");
+    expect(board("Nowhere School District No. 19")).toBe("NOWHERE SCHOOL DIVISION");
+    expect(board("The Nowhere School Division")).toBe("NOWHERE SCHOOL DIVISION");
+    expect(board("The Board of Trustees of the Nowhere Roman Catholic Separate School Division")).toBe("NOWHERE CATHOLIC SCHOOL DIVISION");
+    expect(board("The Nowhere Roman Catholic Sep")).toBe("NOWHERE CATHOLIC SCHOOL DIVISION");
+    expect(board("Nowhere School Parents Association")).toBeUndefined();
   });
   it("spots a firm named after a person", () => {
     const first = "ZEPHYRINE TOBIAS MARGOLOTTA OSWIN PERPETUA LUDOVIC".split(" ");
@@ -105,6 +152,57 @@ describe("names", () => {
   });
 });
 
+describe("what may be stored", () => {
+  const people = Array.from({ length: 60 }, (_, i) => `${i % 2 ? "TOBIAS" : "ZEPHYRINE"} ${["QUILLFEATHER", "WIMPLETHORPE", "PENNYWHISK"][i % 3]}`);
+  const judge = { model: null, words: new PersonWords([...people, ...people], ["PRAIRIE PAVING LTD"]) };
+  const allowed = (raw: string) => mayName(raw, storedName(raw, null), saysOrganisation(storedName(raw, null)), false, judge);
+
+  it("money held for someone doesn't name them, but may name an organisation", () => {
+    expect(allowed("PRETEND LAW LLP IN TRUST FOR TOBIAS WIMPLETHORPE")).toBe(false);
+    expect(allowed("PRETEND LAW LLP IN TRUST")).toBe(true);
+    expect(allowed("PRETEND LAW LLP IN TRUST FOR INVENTED LEARNING SOCIETY")).toBe(true);
+  });
+  it("a trade word beside a full name isn't enough to make it an organisation", () => {
+    expect(allowed("TOBIAS WIMPLETHORPE CONSULTING")).toBe(false);
+    expect(allowed("DR ZEPHYRINE QUILLFEATHER CLINIC")).toBe(false);
+    expect(allowed("PRAIRIE PAVING LTD")).toBe(true);
+  });
+  it("takes out street addresses, postal codes and phone numbers, and leaves names with numbers in them", () => {
+    expect(withoutAddress("PRETEND SHOES - 10235 101 STREET NW")).toBe("PRETEND SHOES");
+    expect(withoutAddress("PRETEND SHOES (204 18 AVE N - NOWHERE)")).toBe("PRETEND SHOES");
+    expect(withoutAddress("PRETEND SHOES T0T 0T0")).toBe("PRETEND SHOES");
+    expect(withoutAddress("(555) 555-0100")).toBe("");
+    expect(withoutAddress("124 STREET BUSINESS ASSOCIATION")).toBe("124 STREET BUSINESS ASSOCIATION");
+    expect(withoutAddress("PRETEND LEGION BRANCH 271 ST ALBERT")).toBe("PRETEND LEGION BRANCH 271 ST ALBERT");
+  });
+  it("a description never names a person, a lawsuit or a phone number", () => {
+    expect(storedDescription("Advice from Tobias Wimplethorpe", "g", judge)).toMatch(/^Not shown here/);
+    expect(storedDescription("Smithereen v. The Province", "j", judge)).toMatch(/^Legal services/);
+    expect(storedDescription("Fatality Inquiry", "j", judge)).toBe("Fatality Inquiry");
+    expect(storedDescription("Pretend line, call 555-555-0100", "g", judge)).toBe("Pretend line, call (phone number)");
+  });
+  it("a contract number gives away neither a withheld name nor a phone number", () => {
+    expect(storedNumber("2016QUILLFEATHER01", "Zephyrine Quillfeather", true)).toBe("2016…01");
+    expect(storedNumber("555-555-0100", "Pretend Ltd.", false)).toBe("(not shown: a phone number)");
+    expect(storedNumber("EX100001", "Pretend Ltd.", false)).toBe("EX100001");
+  });
+  it("a society or a village called after someone isn't one person", () => {
+    expect(carriesPersonsName("Tobias Wimplethorpe Consulting Ltd.", judge)).toBe(true);
+    expect(carriesPersonsName("Tobias Wimplethorpe Memorial Society", judge)).toBe(false);
+    expect(carriesPersonsName("Summer Village of Tobias Wimplethorpe", judge)).toBe(false);
+  });
+});
+
+describe("the split test leaves alone what the file itself explains", () => {
+  const contract = (n: number, over: Partial<Contract> = {}): Contract => ({ id: n, row: n + 1, number: `EX${n}`, base: `EX${n}00`, amendment: false, followOn: false, buyer: "Examples", orgId: 1, vendor: "Pretend Ltd.", city: null, start: `2024-06-0${n}`, end: "2024-12-31", cents: 50_000_00, services: "Pretend network line", reason: "g", year: 2024, humanServices: false, ...over });
+  const splits = (...list: Contract[]) => findLeads(list).filter((l) => l.rule === "split").length;
+  it("finds two parts of one job", () => expect(splits(contract(1), contract(2))).toBe(1));
+  it("not when the reasons given differ", () => expect(splits(contract(1), contract(2, { reason: "h" }))).toBe(0));
+  it("not when each line has its own site ID", () => expect(splits(contract(1, { services: "Pretend network line UID1001" }), contract(2, { services: "Pretend network line UID1002" }))).toBe(0));
+  it("not beside an open contract over the line for the same work", () => expect(splits(contract(1), contract(2), contract(3, { cents: 90_000_00 }))).toBe(0));
+  it("not when one is probably the other entered twice", () => expect(splits(contract(1), contract(2, { repeat: true }))).toBe(0));
+});
+
 it("works out the odds of a lopsided split", () => {
   expect(binomialTail(0, 10, 0.5)).toBeCloseTo(1);
   expect(binomialTail(10, 10, 0.5)).toBeCloseTo(1 / 1024);
@@ -114,7 +212,7 @@ it("works out the odds of a lopsided split", () => {
 describe("what the app says about a pattern", () => {
   const rules = Object.values(RULES);
   const facts = (rule: CaseFacts["rule"]): CaseFacts => ({ rule, buyer: "Examples", vendor: "Pretend Ltd.", numbers: ["EX100001"], years: "2024-25", about: rule === "under-the-line" ? "department" : "vendor" });
-  const lead = { buyer: "Examples", cents: 90_000_00, yearFrom: 2024, yearTo: 2024, facts: { count: 2, originalCents: 60_000_00, addedCents: 90_000_00, days: 700, below: 20, above: 2 } };
+  const lead = { buyer: "Examples", cents: 90_000_00, yearFrom: 2024, yearTo: 2024, facts: { count: 2, originalCents: 60_000_00, addedCents: 90_000_00, days: 700, below: 20, above: 2, occasions: 3 } };
 
   it("every rule has its test, ordinary reasons, records to ask for and a source", () => {
     for (const r of rules) {
@@ -160,6 +258,29 @@ describe("what the app says about a pattern", () => {
     expect(text).toContain("not a finding that anyone did wrong");
     for (const reason of RULES.split.ordinary) expect(text).toContain(reason);
     expect(text).toContain("They sent the file.");
+  });
+  it("a register search never counts as an answer or as something unexplained", () => {
+    const steps = nextSteps(facts("split"));
+    expect(summarise(steps, { lobbying: { state: "deepens", note: "" }, donations: { state: "deepens", note: "" }, registry: { state: "deepens", note: "" } })).toMatch(/^So far: 3 dates for the timeline\. Next:/);
+    expect(summarise(steps, { lobbying: { state: "clears", note: "" } })).toMatch(/1 search found nothing/);
+  });
+  it("no step looks into a small firm that carries its owner's name", () => {
+    const steps = nextSteps({ ...facts("split"), vendor: "a small firm", hidden: true });
+    expect(steps.map((s) => s.id)).toEqual(["row", "tender", "ask", "request", "audit", "hand-over"]);
+  });
+  it("a question about every department goes to the one that keeps the list", () => {
+    expect(requestDraft({ ...facts("under-the-line"), about: "everyone" })).toContain("To: Access to Information office, Service Alberta and Red Tape Reduction");
+  });
+  it("says so when a department no longer exists", () => {
+    expect([isFormer("Health"), isFormer("Municipal Affairs"), isFormer("All departments together")]).toEqual([true, false, false]);
+    expect(requestDraft({ ...facts("split"), buyer: "Health" })).toContain("renamed or split up");
+  });
+  it("adds an ordinary reason only when the rows support it", () => {
+    const rows = (reason: string) => [{ buyer: "Examples", number: "1", start: "2024-01-01", reason }];
+    expect(ordinaryFor("split", rows("g"))[0]).toMatch(/already claimed an exception/);
+    expect(ordinaryFor("split", rows("z"))).toEqual(RULES.split.ordinary);
+    expect(contextFor([{ buyer: "Municipal Affairs", number: "AEM0000", start: "2016-05-10", reason: "z" }])).toMatch(/wildfire/);
+    expect(contextFor(rows("z"))).toBeNull();
   });
   it("writes money the way people say it", () => {
     expect([dollars(74_550_00), dollars(1_234_567_00), dollars(50_162_000_000_00), dollars(-5_00), dollars(999_999_999_00)]).toEqual(["$74,550", "$1.23 million", "$50.2 billion", "−$5", "$1 billion"]);
