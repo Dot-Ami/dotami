@@ -1,0 +1,124 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { load, save } from "@/lib/local-store";
+import type { Step, StepId } from "@/lib/money/next-steps";
+import { summarise, toMarkdown, type CaseNotes, type StepState } from "@/lib/money/case";
+import { checkText } from "@/lib/rules/moderation";
+
+const STATES: { value: StepState; label: string }[] = [
+  { value: "todo", label: "Not done" },
+  { value: "waiting", label: "Asked, waiting" },
+  { value: "stuck", label: "Hit a wall" },
+  { value: "clears", label: "Points to an ordinary reason" },
+  { value: "deepens", label: "Still unexplained" },
+];
+
+/**
+ * The person's own file on one question: what they tried, what came back, and what to try when a
+ * record has been destroyed, refused or never existed. Kept in this browser and exported by hand.
+ */
+export function CaseFile({ id, question, rows, ordinary, steps }: { id: string; question: string; rows: string[]; ordinary: string[]; steps: Step[] }) {
+  const [notes, setNotes] = useState<CaseNotes>({});
+  useEffect(() => setNotes(load<CaseNotes>(`case:${id}`, {})), [id]);
+
+  function change(step: StepId, patch: Partial<{ state: StepState; note: string }>) {
+    setNotes((before) => {
+      const next = { ...before, [step]: { state: "todo" as StepState, note: "", ...before[step], ...patch } };
+      save(`case:${id}`, next);
+      return next;
+    });
+  }
+
+  const summary = summarise(steps, notes);
+  const flagged = steps.flatMap((s) => checkText(notes[s.id]?.note ?? "").map((f) => ({ step: s.title, ...f })));
+
+  function download() {
+    const file = new Blob([toMarkdown({ question, rows, ordinary, steps, notes, on: new Date().toLocaleDateString("en-CA") })], { type: "text/markdown" });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `question-${id}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <section aria-labelledby="case" className="space-y-3">
+      <h2 id="case" className="text-xl font-semibold">
+        Follow it up
+      </h2>
+      <p className="max-w-3xl text-sm">Cheapest first. Stop as soon as the answer is good enough: finding an ordinary reason is a result. Your notes stay in this browser.</p>
+      <p role="status" data-testid="case-summary" className="rounded border border-interp bg-interp-bg p-3">
+        {summary}
+      </p>
+      <ol className="space-y-3">
+        {steps.map((step, i) => {
+          const mine = notes[step.id] ?? { state: "todo" as StepState, note: "" };
+          return (
+            <li key={step.id} className="rounded border border-line bg-card p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <h3 className="font-semibold">
+                  {i + 1}. {step.title}
+                </h3>
+                <span className="text-sm text-muted">{step.cost}</span>
+              </div>
+              <p className="mt-1">{step.how}</p>
+              {step.link && (
+                <p className="mt-1 text-sm">
+                  <a href={step.link.url}>{step.link.label}</a>
+                </p>
+              )}
+              <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="font-semibold">An ordinary reason, if</dt>
+                  <dd>{step.settles.clears}</dd>
+                </div>
+                <div>
+                  <dt className="font-semibold">Still a question, if</dt>
+                  <dd>{step.settles.deepens}</dd>
+                </div>
+              </dl>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <label className="text-sm">
+                  Where it stands
+                  <select value={mine.state} onChange={(e) => change(step.id, { state: e.target.value as StepState })} className="mt-1 block rounded border border-line bg-paper p-2">
+                    {STATES.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="min-w-0 flex-1 text-sm">
+                  What came back, and when
+                  <input value={mine.note} maxLength={2000} onChange={(e) => change(step.id, { note: e.target.value })} className="mt-1 block w-full rounded border border-line bg-paper p-2" />
+                </label>
+              </div>
+              <details className="mt-3 text-sm" open={mine.state === "stuck" || undefined}>
+                <summary className="cursor-pointer">If the trail stops here</summary>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  {step.ifStuck.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              </details>
+            </li>
+          );
+        })}
+      </ol>
+      {flagged.length > 0 && (
+        <p role="alert" className="text-sm text-warn">
+          Before you save a copy, fix your note under &ldquo;{flagged[0].step}&rdquo;: {flagged[0].message}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={download} disabled={flagged.length > 0} className="rounded bg-ink px-4 py-2 font-semibold text-paper disabled:opacity-50">
+          Save the case file
+        </button>
+        <span className="text-sm text-muted">A text file with the rows, the ordinary reasons, and your notes. It goes to your computer and nowhere else.</span>
+      </div>
+    </section>
+  );
+}

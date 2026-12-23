@@ -73,7 +73,7 @@ export function tokens(raw: string): string[] {
 }
 
 export function nameParts(raw: string): NameParts {
-  // "123 Alberta Ltd. o/a Prairie Cleaning": the legal name comes first and is the one other
+  // "123 Alberta Ltd. o/a Pretend Cleaning": the legal name comes first and is the one other
   // records use, so the key is the part before. A bracketed note ("(ACDS)", "(East)") and a
   // "c/o" line are about the name, not part of it.
   const legalName =
@@ -101,4 +101,32 @@ export function nameParts(raw: string): NameParts {
 export function postalCode(raw: string): string | null {
   const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
   return /^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(cleaned) ? cleaned : null;
+}
+
+const FORMS: Record<string, string> = { LTD: "Ltd.", INC: "Inc.", CORP: "Corp.", CO: "Co.", LLP: "LLP", LP: "LP", ULC: "ULC", LLC: "LLC" };
+const LOWER = new Set(["of", "the", "and", "for", "in", "at", "to", "on", "de", "du", "des", "la", "le", "et"]);
+
+/**
+ * A name as the screens print it. The files shout ("CITY OF EDMONTON FINANCE BRANCH TREASURY
+ * SECTION"), so capitals are calmed and the mailroom dropped. The exact spelling is always kept
+ * and shown on the organisation's page.
+ */
+export function displayName(raw: string): string {
+  let words = raw.replace(/\s+/g, " ").trim().split(" ");
+  if (/^(?:CITY|TOWN|VILLAGE|COUNTY|UNIVERSITY)$/i.test(words[0]) && /^of$/i.test(words[1] ?? "") && words.length > 3) {
+    while (words.length > 3 && MAILROOM.has(words[words.length - 1].toUpperCase())) words = words.slice(0, -1);
+  }
+  const name = words.join(" ");
+  if (name !== name.toUpperCase()) return name.replace(/\b(Llp|Lp|Ulc|Llc)\b/g, (m) => m.toUpperCase());
+  if (words.length === 1 && name.length <= 5) return name; // "NICE", "ATCO": more often initials than a word
+  return words
+    .map((word, i) => {
+      if (/^\([A-Z]{2,6}\)[.,]?$/.test(word)) return word; // "(FRIAA)"
+      const bare = word.replace(/[.,]/g, "");
+      if (FORMS[bare]) return FORMS[bare] + (word.endsWith(",") ? "," : "");
+      if (/\d/.test(word) || /^[^AEIOUY]{2,4}$/.test(bare) || /^(?:[A-Z]\.){2,}$/.test(word)) return word; // "MNP", "Y.M.C.A."
+      const lower = word.toLowerCase();
+      return i > 0 && LOWER.has(lower) ? lower : lower.replace(/(^|[-/('’])([a-zà-ÿ])/g, (_, before: string, letter: string) => before + (before === "’" || before === "'" ? letter : letter.toUpperCase()));
+    })
+    .join(" ");
 }

@@ -51,7 +51,7 @@ const FRAMEWORK: Citation = {
   on: ON,
 };
 const AUDITOR_2014: Citation = {
-  title: "Auditor General of Alberta, October 2014, on department contracting (quoting the Health department's policy)",
+  title: "Auditor General of Alberta, October 2014, quoting a Health department policy revised in November 2011 on what counts as avoiding the rules",
   url: "https://www.oag.ab.ca/wp-content/uploads/2020/05/HE-EC-MA_PA_Oct2014_Various_Dept_Contracting.pdf",
   quote: "issuing a series of contracts that relate to the same project and awarded to the same contractor; issuing a series of amendments that result in the total contract amount being $75,000 or greater",
   seen: "page",
@@ -75,7 +75,7 @@ export const RULES: Record<RuleId, Rule> = {
     id: "outside-rules",
     name: "Given outside the listed exceptions",
     test: "The province itself marked the contract “z”: no competition, and none of the twelve situations where its own page says that is permitted. Public bodies and human-services contracts are left out.",
-    why: "Alberta's policy says a department must not give a service contract of $10,000 to $75,000 without competition unless a listed exception applies, and only a deputy minister may approve one. “z” is the government's own label for contracts that fit none of them.",
+    why: "Alberta's policy says a department must not give a service contract of $10,000 to $75,000 without competition unless a listed exception applies, and only a deputy minister may approve one. From $75,000 the trade agreements expect one too. “z” is the government's own label for contracts that fit none of its exceptions.",
     ordinary: [
       "The contract continues work that was properly tendered years ago, and changing supplier part-way would cost more.",
       "It was approved under another rule that the twelve letters don't cover, such as a shared purchasing agreement.",
@@ -87,7 +87,7 @@ export const RULES: Record<RuleId, Rule> = {
   split: {
     id: "split",
     name: "Several contracts that together pass $75,000",
-    test: "Two or more contracts from one department to one vendor, each from $10,000 to just under $75,000, starting within 90 days of the first, with at least a third of the telling words in their descriptions in common, that add up to $75,000 or more. Amendments, legal services and public bodies are left out.",
+    test: "Two or more contracts from one department to one vendor, each from $10,000 to just under $75,000, starting within 90 days of the first, with at least a third of the telling words in their descriptions in common, that add up to $75,000 or more. Amendments, follow-on numbers, legal services and public bodies are left out.",
     why: "At $75,000 a service contract must normally be opened to competition. Breaking one job into parts keeps each part under the line, and Alberta's own framework names contract-splitting as something departments must not do.",
     ordinary: [
       "The jobs really are separate: one installation per site, one course per office.",
@@ -99,7 +99,7 @@ export const RULES: Record<RuleId, Rule> = {
   },
   grew: {
     id: "grew",
-    name: "Grew a long way after it was signed",
+    name: "Grew past the limit, or more than doubled",
     test: "A contract given without competition whose amendments took it from under $75,000 to over it, or more than doubled it by at least $100,000. Only contracts whose original row is in the file.",
     why: "The $75,000 limit counts amendments and renewals. A small contract that keeps growing reaches a size that would have been opened to competition from the start.",
     ordinary: [
@@ -171,6 +171,7 @@ export function questionFor(lead: Pick<Lead, "rule" | "buyer" | "cents" | "facts
   const f = lead.facts as Record<string, number>;
   switch (lead.rule) {
     case "outside-rules":
+      if (f.onlyAmendments) return `Why did ${lead.buyer} add ${dollars(lead.cents)} to ${f.count === 1 ? "a contract" : plural(f.count, "contract")} with ${vendor} without competition, outside every exception the province lists?`;
       return `Why did ${lead.buyer} give ${vendor} ${f.count === 1 ? "a contract" : plural(f.count, "contract")} worth ${dollars(lead.cents)} without competition, outside every exception the province lists?`;
     case "split":
       return `Were these ${plural(f.count, "contract")} from ${lead.buyer} to ${vendor}, each under $75,000 and ${dollars(lead.cents)} together, really separate jobs?`;

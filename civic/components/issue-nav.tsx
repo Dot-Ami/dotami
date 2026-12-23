@@ -23,7 +23,7 @@ export function IssueNav({
   return (
     <div className="mb-6">
       <p className="text-sm text-muted">
-        <Link href="/">Issues</Link> / <span>{title}</span>
+        <Link href="/issues">Worked example</Link> / <span>{title}</span>
       </p>
       <nav aria-label="Issue sections" className="mt-3 flex flex-wrap gap-1 border-b border-line">
         {TABS.map((tab) => (

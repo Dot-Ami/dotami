@@ -18,6 +18,18 @@ export default function MethodPage() {
         </p>
       </header>
 
+      <Section title="Following the money">
+        <ul className="list-disc pl-5">
+          <li>Records come from government open data. Private people are dropped while the files are read, before anything is stored.</li>
+          <li>Two small models are trained on this computer: one tells organisations from people, the other joins different spellings of one organisation. <Link href="/data">How well they do</Link></li>
+          <li>Questions come from seven fixed tests, each shown in full with the ordinary reasons beside it. No model decides what is a question, and nothing is scored or ranked by how bad it looks.</li>
+          <li>Small businesses named after a person aren&rsquo;t named in a question.</li>
+        </ul>
+        <p>
+          Everything below was worked out on an invented case first: <Link href="/issues">see the worked example</Link>.
+        </p>
+      </Section>
+
       <StatusLegend />
 
       <Section title="Claims are tested one proposition at a time">
@@ -137,13 +149,13 @@ export default function MethodPage() {
             scientific or legal review.
           </li>
           <li>
-            This prototype uses no AI model at all. Every assessment in it was written by hand for
-            the demo.
+            No language model runs in this app. The worked example&rsquo;s assessments were written by
+            hand; the money pages use the two small models described above, and fixed rules.
           </li>
         </ul>
       </Section>
 
-      <Section title="What is mocked">
+      <Section title="What is invented in the worked example">
         <ul className="list-disc pl-5">
           <li>
             All content: the town, the province, the bodies, the company, the substance MX-7, the

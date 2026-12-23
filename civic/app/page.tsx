@@ -1,118 +1,72 @@
 import Link from "next/link";
 
-import { Pill } from "@/components/badges";
-import { PlacePicker } from "@/components/place-picker";
-import { StatusLegend } from "@/components/status-legend";
-import { formatDate } from "@/lib/dates";
-import { JURISDICTIONS } from "@/lib/demo/world";
-import { searchIssues } from "@/lib/query";
+import { grantParts, isBuilt, quality, yearLabel, years } from "@/lib/money/queries";
+import { dollars } from "@/lib/money/rules";
+import { today } from "@/lib/today";
+import { ROUTES, availability } from "@/lib/say/routes";
 
-export default async function Home({
-  searchParams,
-}: {
-  searchParams: Promise<{ q?: string; where?: string }>;
-}) {
-  const { q = "", where = "" } = await searchParams;
-  const results = searchIssues(q, where);
-  const searched = q.trim() !== "" || where !== "";
-
+export default function Home() {
+  const built = isBuilt();
+  const year = years()[1];
+  const total = year ? Object.values(grantParts(year)).reduce((sum, p) => sum + p.cents, 0) : 0;
+  const questions = Object.values(quality()?.leads ?? {}).reduce((sum, n) => sum + (n ?? 0), 0);
+  const deadline = ROUTES.find((r) => r.window?.lastDay && availability(r, today()).state === "open");
   return (
-    <div className="space-y-8">
-      <section>
-        <h1 className="text-2xl font-semibold sm:text-3xl">
-          What is being decided, what can be established, and who can change it?
-        </h1>
-        <p className="mt-2 max-w-3xl text-muted">
-          Pick a public decision. See what each source says, what the evidence actually supports,
-          what is still unknown, who has the authority to decide, and the verified ways people can
-          take part, with what happened when they did.
+    <div className="space-y-10">
+      <header className="max-w-3xl">
+        <h1 className="text-3xl font-semibold">It&rsquo;s your money. See where it goes, and have a say.</h1>
+        <p className="mt-3 text-lg text-muted">
+          Look up who Alberta&rsquo;s government pays and what for. Decide for yourself whether you like it. If you don&rsquo;t, here is who can change it and how to reach them.
         </p>
-      </section>
-
-      <form
-        role="search"
-        action="/"
-        className="flex flex-col gap-3 rounded border border-line bg-card p-4 sm:flex-row sm:items-end"
-      >
-        <div className="flex-1">
-          <label htmlFor="q" className="block font-semibold">
-            Search issues
+        <form action="/money/search" className="mt-5 flex flex-wrap gap-2" role="search">
+          <label htmlFor="q" className="sr-only">
+            Company, charity, town or school board
           </label>
-          <input
-            id="q"
-            name="q"
-            defaultValue={q}
-            placeholder="for example: air quality, rezoning, school"
-            className="mt-1 w-full rounded border border-line bg-paper p-2"
-          />
+          <input id="q" name="q" required minLength={2} placeholder="A company, charity, town or school board" className="min-w-0 flex-1 rounded border border-line bg-card px-3 py-2" />
+          <button className="rounded bg-ink px-4 py-2 font-semibold text-paper">See what they were paid</button>
+        </form>
+        {!built && (
+          <p className="mt-2 text-sm text-open">
+            The public records aren&rsquo;t on this computer yet. <Link href="/money">How to get them</Link>
+          </p>
+        )}
+      </header>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <Door href="/money" title="Follow the money" line={built ? `${dollars(total)} in grants in ${yearLabel(year)}, by ministry, program and who got it.` : "Grants and contracts, by ministry, program and who got them."} />
+        <Door href="/questions" title="Ask fair questions" line={built ? `${questions} patterns in the contract records that deserve an answer, with the ordinary reasons beside each.` : "Patterns in the contract records that deserve an answer, with the ordinary reasons beside each."} />
+        <Door href="/say" title="Have your say" line="From writing one letter to getting a law passed, and which routes are open today." />
+      </div>
+
+      {deadline && (
+        <p className="rounded border border-act bg-act-bg p-4">
+          <strong>Open now:</strong> {deadline.can} {deadline.window!.why} <Link href={`/say#${deadline.id}`}>{deadline.title}</Link>
+        </p>
+      )}
+
+      <section className="grid gap-6 md:grid-cols-2">
+        <div>
+          <h2 className="text-xl font-semibold">New to this?</h2>
+          <p className="mt-1">
+            <Link href="/learn">How a public dollar travels</Link>, from the budget vote to the company that gets paid, and where you can step in.
+          </p>
         </div>
         <div>
-          <label htmlFor="where" className="block font-semibold">
-            Jurisdiction
-          </label>
-          <select
-            id="where"
-            name="where"
-            defaultValue={where}
-            className="mt-1 w-full rounded border border-line bg-paper p-2"
-          >
-            <option value="">Any</option>
-            {JURISDICTIONS.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.name}
-              </option>
-            ))}
-          </select>
+          <h2 className="text-xl font-semibold">Know about a crime?</h2>
+          <p className="mt-1">
+            Take it to people with the power to investigate, not to the internet. <Link href="/report">Who to tell, and how to do it safely</Link>
+          </p>
         </div>
-        <button
-          type="submit"
-          className="rounded bg-doc px-4 py-2 font-semibold text-white dark:text-black"
-        >
-          Search
-        </button>
-      </form>
-
-      <section aria-labelledby="results">
-        <h2 id="results" className="text-lg font-semibold">
-          {searched ? `Results (${results.length})` : "Issues in this prototype"}
-        </h2>
-        {results.length === 0 ? (
-          <div className="mt-2 rounded border border-open bg-open-bg p-4" data-testid="no-results">
-            <p className="font-semibold">No issue matches{q ? ` “${q}”` : ""}.</p>
-            <p className="mt-1 text-sm">
-              This prototype holds one researched demo issue and one listed but unresearched one. It
-              can&rsquo;t tell you anything about a topic it has no reviewed evidence for, and it
-              doesn&rsquo;t guess. <Link href="/">Show all issues</Link>.
-            </p>
-          </div>
-        ) : (
-          <ul className="mt-2 space-y-3">
-            {results.map((issue) => (
-              <li key={issue.id} className="rounded border border-line bg-card p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link href={`/issues/${issue.id}`} className="text-lg font-semibold">
-                    {issue.title}
-                  </Link>
-                  {issue.state === "intake-only" ? (
-                    <Pill tone="open">Not researched yet</Pill>
-                  ) : (
-                    <Pill tone="doc">Researched (demo)</Pill>
-                  )}
-                </div>
-                <p className="mt-1">{issue.oneLine}</p>
-                <p className="mt-1 text-sm text-muted">
-                  {issue.jurisdictions.join(" · ")}
-                  {issue.lastReviewedOn &&
-                    ` · ${issue.claimCount} claims · last reviewed ${formatDate(issue.lastReviewedOn)}`}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
       </section>
-
-      <PlacePicker />
-      <StatusLegend />
     </div>
+  );
+}
+
+function Door({ href, title, line }: { href: string; title: string; line: string }) {
+  return (
+    <Link href={href} className="block rounded border border-line bg-card p-4 text-ink no-underline hover:border-doc">
+      <span className="text-xl font-semibold text-doc underline">{title}</span>
+      <span className="mt-2 block text-ink">{line}</span>
+    </Link>
   );
 }

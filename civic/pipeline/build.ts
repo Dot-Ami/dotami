@@ -2,11 +2,11 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { cents, isoDate, readCsv } from "../lib/money/csv.ts";
+import { CsvParser, cents, isoDate, readCsv } from "../lib/money/csv.ts";
 import { DB_FILE, INDEXES, SCHEMA } from "../lib/money/db.ts";
 import { ASK_AT, JOIN_AT, MatchModel, WordWeights, candidatePairs, compare, jaroWinkler, join, named, type Named } from "../lib/money/match.ts";
-import { nameParts, postalCode } from "../lib/money/names.ts";
-import { KindModel, PEOPLE_PROGRAM, hasLegalForm, namedAfterPerson, saysOrganisation, seeded, shuffle, type Labelled } from "../lib/money/recipient-kind.ts";
+import { displayName, nameParts, postalCode } from "../lib/money/names.ts";
+import { KindModel, PEOPLE_PROGRAM, hasLegalForm, namedAfterPerson, saysOrganisation, seeded, shuffle, withoutPerson, type Labelled } from "../lib/money/recipient-kind.ts";
 import { byChance, findLeads, type Contract } from "../lib/money/leads.ts";
 import { SOURCES } from "../lib/money/sources.ts";
 
@@ -32,7 +32,7 @@ const WORST_LEAK = 0.002;
 const ENOUGH_TO_LEARN = 2000;
 
 const PUBLIC_BODY =
-  /\b(?:SCHOOL (?:DIVISION|DISTRICT|AUTHORITY)|SCHOOL JURISDICTION|REGIONAL DIVISION|UNIVERSITY|COLLEGE|POLYTECHNIC|TOWN OF|CITY OF|VILLAGE OF|COUNTY|MUNICIPAL DISTRICT|M D OF|MD OF|REGIONAL MUNICIPALITY|SPECIAL AREAS|HEALTH SERVICES|HEALTH AUTHORITY|RECEIVER GENERAL|R C M P|RCMP|GOVERNMENT OF|MINISTER OF|FIRST NATION|CREE NATION|METIS SETTLEMENT|TRIBE|RECOVERY ALBERTA|ACUTE CARE ALBERTA|PRIMARY CARE ALBERTA|ASSISTED LIVING ALBERTA|ALBERTA INNOVATES|TRAVEL ALBERTA|ALBERTA BLUE CROSS)\b/;
+  /\b(?:SCHOOL (?:DIVISION|DISTRICT|AUTHORITY)|SCHOOL JURISDICTION|REGIONAL DIVISION|UNIVERSITY|COLLEGE|POLYTECHNIC|TOWN OF|CITY OF|VILLAGE OF|COUNTY|MUNICIPAL DISTRICT|M D OF|MD OF|REGIONAL MUNICIPALITY|SPECIAL AREAS|HEALTH SERVICES|HEALTH AUTHORITY|RECEIVER GENERAL|R C M P|RCMP|GOVERNMENT OF|MINISTER OF|FIRST NATION|CREE NATION|METIS SETTLEMENT|TRIBE|INSTITUTE OF TECHNOLOGY|CATHOLIC SEPARATE|CATHOLIC SCHOOLS|FRANCOPHONE EDUCATION|CONSEIL SCOLAIRE|AGRICULTURE FINANCIAL SERVICES|CALGARY HOUSING COMPANY|CIVIDA|HORSE RACING ALBERTA|FNDF|FIRST NATIONS DEVELOPMENT|NATION|CHARTER ACADEMY|RECOVERY ALBERTA|ACUTE CARE ALBERTA|PRIMARY CARE ALBERTA|ASSISTED LIVING ALBERTA|ALBERTA INNOVATES|TRAVEL ALBERTA|ALBERTA BLUE CROSS)\b/;
 
 type Row = Record<string, string>;
 interface NameInfo {
@@ -66,12 +66,28 @@ export function ministryName(raw: string): string {
     .replace(/[a-z][a-z'’]*/g, (word, at) => (at > 0 && SMALL.has(word.toUpperCase()) ? word : word[0].toUpperCase() + word.slice(1)));
 }
 
-/** "ACS238035(a)", "CV2016-012 (A)" → the contract being amended, and whether this row is an amendment. */
+/**
+ * "ACS238035(a)", "CV2016-012 (A)", "ACS264533(a) CW2251440", "037488a", "C11151/Amend 1" → the
+ * contract being amended, and that this row is an amendment. The province's page describes only
+ * "(a)", but Health, Service Alberta and Technology write a bare "a" after the number.
+ */
 export function contractNumber(raw: string): { base: string | null; amendment: boolean } {
-  const amendment = /\(\s*a(?:-?\d+)?\s*\)\s*$/i.test(raw);
-  const base = raw.toUpperCase().replace(/\s*\(\s*A(?:-?\d+)?\s*\)\s*$/, "").replace(/[^A-Z0-9]/g, "");
+  const mark = /\(\s*[a-z](?:-?\d+)?\s*\)|(?<=\d)\s?a$|\/?\s*amend(?:ment)?\.?\s*\d*\s*$/i;
+  const trimmed = clean(raw);
+  const at = trimmed.search(mark);
+  const base = (at > 0 ? trimmed.slice(0, at) : trimmed).toUpperCase().replace(/[^A-Z0-9]/g, "");
   // "N/A", "Standing Offer" and "TBD" stand in for a number and would tie unrelated contracts together.
-  return { base: /\d{3}/.test(base) && base.length >= 5 ? base : null, amendment };
+  return { base: /\d{3}/.test(base) && base.length >= 5 ? base : null, amendment: at > 0 };
+}
+
+/**
+ * "ASB00100_01", "LGS01862-02", "F17-051-A02": the same vendor's earlier number with a counter on
+ * the end. The province doesn't say what these are, so they are neither counted as new contracts
+ * nor added to the first one as if they were amendments.
+ */
+export function followsOn(number: string, others: ReadonlySet<string>): boolean {
+  const parent = /^(.{5,}?)[-_ ][AR]?\d{1,2}[A-Z]?$/.exec(number.trim().toUpperCase())?.[1];
+  return parent !== undefined && /\d{3}/.test(parent) && others.has(parent);
 }
 
 export async function build({ raw, out, today = new Date().toISOString().slice(0, 10), log = console.log as (line: string) => void }: { raw: string; out: string; today?: string; log?: (line: string) => void }) {
@@ -182,7 +198,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     const id = position + 1;
     // Shown under its best-written spelling: mixed case reads better than capitals and is more often complete.
     const shown = [...members].sort((a, b) => Number(isShouting(spellings[a].raw)) - Number(isShouting(spellings[b].raw)) || spellings[b].records - spellings[a].records)[0];
-    const name = spellings[shown].raw;
+    const name = displayName(withoutPerson(spellings[shown].raw, model));
     const cities = new Map<string, number>();
     for (const i of members) for (const city of spellings[i].city) cities.set(city, (cities.get(city) ?? 0) + spellings[i].records);
     const city = [...cities.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
@@ -193,7 +209,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     for (const i of members) {
       orgOf.set(spellingKeys[i], id);
       idOfSpelling.set(i, id);
-      insertAlias.run(id, spellings[i].raw, i === leader ? 1 : joined.score[i], spellings[i].records);
+      insertAlias.run(id, withoutPerson(spellings[i].raw, model), i === leader ? 1 : joined.score[i], spellings[i].records);
     }
   });
   const insertMaybe = db.prepare("INSERT INTO maybe_same (a, b, score) VALUES (?, ?, ?)");
@@ -211,6 +227,11 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   let duplicates = 0;
   let unreadable = 0;
   const contractSeen = new Set<string>();
+  const numbersOf = new Map<string, Set<string>>();
+  for (const row of sole) {
+    const key = `${ministryName(row.department)}|${nameKey(row.vendor)}`;
+    (numbersOf.get(key) ?? numbersOf.set(key, new Set()).get(key)!).add(clean(row.contractNumber).toUpperCase());
+  }
   sole.forEach((row, i) => {
     const start = isoDate(row.startDate);
     const end = isoDate(row.endDate);
@@ -235,9 +256,10 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
       number: clean(row.contractNumber),
       base,
       amendment,
+      followOn: !amendment && followsOn(row.contractNumber, numbersOf.get(`${ministryName(row.department)}|${nameKey(row.vendor)}`)!),
       buyer: ministryName(row.department),
       orgId,
-      vendor: orgId ? clean(row.vendor) : null,
+      vendor: orgId ? withoutPerson(clean(row.vendor), model) : null,
       city: orgId ? clean(row.vendorCity) || null : null,
       start,
       end,
@@ -249,7 +271,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
       humanServices: row.special === "True",
     };
     contracts.push(contract);
-    insertContract.run(contract.id, contract.row, contract.number, base, Number(amendment), contract.buyer, orgId, contract.vendor, contract.city, start, end, amount, contract.services, contract.reason, year, Number(contract.humanServices));
+    insertContract.run(contract.id, contract.row, contract.number, base, amendment ? 1 : contract.followOn ? 2 : 0, contract.buyer, orgId, contract.vendor, contract.city, start, end, amount, contract.services, contract.reason, year, Number(contract.humanServices));
   });
 
   const grants = new Map<string, { orgId: number; ministry: string; program: string; year: number; payments: number; cents: number; reversed: number; first: string | null; last: string | null }>();
@@ -270,7 +292,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
       const key = nameKey(row.Recipient);
       const orgId = orgOf.get(key);
       if (!orgId) {
-        // Some rows name nobody: lump sums such as all doctors' billings. That is the government's gap, not our filter.
+        // Some rows name nobody: pooled sums such as all doctors' billings. The government's choice, not our filter's.
         const kind = !key ? "unnamed" : keep.has(key) ? "small" : "people";
         const bucket = { unnamed, small, people }[kind];
         const id = `${ministry}|${program}|${year}`;
@@ -308,8 +330,16 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
 
   const mlaFile = file("ab-mlas");
   if (existsSync(mlaFile)) {
-    const insert = db.prepare("INSERT OR REPLACE INTO mla VALUES (?, ?, ?, ?, ?)");
-    for (const m of (JSON.parse(readFileSync(mlaFile, "utf8")) as { objects: Record<string, string>[] }).objects) insert.run(m.district_name, m.name, m.party_name || null, m.email || null, m.url || null);
+    const insert = db.prepare("INSERT OR REPLACE INTO mla VALUES (?, ?, ?, ?, ?, ?)");
+    const parser = new CsvParser();
+    const records = [...parser.push(readFileSync(mlaFile, "utf8")), ...parser.end()];
+    // Two lines about the file come before the heading, and two columns are both called "Phone Number".
+    const heading = records.findIndex((r) => r[0] === "Constituency Number");
+    const at = (name: string) => records[heading].indexOf(name);
+    for (const r of records.slice(heading + 1)) {
+      const field = (name: string) => clean(r[at(name)]) || null;
+      if (field("Constituency Name") && field("MLA Last Name")) insert.run(field("Constituency Name"), `${field("MLA First Name")} ${field("MLA Last Name")}`, field("MLA Title"), field("Caucus"), field("Email"), field("Phone Number"));
+    }
   }
 
   db.exec(INDEXES); // before the totals: adding up 20,000 organisations without them takes many minutes

@@ -13,7 +13,15 @@ export function GET() {
       { name: "get_action_options", method: "GET", path: "/api/v0/issues/{issueId}/actions" },
       { name: "get_source", method: "GET", path: "/api/v0/sources/{sourceId}" },
     ],
+    realRecords: [
+      { name: "search_organisations", method: "GET", path: "/api/v0/money/search?q={text}" },
+      { name: "get_organisation", method: "GET", path: "/api/v0/money/organisations/{slug}" },
+      { name: "list_questions", method: "GET", path: "/api/v0/money/questions?rule={id}&department={name}" },
+      { name: "get_question", method: "GET", path: "/api/v0/money/questions/{id}" },
+      { name: "list_ways_to_have_a_say", method: "GET", path: "/api/v0/say" },
+    ],
     notes: [
+      "`operations` serve the invented worked example. `realRecords` serve government records and are labelled so.",
       "No operation sends, files, publishes or contacts anything.",
       "Deadline states are computed against demoClock, not the real date.",
       "Quotations are the source passages' own text; follow sourceId and passage id to the source.",

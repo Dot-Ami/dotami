@@ -23,6 +23,9 @@
   --color-warn-bg: #fdf0ea;
   --color-demo: #7a2e8c;
   --color-demo-bg: #f8eefa;
+  /* Chart bars: one hue for size, a second for the one bar being pointed at. */
+  --color-bar: #0b5cad;
+  --color-bar-strong: #a4370c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -44,6 +47,8 @@
     --color-warn-bg: #33190f;
     --color-demo: #e2a5ef;
     --color-demo-bg: #2e1834;
+    --color-bar: #4f9bea;
+    --color-bar-strong: #e0703f;
   }
 }
 
@@ -93,4 +98,10 @@ a:hover {
   .no-print {
     display: none !important;
   }
+}
+
+/* Money whose recipient the government's file doesn't name: hatched, so it differs without colour. */
+.bars-gap {
+  background: repeating-linear-gradient(135deg, var(--color-muted) 0 2px, transparent 2px 6px);
+  border: 1px solid var(--color-muted);
 }

@@ -1,0 +1,115 @@
+import { readFileSync } from "node:fs";
+
+import { expect, test, type Page } from "@playwright/test";
+
+/** The real-records side of the app, in a browser, on a database where every name is invented. */
+function watch(page: Page) {
+  const problems: string[] = [];
+  page.on("request", (r) => {
+    if (!/^(http:\/\/127\.0\.0\.1:3201\/|data:|blob:)/.test(r.url())) problems.push(`left this computer: ${r.url()}`);
+    if (r.method() !== "GET") problems.push(`${r.method()} ${r.url()}`);
+  });
+  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+  page.on("pageerror", (e) => problems.push(String(e)));
+  return problems;
+}
+
+test("every screen opens cleanly, fits a phone, and carries the right label", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto("/questions");
+  const question = (await page.locator("main li a").first().getAttribute("href"))!;
+  for (const width of [1100, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ["/", "/money", "/money/ministry?name=Examples+and+Samples&year=2025", "/money/search?q=invented", "/org/fabricated-software", "/questions", question, "/say", "/report", "/learn", "/data", "/method"]) {
+      const answer = await page.goto(path);
+      expect(answer!.status(), path).toBe(200);
+      await expect(page.locator("h1"), path).toHaveCount(1);
+      await expect(page.getByTestId("demo-banner"), path).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${path} at ${width}`).toBeLessThanOrEqual(0);
+    }
+  }
+  expect(problems).toEqual([]);
+});
+
+test("from a name to a view to a letter, and the view stays in this browser", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto("/");
+  await page.getByLabel("Company, charity, town or school board").fill("learning");
+  await page.getByRole("button", { name: "See what they were paid" }).click();
+  await page.getByRole("link", { name: "Invented Learning Society" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invented Learning Society");
+  await expect(page.getByText("$310,000", { exact: true })).toBeVisible();
+  await expect(page.getByText("after $50,000 returned or corrected")).toBeVisible();
+
+  await page.getByRole("button", { name: "I don't like it" }).click();
+  await page.getByText("A letter to start from, about public money to Invented Learning Society").click();
+  const letter = page.getByRole("textbox", { name: /Make it yours/ });
+  await expect(letter).toHaveValue(/\$310,000/);
+  await expect(page.getByText("Fill in the parts in [brackets]")).toBeVisible();
+  await letter.fill("Dear MLA, they are corrupt.");
+  await expect(page.getByRole("button", { name: "Copy the letter" })).toBeDisabled();
+  await letter.fill("Dear MLA, why was this paid?");
+  await expect(page.getByRole("button", { name: "Copy the letter" })).toBeEnabled();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "I don't like it" })).toHaveAttribute("aria-pressed", "true");
+  expect(problems).toEqual([]);
+});
+
+test("a question carries its ordinary reasons, and a case file remembers and saves what was found", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto("/questions?rule=split");
+  await page.getByRole("link", { name: /Makebelieve Painting/ }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("really separate jobs?");
+  await expect(page.getByRole("heading", { name: "Ordinary reasons it happens" })).toBeVisible();
+  await expect(page.getByText("EX200001")).not.toHaveCount(0);
+  await expect(page.getByTestId("case-summary")).toContainText("Nothing checked yet");
+
+  const ask = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: /Ask the department/ }) });
+  await ask.getByRole("combobox").selectOption("stuck");
+  await expect(ask.getByText("Ask your MLA to put the same question to the minister")).toBeVisible();
+  await ask.getByRole("combobox").selectOption("clears");
+  await ask.getByRole("textbox").fill("Two buildings, two budgets.");
+  await expect(page.getByTestId("case-summary")).toContainText("points to an ordinary reason");
+  await page.reload();
+  await expect(ask.getByRole("textbox")).toHaveValue("Two buildings, two budgets.");
+
+  const saving = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save the case file" }).click();
+  const text = readFileSync(await (await saving).path(), "utf8");
+  expect(text).toContain("It is not a finding that anyone did wrong.");
+  expect(text).toContain("Two buildings, two budgets.");
+  expect(text).toContain("EX200002");
+  await ask.getByRole("textbox").fill("They took a bribe.");
+  await expect(page.getByRole("button", { name: "Save the case file" })).toBeDisabled();
+  expect(problems).toEqual([]);
+});
+
+test("closed routes say closed, open ones say open, and a link opens its card", async ({ page }) => {
+  await page.goto("/say#access-request");
+  await expect(page.getByTestId("route-access-request")).toHaveAttribute("open", "");
+  await expect(page.getByTestId("route-initiative")).toContainText("Closed for now");
+  await expect(page.getByTestId("route-recall")).toContainText("Closed for now");
+  await expect(page.getByTestId("route-budget-survey")).toContainText("Open");
+  await page.getByLabel("Your riding").selectOption("Nowhere-East (invented)");
+  await expect(page.getByTestId("mla")).toContainText("Imaginary Member");
+});
+
+test("no private person can be found, by page or by API", async ({ page, request }) => {
+  for (const name of ["quillfeather", "wimplethorpe", "pennywhisk"]) {
+    await page.goto(`/money/search?q=${name}`);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Nothing found");
+    expect((await (await request.get(`/api/v0/money/search?q=${name}`)).json()).data).toEqual([]);
+  }
+});
+
+test("the API labels real records, sends the ordinary reasons with a question, and takes no writes", async ({ request }) => {
+  const list = await (await request.get("/api/v0/money/questions?rule=split")).json();
+  expect(list).toMatchObject({ realRecords: true });
+  expect(list.notice).toContain("never proof");
+  const one = await (await request.get(`/api/v0/money/questions/${list.data[0].id}`)).json();
+  expect(one.data.about.ordinary.length).toBeGreaterThan(1);
+  expect((await request.get("/api/v0/money/questions?rule=nonsense")).status()).toBe(404);
+  expect((await request.get("/api/v0/money/organisations/no-such-body")).status()).toBe(404);
+  expect((await request.post("/api/v0/money/questions")).status()).toBe(405);
+  expect((await (await request.get("/api/v0/say")).json()).data.find((r: { id: string }) => r.id === "recall").availability.state).toBe("closed");
+});

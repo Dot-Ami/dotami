@@ -8,9 +8,8 @@ import { expect, test, type Page, type Request } from "@playwright/test";
  */
 const ISSUE = "/issues/corvane-meadowmere";
 const SCREENS = [
-  "/",
-  "/?q=nothing-matches-this",
-  "/method",
+  "/issues",
+  "/issues?q=nothing-matches-this",
   ISSUE,
   `${ISSUE}/evidence`,
   `${ISSUE}/claims/emissions-safe`,
@@ -238,7 +237,7 @@ test("an unresearched issue and an unmatched search say so instead of guessing",
   await expect(page.getByTestId("not-researched")).toContainText(
     "No evidence has been gathered or reviewed",
   );
-  await page.goto("/?q=fluoride");
+  await page.goto("/issues?q=fluoride");
   await expect(page.getByTestId("no-results")).toContainText("doesn’t guess");
 });
 

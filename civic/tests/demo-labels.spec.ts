@@ -36,9 +36,9 @@ describe("demo content is unmistakably labelled", () => {
       if (r.deadline) expect(r.deadline.date >= "2029-01-01", r.id).toBe(true);
   });
 
-  it("the banner is in the root layout, so it is on every page, and it can't be dismissed", () => {
-    const layout = readFileSync(path.join(__dirname, "..", "app", "layout.tsx"), "utf8");
-    expect(layout).toContain("<DemoBanner />");
+  it("the banner is in the layout of both invented sections, so it is on every one of their pages, and it can't be dismissed", () => {
+    for (const section of ["issues", "sources"])
+      expect(readFileSync(path.join(__dirname, "..", "app", section, "layout.tsx"), "utf8")).toContain("<DemoBanner />");
     const banner = readFileSync(
       path.join(__dirname, "..", "components", "demo-banner.tsx"),
       "utf8",

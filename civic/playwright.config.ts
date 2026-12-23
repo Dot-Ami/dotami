@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { defineConfig } from "@playwright/test";
 
 /**
@@ -9,12 +11,15 @@ import { defineConfig } from "@playwright/test";
  * install` isn't possible (a sandbox, an offline machine); leave it unset everywhere else.
  */
 const PORT = 3201;
+/** The invented records of tests/helpers/invented-records.ts, never the real ones, and one fixed day. */
+const DATABASE = path.join(__dirname, "test-results", "invented", "invented.db");
 
 export default defineConfig({
   testDir: "e2e",
   timeout: 60_000,
-  fullyParallel: false,
-  workers: 1,
+  // Safe side by side: the server only reads, and each test has its own browser storage.
+  fullyParallel: true,
+  workers: 3,
   reporter: [["list"]],
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
@@ -23,8 +28,9 @@ export default defineConfig({
       : {},
   },
   webServer: {
-    command: `node scripts/next.mjs build && node scripts/next.mjs start -H 127.0.0.1 -p ${PORT}`,
+    command: `node --no-warnings e2e/invented-database.ts && node scripts/next.mjs build && node scripts/next.mjs start -H 127.0.0.1 -p ${PORT}`,
     url: `http://127.0.0.1:${PORT}/`,
+    env: { CIVIC_DB: DATABASE, CIVIC_TODAY: "2026-12-23" },
     reuseExistingServer: false,
     timeout: 240_000,
   },

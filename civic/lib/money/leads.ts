@@ -19,6 +19,8 @@ export interface Contract {
   number: string;
   base: string | null;
   amendment: boolean;
+  /** Numbered as a continuation of this vendor's earlier contract. Not counted as a new one. */
+  followOn: boolean;
   buyer: string;
   orgId: number | null;
   vendor: string | null;
@@ -81,7 +83,7 @@ export function findLeads(all: Contract[], { publicBodies = new Set() }: Options
     ...urgentAgain(asked),
     ...urgentLong(asked),
     // About the department's own contracting, so every contract counts, whoever the vendor is.
-    ...underTheLine(all.filter((c) => !c.humanServices && !NOT_COMPETITIVE.has(c.reason))),
+    ...underTheLine(all.filter((c) => isNew(c) && !c.humanServices && !NOT_COMPETITIVE.has(c.reason))),
   ];
 }
 
@@ -98,14 +100,20 @@ function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
   return groups;
 }
 
+const isNew = (c: Contract) => !c.amendment && !c.followOn;
+/** How many contracts a list of rows is about: rows that share a number are one. */
+const distinct = (contracts: Contract[]) => new Set(contracts.map((c) => c.base ?? `row${c.row}`)).size;
+
 const sum = (contracts: Contract[]) => contracts.reduce((total, c) => total + c.cents, 0);
 
 function lead(rule: RuleId, contracts: Contract[], facts: Lead["facts"], strength = sum(contracts), orgId = contracts[0].orgId): Lead {
   const years = contracts.map((c) => c.year);
   const ids = contracts.map((c) => c.id).sort((a, b) => a - b);
+  const first = [...contracts].sort((a, b) => a.start.localeCompare(b.start) || a.number.localeCompare(b.number) || a.row - b.row)[0];
   return {
-    // Named after the government's row numbers, so the same pattern keeps its address between builds of the same file.
-    id: `${rule}-${Math.min(...contracts.map((c) => c.row))}-${contracts.length}`,
+    // Named after its earliest contract, not a row or a database number, so a person's notes still
+    // point at the same question after the government adds rows and the data is rebuilt.
+    id: `${rule}-${shortHash([first.buyer, orgId === null ? "all" : first.vendor, first.number, first.start].join("|"))}`,
     rule,
     orgId,
     buyer: contracts[0].buyer,
@@ -118,10 +126,20 @@ function lead(rule: RuleId, contracts: Contract[], facts: Lead["facts"], strengt
   };
 }
 
+/** FNV-1a, 32 bits, in base 36: a short label for an address, nothing secret about it. */
+function shortHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 /** The province's own label: sole-sourced outside every situation its policy allows. */
 function outsideRules(contracts: Known[]): Lead[] {
   const groups = groupBy(contracts.filter((c) => c.reason === "z"), (c) => `${c.buyer}|${c.orgId}`);
-  return [...groups.values()].map((group) => lead("outside-rules", group, { count: group.length }));
+  return [...groups.values()].map((group) => lead("outside-rules", group, { count: distinct(group), onlyAmendments: Number(group.every((c) => c.amendment)) }));
 }
 
 /**
@@ -130,7 +148,7 @@ function outsideRules(contracts: Known[]): Lead[] {
  */
 function split(contracts: Known[]): Lead[] {
   const leads: Lead[] = [];
-  const originals = contracts.filter((c) => !c.amendment && c.cents >= FLOOR && c.cents < LINE);
+  const originals = contracts.filter((c) => isNew(c) && c.cents >= FLOOR && c.cents < LINE);
   for (const group of groupBy(originals, (c) => `${c.buyer}|${c.orgId}`).values()) {
     group.sort((a, b) => a.start.localeCompare(b.start) || a.id - b.id);
     const clusters: Known[][] = [];
@@ -139,13 +157,13 @@ function split(contracts: Known[]): Lead[] {
       if (used.has(first.id)) continue;
       const near = group.filter((c) => !used.has(c.id) && c.start >= first.start && daysBetween(first.start, c.start) <= 90 && similarWork(first, c));
       // The same contract number twice is one contract disclosed in two parts, not two contracts.
-      if (near.length < 2 || sum(near) < LINE || new Set(near.map((c) => c.base ?? `row${c.row}`)).size < 2) continue;
+      if (near.length < 2 || sum(near) < LINE || distinct(near) < 2) continue;
       near.forEach((c) => used.add(c.id));
       clusters.push(near);
     }
     if (clusters.length === 0) continue;
     const all = clusters.flat();
-    leads.push(lead("split", all, { count: all.length, times: clusters.length, largestCents: Math.max(...all.map((c) => c.cents)) }));
+    leads.push(lead("split", all, { count: distinct(all), times: clusters.length, largestCents: Math.max(...all.map((c) => c.cents)) }));
   }
   return leads;
 }
@@ -169,7 +187,7 @@ export function similarWork(a: Contract, b: Contract): boolean {
 function grew(contracts: Known[]): Lead[] {
   const grown = new Map<string, { original: Known; amendments: Known[] }[]>();
   for (const group of groupBy(contracts.filter((c) => c.base), (c) => `${c.buyer}|${c.orgId}|${c.base}`).values()) {
-    const originals = group.filter((c) => !c.amendment);
+    const originals = group.filter(isNew);
     const amendments = group.filter((c) => c.amendment && c.cents > 0);
     // Two originals under one number can't be told apart from a standing number reused, so leave them.
     if (originals.length !== 1 || amendments.length === 0) continue;
@@ -196,34 +214,34 @@ function busiestYears(group: Known[], least: number): Known[] | null {
   let best: Known[] | null = null;
   for (const from of new Set(group.map((c) => c.year))) {
     const run = group.filter((c) => c.year >= from && c.year < from + YEARS_LOOKED_AT);
-    if (run.length >= least && (!best || run.length > best.length || (run.length === best.length && sum(run) > sum(best)))) best = run;
+    if (distinct(run) >= least && (!best || run.length > best.length || (run.length === best.length && sum(run) > sum(best)))) best = run;
   }
   return best;
 }
 
 /** "Only one supplier can do it", said again and again about the same supplier. */
 function onlySupplierAgain(contracts: Known[]): Lead[] {
-  const groups = groupBy(contracts.filter((c) => c.reason === "g" && !c.amendment), (c) => `${c.buyer}|${c.orgId}`);
+  const groups = groupBy(contracts.filter((c) => c.reason === "g" && isNew(c)), (c) => `${c.buyer}|${c.orgId}`);
   return [...groups.values()].flatMap((group) => {
     const run = busiestYears(group, 5);
-    return run && sum(run) >= 250_000_00 ? [lead("only-supplier-again", run, { count: run.length })] : [];
+    return run && sum(run) >= 250_000_00 ? [lead("only-supplier-again", run, { count: distinct(run) })] : [];
   });
 }
 
 /** "Unforeseeable urgency", for the same supplier, several times. */
 function urgentAgain(contracts: Known[]): Lead[] {
-  const groups = groupBy(contracts.filter((c) => c.reason === "h" && !c.amendment), (c) => `${c.buyer}|${c.orgId}`);
+  const groups = groupBy(contracts.filter((c) => c.reason === "h" && isNew(c)), (c) => `${c.buyer}|${c.orgId}`);
   return [...groups.values()].flatMap((group) => {
     const run = busiestYears(group, 3);
-    return run ? [lead("urgent-again", run, { count: run.length })] : [];
+    return run ? [lead("urgent-again", run, { count: distinct(run) })] : [];
   });
 }
 
 /** Given without competition because it was urgent, and planned from the start to run more than a year. */
 function urgentLong(contracts: Known[]): Lead[] {
-  const long = contracts.filter((c) => c.reason === "h" && !c.amendment && daysBetween(c.start, c.end) > 366 && c.cents >= 50_000_00);
+  const long = contracts.filter((c) => c.reason === "h" && isNew(c) && daysBetween(c.start, c.end) > 366 && c.cents >= 50_000_00);
   return [...groupBy(long, (c) => `${c.buyer}|${c.orgId}`).values()].map((group) =>
-    lead("urgent-long", group, { count: group.length, days: Math.max(...group.map((c) => daysBetween(c.start, c.end))) }),
+    lead("urgent-long", group, { count: distinct(group), days: Math.max(...group.map((c) => daysBetween(c.start, c.end))) }),
   );
 }
 
@@ -235,7 +253,7 @@ function urgentLong(contracts: Known[]): Lead[] {
  */
 function underTheLine(contracts: Contract[]): Lead[] {
   const leads: Lead[] = [];
-  const near = contracts.filter((c) => !c.amendment && c.cents > LINE - 5_000_00 && c.cents < LINE + 5_000_00 && c.cents !== LINE);
+  const near = contracts.filter((c) => c.cents > LINE - 5_000_00 && c.cents < LINE + 5_000_00 && c.cents !== LINE);
   const groups = groupBy(near, (c) => c.buyer);
   groups.set(EVERY_DEPARTMENT, near);
   for (const [buyer, group] of groups) {

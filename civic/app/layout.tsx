@@ -2,14 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 
-import { DemoBanner } from "@/components/demo-banner";
+import { SiteNav } from "@/components/site-nav";
 
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Civic Trace (prototype, demo data)", template: "%s · Civic Trace (demo)" },
-  description:
-    "Local prototype of a public-interest investigation and civic-action tool. All content is invented demo data.",
+  title: { default: "Civic Trace: follow Alberta's public money", template: "%s · Civic Trace" },
+  description: "Follow public money in Alberta, ask fair questions about it, and have a say. Unofficial prototype built on government open data.",
   robots: { index: false, follow: false },
 };
 
@@ -17,34 +16,30 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Render every page per request, so middleware.ts's per-request CSP nonce reaches Next's scripts.
   await connection();
   return (
-    <html lang="en">
+    <html lang="en-CA">
       <body className="min-h-screen">
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-[var(--color-card)] focus:p-2"
-        >
+        <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-card focus:p-2">
           Skip to content
         </a>
-        <DemoBanner />
-        <header className="border-b border-[var(--color-line)] bg-[var(--color-card)]">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <Link href="/" className="font-semibold text-[var(--color-ink)] no-underline">
-              Civic Trace <span className="font-normal text-[var(--color-muted)]">· prototype</span>
+        <header className="border-b border-line bg-card">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
+            <Link href="/" className="font-semibold text-ink no-underline">
+              Civic Trace <span className="font-normal text-muted">· Alberta, prototype</span>
             </Link>
-            <nav aria-label="Site" className="flex gap-4 text-sm">
-              <Link href="/">Find an issue</Link>
-              <Link href="/method">How this works</Link>
-              <Link href="/api/v0">API</Link>
-            </nav>
+            <SiteNav />
           </div>
         </header>
         <main id="main" className="mx-auto max-w-5xl px-4 py-6">
           {children}
         </main>
-        <footer className="mx-auto max-w-5xl border-t border-[var(--color-line)] px-4 py-6 text-sm text-[var(--color-muted)]">
+        <footer className="mx-auto max-w-5xl space-y-2 border-t border-line px-4 py-6 text-sm text-muted">
           <p>
-            Not legal, scientific or medical advice. This prototype explains public processes and
-            evidence; it never sends, files or publishes anything for you.
+            Not a government site, and not endorsed by one. Contains information licensed under the{" "}
+            <a href="https://open.alberta.ca/licence">Open Government Licence – Alberta</a> and the{" "}
+            <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>.
+          </p>
+          <p>
+            Not legal advice. A pattern here is a question, never proof that anyone did wrong. <Link href="/data">Where the numbers come from</Link>
           </p>
         </footer>
       </body>

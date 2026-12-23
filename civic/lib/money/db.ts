@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
  * app opens it read-only. Money is in whole cents. Private people are not in it: their payments
  * are only in `people`, added up by program and year (lib/money/recipient-kind.ts says why).
  * `small` holds organisations under the naming floor, and `unnamed` the rows where the
- * government's file gives no recipient at all. Street addresses are never stored.
+ * government's file gives no recipient (it says it pools payments whose names it withholds). Street addresses are never stored.
  */
 export const DB_FILE = process.env.CIVIC_DB ?? path.join(process.cwd(), "data", "alberta.db");
 
@@ -19,7 +19,7 @@ CREATE TABLE org (
 CREATE TABLE alias (org_id INTEGER NOT NULL REFERENCES org(id), name TEXT NOT NULL, score REAL NOT NULL, records INTEGER NOT NULL);
 CREATE TABLE maybe_same (a INTEGER NOT NULL REFERENCES org(id), b INTEGER NOT NULL REFERENCES org(id), score REAL NOT NULL);
 CREATE TABLE contract (
-  id INTEGER PRIMARY KEY, row INTEGER NOT NULL, number TEXT NOT NULL, base TEXT, amendment INTEGER NOT NULL,
+  id INTEGER PRIMARY KEY, row INTEGER NOT NULL, number TEXT NOT NULL, base TEXT, amendment INTEGER NOT NULL /* 1 an amendment, 2 numbered as a follow-on */,
   buyer TEXT NOT NULL, org_id INTEGER REFERENCES org(id), vendor TEXT, city TEXT,
   start TEXT NOT NULL, end TEXT NOT NULL, cents INTEGER NOT NULL, services TEXT, reason TEXT NOT NULL, year INTEGER NOT NULL, human_services INTEGER NOT NULL);
 CREATE TABLE grant_total (
@@ -31,7 +31,7 @@ CREATE TABLE unnamed (ministry TEXT NOT NULL, program TEXT NOT NULL, year INTEGE
 CREATE TABLE federal (
   id INTEGER PRIMARY KEY, org_id INTEGER REFERENCES org(id), procurement TEXT, buyer TEXT NOT NULL, date TEXT, cents INTEGER NOT NULL,
   original_cents INTEGER, amendments INTEGER NOT NULL, description TEXT, procedure TEXT, bids INTEGER);
-CREATE TABLE mla (riding TEXT PRIMARY KEY, name TEXT NOT NULL, party TEXT, email TEXT, url TEXT);
+CREATE TABLE mla (riding TEXT PRIMARY KEY, name TEXT NOT NULL, title TEXT, party TEXT, email TEXT, phone TEXT);
 CREATE TABLE lead (
   id TEXT PRIMARY KEY, rule TEXT NOT NULL, org_id INTEGER REFERENCES org(id), buyer TEXT, year_from INTEGER, year_to INTEGER,
   cents INTEGER NOT NULL, strength REAL NOT NULL, facts TEXT NOT NULL, contracts TEXT NOT NULL);

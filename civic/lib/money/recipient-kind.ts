@@ -32,8 +32,8 @@ const ORG_WORDS = new Set(
     .split(/\s+/)
     .filter(Boolean),
 );
-/** Two-word openings that name a public body even though each word alone could be a surname. */
-const ORG_PHRASES = /\b(?:TOWN|CITY|VILLAGE|COUNTY|HAMLET|SUMMER VILLAGE|DIOCESE|BOARD|GOVERNMENT|FRIENDS|KNIGHTS|SISTERS|BROTHERHOOD) OF\b|\bMD OF\b|\bM\.?D\.? (?:NO|NUMBER)\b/;
+/** Pairs of words only an organisation has, even though each word alone could be a surname. */
+const ORG_PHRASES = /\bDAY (?:HOME|CARE)S?\b|\b(?:TOWN|CITY|VILLAGE|COUNTY|HAMLET|SUMMER VILLAGE|DIOCESE|BOARD|GOVERNMENT|FRIENDS|KNIGHTS|SISTERS|BROTHERHOOD) OF\b|\bMD OF\b|\bM\.?D\.? (?:NO|NUMBER)\b/;
 
 /** Programs that pay private people. A recipient here is a person unless the name carries a legal form. */
 export const PEOPLE_PROGRAM =
@@ -60,6 +60,32 @@ const JOINERS = new Set(["AND", "THE", "OF", "ASSOCIATE", "ASSOCIATES", "DR", "M
 export function namedAfterPerson(raw: string, model: KindModel | null): boolean {
   const rest = tokens(raw).filter((w) => !ORG_WORDS.has(w) && !JOINERS.has(w) && !/\d/.test(w));
   return model !== null && rest.length >= 2 && rest.length <= 3 && model.probability(rest.join(" ")) < 0.5;
+}
+
+/** What joins a business to the person behind it: "Smith, Jane o/a Tiny Tots", "Tiny Tots Trade Name of Jane Smith". */
+const LINK = /\s*(?:\bo\/a\b|\bd\/?b\/?a\b|\boperating as\b|\btrading as\b|\btrade name of\b|\/|\s[-–]\s|\()\s*/i;
+const CARE_OF = /\s*(?:\bc\/o\b|\bcare of\b|\battn?:?\b).*$/i;
+
+/**
+ * Drops the private person from a business's name before it is stored: "Smith, Jane o/a Tiny Tots
+ * Day Home" becomes "Tiny Tots Day Home". Only a part that reads as a person goes, and only when
+ * something that reads as a business is left.
+ */
+export function withoutPerson(raw: string, model: KindModel | null): string {
+  const name = raw.replace(CARE_OF, "").trim() || raw;
+  const parts = name.split(LINK).map((part) => part.replace(/\)\s*$/, "").trim()).filter(Boolean);
+  if (parts.length < 2) return name;
+  const isPerson = (part: string) => {
+    const words = tokens(part);
+    if (words.length < 2 || words.length > 4 || /\d/.test(part) || saysOrganisation(part)) return false;
+    return model === null || model.probability(part) < 0.5;
+  };
+  const kept = parts.filter((part) => !isPerson(part));
+  if (kept.length === parts.length) return name;
+  if (kept.length > 0) return kept.join(" / ");
+  // "Jane Smith o/a Sunny Days": both halves read like people, so go by which side is the trading name.
+  if (/\btrade name of\b/i.test(name)) return parts[0];
+  return /\bo\/a\b|\bd\/?b\/?a\b|\b(?:operating|trading) as\b/i.test(name) ? parts[parts.length - 1] : name;
 }
 
 // --- the model ---------------------------------------------------------------------------------

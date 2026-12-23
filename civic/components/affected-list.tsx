@@ -22,12 +22,12 @@ export function AffectedList({ groups }: { groups: IssueView["affected"] }) {
         {label ? (
           <>
             Shown first for where you said you are: <strong>{label}</strong>.{" "}
-            <Link href="/">Change</Link>
+            <Link href="/issues">Change</Link>
           </>
         ) : (
           <>
             You haven&rsquo;t said where you are, so every group is shown in the same order.{" "}
-            <Link href="/">Set a place</Link>
+            <Link href="/issues">Set a place</Link>
           </>
         )}
       </p>
