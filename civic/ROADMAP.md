@@ -29,7 +29,9 @@ Nothing goes online until all of these are true:
 
 - [ ] A defamation lawyer has read the question pages. We found no Alberta law that quickly dismisses
       lawsuits meant to silence people.
-- [ ] A privacy lawyer has read the private-people filter and the data page.
+- [ ] A privacy lawyer has read the private-people filter, the data page and the list of who held office.
+- [ ] The Assembly has agreed to its records being shown, or a lawyer says its terms allow it. They cover
+      personal and public non-commercial use.
 - [ ] A new name (see CONCEPT.md).
 - [ ] A corrections address, a promised reply time, and "disputed, under review" shown at once.
 - [ ] Someone answers for it by name, and who pays for it is published.
@@ -78,5 +80,5 @@ someone**, so it stays on the person's own computer.
 | --- | --- |
 | A government changes or removes a file | Dated copies, and say so on the page |
 | A wrong pattern goes public | Take it down first, then explain. Log it |
-| Someone uses it to go after a person | No pages about people, no face search, nothing that finds where someone is. The content check refuses names with accusations |
+| Someone uses it to go after a person | Only public offices are listed. No face search, nothing that finds where someone is. The content check refuses names with accusations |
 | Too few people to check answers | Fewer provinces, not looser checks |

@@ -7,8 +7,9 @@ import { inflateRawSync } from "node:zlib";
  * styles, no second sheet. It throws on anything it doesn't understand, because a row quietly
  * skipped would make a total wrong.
  */
-export function readXlsx(path: string): string[][] {
-  const parts = unzip(readFileSync(path));
+export function readXlsx(from: string | Buffer): string[][] {
+  const path = typeof from === "string" ? from : "the file";
+  const parts = unzip(typeof from === "string" ? readFileSync(from) : from);
   const strings = parts.has("xl/sharedStrings.xml") ? [...parts.get("xl/sharedStrings.xml")!.matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)].map((m) => textIn(m[1] ?? "")) : [];
   const sheet = parts.get("xl/worksheets/sheet1.xml");
   if (!sheet) throw new Error(`${path}: no first sheet`);

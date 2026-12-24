@@ -3,3 +3,7 @@ raw
 *.db-*
 manifest.json
 quality.json
+# People who asked not to be shown (lib/roles/queries.ts). Codes only, and never committed.
+hidden-people.txt
+# When the outside MCP server last asked each site (mcp/polite.ts).
+outside-times.json

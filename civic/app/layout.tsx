@@ -37,7 +37,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <p>
             Not a government site, and not endorsed by one. Contains information licensed under the{" "}
             <a href="https://open.alberta.ca/licence">Open Government Licence – Alberta</a> and the{" "}
-            <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>.
+            <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>. MLA records &copy; <a href="https://www.assembly.ab.ca">Legislative Assembly of Alberta</a>, for personal or public non-commercial use.
           </p>
           <p>
             Not legal advice. A pattern here is a question, never proof that anyone did wrong. <Link href="/data">Where the numbers come from</Link>

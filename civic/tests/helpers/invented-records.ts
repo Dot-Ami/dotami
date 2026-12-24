@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import type { Role } from "../../lib/roles/rules.ts";
+
 /**
  * A tiny set of government-shaped files in which every organisation, person, department and
  * contract is invented, with known patterns planted in it. Tests build a database from it, so
@@ -112,6 +114,22 @@ const FEDERAL_ROWS: Row[] = [
 
 const MLAS = ["Date file created", '"2030-Jan-01 00:00:00 -07:00"', "", '"Constituency Number","Constituency Name","MLA Title","MLA First Name","MLA Middle Names","MLA Last Name","Caucus","Phone Number","Phone Number","Email"', '"01","Nowhere-East (invented)","","Imaginary","","Member","Example Party","555-0100","555-0199","nowhere.east@example.invalid"', '"02","Nowhere-West (invented)","","Fictional","","Member","Example Party","555-0101","","nowhere.west@example.invalid"'].join("\r\n");
 
+/** Invented office holders, as pipeline/fetch.ts leaves them. The first held office around the planted contracts. */
+const office = (person: string, given: string, surname: string, over: Partial<Role>): Role => ({
+  person: `ab-offices:${person}`, source: "ab-offices", given, surname, office: "Member of the Legislative Assembly (MLA)", body: "Legislative Assembly of Alberta", place: "Nowhere-East (invented)", kind: "assembly",
+  start: "2019-04-16", startIs: "started", end: null, endIs: "current", url: "https://www.assembly.ab.ca/", ...over,
+});
+export const OFFICES: Role[] = [
+  office("9001", "Wilhelmina", "Fictionworth", {}),
+  office("9001", "Wilhelmina", "Fictionworth", { office: "Minister of Examples and Samples", body: "Government of Alberta", place: null, kind: "cabinet", start: "2023-06-09", end: "2024-06", endIs: "ended" }),
+  office("9002", "Barnabas Q.", "Notreal Makebelieve", { office: "Minister of Examples and Samples", body: "Government of Alberta", place: null, kind: "cabinet", start: "2024-06" }),
+  office("9002", "Barnabas Q.", "Notreal Makebelieve", { office: "Minister of Pretend Public Services", body: "Government of Alberta", place: null, kind: "cabinet", start: "2025-02-03" }),
+  // left office before the money records start, so never kept
+  office("9003", "Longago", "Formerly", { start: "2004-11-22", end: "2012-04-23", endIs: "ended" }),
+  // the same name as the first, from another list: perhaps another person
+  { ...office("", "Wilhelmina", "Fictionworth", { office: "School trustee", body: "Pretend School Division", place: "Ward 1", kind: "trustee", start: "2025-10", startIs: "elected", endIs: "listed" }), person: "ab-trustees-2025:pretend-1", source: "ab-trustees-2025" },
+];
+
 /** Supplier payments, the way the Blue Book lists them: a title line, then payee, amount and department. */
 export const PAYMENTS: [string, number, string][] = [
   ["FABRICATED SOFTWARE INC", 640000.25, EXAMPLES],
@@ -163,6 +181,7 @@ export function writeInventedRecords(dir: string, { before = [] as Row[] } = {})
   write("ab-sole-source.csv", csv(SOLE, [...before, ...CONTRACTS]));
   write("ca-contracts-alberta.csv", csv(FEDERAL, FEDERAL_ROWS));
   write("ab-mlas.csv", MLAS);
+  for (const source of new Set(OFFICES.map((o) => o.source))) write(`${source}.json`, JSON.stringify(OFFICES.filter((o) => o.source === source)));
   const period = "For The Year Ended March 31, 2026";
   writeFileSync(path.join(dir, "ab-paid-2025-26.xlsx"), xlsx([["Pretend payments"], ["Reporting Period", "Payee Name", "Amount", "Department"], ...PAYMENTS.map(([payee, amount, department]) => [period, payee, amount, department])]));
 }

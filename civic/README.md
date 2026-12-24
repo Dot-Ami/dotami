@@ -12,10 +12,13 @@ you can do about it. It runs on your own computer.
   before sharing. They stay in your browser.
 - **Have your say.** Your MLA, letters to start from, and fifteen ways in, from an email to running for
   office.
+- **Who held office.** Look up a name, or find the minister who answered for a department on a day.
+- **Tools for Claude.** Let Claude search all this, and check federal contracts, company families and old
+  copies of official pages: [mcp/README.md](mcp/README.md).
 - **Example issue.** An invented town and an invented factory, to show how to take one decision apart.
 
-> **A pattern is a question for a department. It is never proof that anyone did wrong.** Private
-> people are left out. The app sends nothing. It isn't legal advice.
+> **A pattern is a question for a department. It is never proof that anyone did wrong.** The only people
+> named hold or held a public office. The app sends nothing. It isn't legal advice.
 
 *Working name. It needs a new one before anyone else sees it: [CONCEPT.md](CONCEPT.md#the-name).*
 
@@ -26,13 +29,13 @@ Needs Node.js 22.18 or later.
 ```bash
 cd civic
 npm install
-npm run data         # downloads 22 government files, slowly on purpose, then builds the database
+npm run data         # downloads the government files, slowly on purpose, then builds the database
 npm run build
 npm start            # http://127.0.0.1:3200
 ```
 
-The federal file is large, and the download waits between requests because the sites ask for it. To
-rebuild without downloading again: `npm run data:build` (about a minute and a half). Without the
+The download takes about half an hour, because the sites ask for a wait between requests. If it stops,
+run it again the same day and it carries on. To rebuild without downloading again: `npm run data:build` (about a minute and a half). Without the
 data, or with a file an older version built, the app still runs and shows how to get it.
 
 ## Check it
@@ -57,8 +60,9 @@ that each planted pattern is found, that look-alikes aren't, and that no invente
 4. **Questions**: open one. Read the ordinary reasons first, then work through the steps under it.
 5. **Photos and videos**: add a picture. See what the file says about itself, check its shadows against
    the sun, and save a copy with faces covered.
-6. **Have your say**: find your MLA, then open any route.
-7. **Where the numbers come from** (`/data`): every file, its fingerprint, how often the name filter and the matching
+6. **Who held office**: find who ran a department on the day a contract started.
+7. **Have your say**: find your MLA, then open any route.
+8. **Where the numbers come from** (`/data`): every file, its fingerprint, how often the name filter and the matching
    get it wrong, and the faults we found in the government's files.
 
 ## The documents
@@ -86,7 +90,9 @@ that each planted pattern is found, that look-alikes aren't, and that no invente
   is 500 MB a file. Some phone formats (HEIC, HEVC) can be kept but not shown in every browser.
 - **It hasn't been tried with real users**, or by people who use assistive technology. English only.
 - **There's no way to ask for a correction yet**, which is one reason it isn't online.
-- **No MCP server.** There is a read-only API at `/api/v0`.
+- **The office list has gaps.** Most councils aren't in it. Neither are past councillors, MPs and
+  trustees, senior staff or people appointed to boards. The page says so.
+- **MLA records belong to the Assembly**, which allows personal and public non-commercial use.
 
 ## Where this lives
 
@@ -98,4 +104,4 @@ so it can move out as it is.
 Contains information licensed under the
 [Open Government Licence – Alberta](https://open.alberta.ca/licence) and the
 [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada).
-Neither government endorses this.
+MLA records © Legislative Assembly of Alberta. Neither government nor the Assembly endorses this.

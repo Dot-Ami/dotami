@@ -30,6 +30,20 @@ export default function MethodPage() {
         </p>
       </Section>
 
+      <Section title="Who held office" id="offices">
+        <ul className="list-disc pl-5">
+          <li><Link href="/offices">Look up a first and last name</Link>, or find the minister who answered for a department on a day. The list comes from official pages, and says who it leaves out.</li>
+          <li>It holds public offices only: no donors, grant recipients, lobbyists or ordinary staff.</li>
+          <li>Holding an office is ordinary. Two people can share a name, so entries from different lists are never joined. A person&rsquo;s name is never put beside a question.</li>
+        </ul>
+      </Section>
+
+      <Section title="Tools for Claude" id="claude">
+        <p>
+          The same records can be read by Claude, through two small programs that run on your computer. One reads what&rsquo;s here and never goes online. The other can ask Canada&rsquo;s open data site, a worldwide register of companies and the Internet Archive about organisations already in the records. It never sends them a person&rsquo;s name. What you ask Claude, and what the tools answer, goes to Claude. How to turn them on is in <code>mcp/README.md</code>.
+        </p>
+      </Section>
+
       <Section title="Photos and videos">
         <ul className="list-disc pl-5">
           <li><Link href="/evidence">The files you add</Link> stay in your browser. This tool has nowhere to upload them to.</li>
@@ -124,7 +138,7 @@ export default function MethodPage() {
             Send, file, submit, publish, join or contact anything or anyone. It drafts; you approve
             this exact text; you send it yourself.
           </li>
-          <li>Name private individuals. Public offices are named by office.</li>
+          <li>Name private individuals. The only people named are those who hold or held a public office.</li>
           <li>
             Rank people, or tell anyone what to think. Where there is no verified way to act, it
             says so.
@@ -185,9 +199,9 @@ export default function MethodPage() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-2">
+    <section id={id} className="space-y-2">
       <h2 className="text-xl font-semibold">{title}</h2>
       {children}
     </section>

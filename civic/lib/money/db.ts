@@ -10,12 +10,13 @@ import { DatabaseSync } from "node:sqlite";
  * organisations under the naming floor; and `unnamed`, rows where the government's file gives no
  * recipient (it says it pools payments whose names it withholds). lib/money/private.ts decides what
  * text may be stored, and takes street addresses, phone numbers and postal codes out of names.
+ * The people who are in it hold or held a public office (`mla`, `role`; lib/roles/rules.ts).
  * org.public_body: 1 a public body, 2 one of the province's own departments or funds.
  */
 export const DB_FILE = process.env.CIVIC_DB ?? path.join(process.cwd(), "data", "alberta.db");
 
 /** Raised whenever a table changes, so a file from an older version asks to be rebuilt instead of breaking a page. */
-const VERSION = 3;
+const VERSION = 4;
 
 export const SCHEMA = `
 PRAGMA user_version = ${VERSION};
@@ -40,6 +41,9 @@ CREATE TABLE federal (
   id INTEGER PRIMARY KEY, org_id INTEGER REFERENCES org(id), procurement TEXT, buyer TEXT NOT NULL, date TEXT, cents INTEGER NOT NULL,
   original_cents INTEGER, amendments INTEGER NOT NULL, description TEXT, procedure TEXT, bids INTEGER);
 CREATE TABLE mla (riding TEXT PRIMARY KEY, name TEXT NOT NULL, title TEXT, party TEXT, email TEXT, phone TEXT);
+CREATE TABLE role (
+  id INTEGER PRIMARY KEY, person TEXT NOT NULL, source TEXT NOT NULL, given TEXT NOT NULL, surname TEXT NOT NULL, office TEXT NOT NULL, body TEXT NOT NULL, place TEXT,
+  kind TEXT NOT NULL, start TEXT, start_is TEXT, "end" TEXT, end_is TEXT NOT NULL, url TEXT NOT NULL, read_on TEXT NOT NULL) /* read through lib/roles/queries.ts only */;
 CREATE TABLE lead (
   id TEXT PRIMARY KEY, rule TEXT NOT NULL, org_id INTEGER REFERENCES org(id), buyer TEXT, year_from INTEGER, year_to INTEGER,
   cents INTEGER NOT NULL, strength REAL NOT NULL, facts TEXT NOT NULL, contracts TEXT NOT NULL);

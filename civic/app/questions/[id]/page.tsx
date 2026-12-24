@@ -96,6 +96,11 @@ export default async function QuestionPage({ params }: Params) {
         ) : (
           <ContractTable rows={found.contracts} suppliers={about === "department"} />
         )}
+        {!everyone && (
+          <p className="mt-3 text-sm">
+            <Link href={`/offices?department=${encodeURIComponent(found.buyer)}&day=${found.contracts.map((c) => c.start).sort()[0]}#minister`}>Who was the minister when the first of these started?</Link>
+          </p>
+        )}
         <details className="mt-3 max-w-3xl text-sm">
           <summary className="cursor-pointer text-muted">The exact test, and what it can&rsquo;t tell you</summary>
           <p className="mt-1">{rule.test}</p>

@@ -3,7 +3,7 @@ import { database } from "./db.ts";
 import type { ManifestEntry } from "../../pipeline/fetch.ts";
 import { EVERY_DEPARTMENT, type Lead, type Luck, type RuleId } from "./leads.ts";
 import { questionFor } from "./rules.ts";
-import { SOURCES } from "./sources.ts";
+import { ROLE_SOURCES, SOURCES } from "./sources.ts";
 
 /**
  * Everything the money screens and the API read. One way in, so a rule about what may be shown
@@ -29,7 +29,7 @@ export type PaidKind = "organisations" | "pooled" | "people" | "unsure" | "small
 
 export interface Quality {
   builtOn: string;
-  rows: { grants: number; soleSource: number; federal: number; paid: number; duplicates: number; mayRepeat: number; unreadable: number };
+  rows: { grants: number; soleSource: number; federal: number; paid: number; duplicates: number; mayRepeat: number; unreadable: number; offices: number };
   names: { distinct: number; organisations: number; spellings: number; withheld: number };
   grantCents: Record<GrantKind, number>;
   paidCents: Record<PaidKind, number>;
@@ -47,7 +47,7 @@ export function quality(): Quality | null {
 export function sources() {
   const row = one<{ value: string }>("SELECT value FROM meta WHERE key = 'manifest'");
   const manifest = row ? (JSON.parse(row.value) as Record<string, ManifestEntry>) : {};
-  return SOURCES.map((s) => ({ ...s, fetched: manifest[s.id] ?? null }));
+  return [...SOURCES, ...ROLE_SOURCES].map((s) => ({ ...s, fetched: manifest[s.id] ?? null }));
 }
 
 /** The day the oldest of the files here was downloaded: the records can't be fresher than that. */
@@ -266,6 +266,9 @@ export type LeadView = ReturnType<typeof leadViews>[number];
 export function buyers(): string[] {
   return all<{ buyer: string }>("SELECT DISTINCT buyer FROM lead WHERE buyer <> ? ORDER BY buyer", EVERY_DEPARTMENT).map((r) => r.buyer);
 }
+
+/** Departments as the contract list names them, whatever year. */
+export const departments = (): string[] => all<{ buyer: string }>("SELECT DISTINCT buyer FROM contract ORDER BY buyer").map((r) => r.buyer);
 
 export function leads({ rule, buyer }: { rule?: RuleId; buyer?: string } = {}): LeadView[] {
   const where = ["1 = 1", rule ? "l.rule = ?" : "", buyer ? "l.buyer = ?" : ""].filter(Boolean).join(" AND ");

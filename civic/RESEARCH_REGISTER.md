@@ -1,6 +1,6 @@
 # Civic Trace: research register
 
-*What was checked, how, what it changed, and what nobody has checked yet. Updated 2026-12-23.*
+*What was checked, how, what it changed, and what nobody has checked yet. Updated 2026-12-24.*
 
 ## How sources were checked
 
@@ -28,6 +28,27 @@ In the app, each citation says how it was seen: *read on the page*, or *seen onl
 | Citizen initiatives and MLA recalls are closed around the 2027 election | They show as closed, with the date |
 | We found no Alberta law that quickly dismisses lawsuits meant to silence people | Lawyers before launch |
 | The province has a program called TRACE | Rename before launch |
+
+## Who held office, and tools for Claude (checked 2026-12-24)
+
+Six AI researchers looked for sources and tools, and others then tried to prove them wrong.
+
+| Finding | What we do |
+| --- | --- |
+| The Assembly publishes every member's offices with dates. It allows personal and public non-commercial use | Read slowly, office details only. Ask the Assembly, or a lawyer, before going online |
+| open.alberta.ca's `robots.txt` closes `/api/` to programs and asks for a 10-second wait | Only its file downloads are used |
+| open.canada.ca asks for a 20-second wait | Kept in code, across restarts |
+| Federal amendments often get a new reference number. The agreement's own number stays the same | Counted by agreement number, latest amendment. Checked on one organisation's 51 rows |
+| Federal `contract_value` on an amendment is the new total, not the change | The latest is used, never the sum |
+| Solicitation code TC means competitive, with bids asked for by email or phone. OB is competitive on the public tender system | Each is described in the federal dictionary's words |
+| Edmonton's lobbyist and gift lists: we haven't read their licence | Left out |
+| Alberta's lobbyist registry, agency appointees and MLA disclosures: no clear permission to copy | Links, with steps |
+| GLEIF, the company register, is free to use, but most small Alberta firms aren't in it | "Not found" says so |
+| About thirty other MCP servers read, none connected | Reasons in [mcp/README.md](mcp/README.md) |
+
+**Our own mistake.** While looking, some researchers sent about twenty small searches to the part of
+open.alberta.ca that is closed to programs, and a few to open.canada.ca less than 20 seconds apart. They
+stopped once the rules were read. Both rules are now in the code, so the tools can't do it.
 
 ## Problems in the government's files
 
@@ -74,6 +95,8 @@ In the app, each citation says how it was seen: *read on the page*, or *seen onl
 | Alberta Non-Profit Listing | Legal type, status and city for about 70,500 bodies | "Struck" today doesn't mean struck when it was paid |
 | Federal charity returns | Business numbers, and gifts seen from both ends | One file names directors. Don't load it |
 | Lobbyist registry | Who talks to which department | We found no open licence. Link only |
+| Federal corporations list | Status and number of federal companies | It doesn't say who owns them, and we couldn't confirm its columns |
+| OpenSanctions | Sanctions and ownership | Its data licence hasn't been read, and it covers people. Companies only, if ever |
 | Elections Alberta donations | Organisations' donations, allowed until 2015 and again since July 4, 2025 | Non-commercial terms, and the lists name people. Link only |
 | Voter lists | Nothing we need | Never. Misuse can mean a fine of up to $1 million or prison |
 

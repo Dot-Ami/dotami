@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
@@ -291,6 +291,12 @@ describe("what this part must never do", () => {
   });
   it("nothing in the app looks for faces or works out who someone is", () => {
     const found = JSON.parse(readFileSync(path.join(import.meta.dirname, "..", "package.json"), "utf8")) as { dependencies: Record<string, string> };
-    expect(Object.keys(found.dependencies).sort()).toEqual(["exifr", "next", "react", "react-dom"]);
+    // the official MCP library, and zod to check what a tool is given: read before being added here
+    const forMcp = ["@modelcontextprotocol/server", "zod"];
+    expect(Object.keys(found.dependencies).sort()).toEqual([...forMcp, "exifr", "next", "react", "react-dom"].sort());
+    const root = path.join(import.meta.dirname, "..");
+    const pages = ["app", "components", "lib"].flatMap((dir) => readdirSync(path.join(root, dir), { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f)).map((f) => path.join(root, dir, f)));
+    expect(pages.length).toBeGreaterThan(50);
+    expect(pages.filter((f) => /from "(?:@modelcontextprotocol|zod|(?:\.\.?\/|@\/).*mcp\/)/.test(readFileSync(f, "utf8")))).toEqual([]);
   });
 });

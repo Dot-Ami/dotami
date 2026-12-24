@@ -10,8 +10,10 @@ import { displayName, nameParts, postalCode } from "../lib/money/names.ts";
 import { PersonWords, carriesPersonsName, mayName, oneProfessional, storedDescription, storedName, storedNumber, type Judge } from "../lib/money/private.ts";
 import { KindModel, PEOPLE_PROGRAM, hasLegalForm, saysOrganisation, seeded, shuffle, sidesOf, type Labelled } from "../lib/money/recipient-kind.ts";
 import { byChance, findLeads, type Contract } from "../lib/money/leads.ts";
-import { SOURCES } from "../lib/money/sources.ts";
+import { ROLE_SOURCES, SOURCES } from "../lib/money/sources.ts";
 import { readXlsx } from "../lib/money/xlsx.ts";
+import { hiddenPeople } from "../lib/roles/queries.ts";
+import { mayShow, type Role } from "../lib/roles/rules.ts";
 
 /**
  * Builds data/alberta.db from the files in data/raw/. Reads every file twice: once to learn which
@@ -471,6 +473,21 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     }
   }
 
+  // --- who holds or held public office: only what pipeline/fetch.ts already picked out ---------------
+  const manifestFile = path.join(raw, "..", "manifest.json");
+  const manifest = existsSync(manifestFile) ? (JSON.parse(readFileSync(manifestFile, "utf8")) as Record<string, { fetchedAt: string }>) : {};
+  const insertRole = db.prepare("INSERT INTO role VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const hidden = hiddenPeople();
+  for (const source of ROLE_SOURCES) {
+    const from = path.join(raw, source.file);
+    if (!existsSync(from)) continue;
+    const readOn = manifest[source.id]?.fetchedAt.slice(0, 10) ?? today;
+    for (const r of JSON.parse(readFileSync(from, "utf8")) as Role[]) {
+      if (hidden.has(r.person) || !mayShow(r, readOn, today)) continue;
+      insertRole.run(r.person, r.source, r.given, r.surname, r.office, r.body, r.place, r.kind, r.start, r.startIs, r.end, r.endIs, r.url, readOn);
+    }
+  }
+
   db.exec(INDEXES); // before the totals: adding up 20,000 organisations without them takes many minutes
   db.exec(`
     UPDATE org SET
@@ -496,7 +513,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
 
   const quality = {
     builtOn: today,
-    rows: { grants: grantRows, soleSource: contracts.length, federal: federal.length, paid: paid.length, duplicates, mayRepeat, unreadable },
+    rows: { grants: grantRows, soleSource: contracts.length, federal: federal.length, paid: paid.length, duplicates, mayRepeat, unreadable, offices: (db.prepare("SELECT COUNT(*) n FROM role").get() as { n: number }).n },
     names: { distinct: names.size, organisations: ranked.length, spellings: spellings.length, withheld: withheldNames },
     grantCents: sums,
     paidCents: paidSums,
@@ -506,7 +523,6 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     leads: Object.fromEntries([...new Set(leads.map((l) => l.rule))].map((rule) => [rule, leads.filter((l) => l.rule === rule).length])),
   };
   db.prepare("INSERT INTO meta VALUES ('quality', ?)").run(JSON.stringify(quality));
-  const manifestFile = path.join(raw, "..", "manifest.json");
   if (existsSync(manifestFile)) db.prepare("INSERT INTO meta VALUES ('manifest', ?)").run(readFileSync(manifestFile, "utf8"));
   db.exec("COMMIT");
   db.exec("ANALYZE; VACUUM;");

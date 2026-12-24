@@ -1,7 +1,7 @@
 import { ok } from "@/lib/api/envelope";
 
-// The index: what this read-only API offers. Each operation maps one-to-one to a function in
-// lib/query.ts, and to a planned MCP tool of the same name (ARCHITECTURE.md § MCP).
+// The index: what this read-only API offers. The real-record operations share their names and queries
+// with the MCP tools in mcp/records.ts.
 export function GET() {
   return ok({
     readOnly: true,
@@ -19,6 +19,8 @@ export function GET() {
       { name: "get_supplier_payments", method: "GET", path: "/api/v0/money/paid?year={first year}&department={name}" },
       { name: "list_questions", method: "GET", path: "/api/v0/money/questions?rule={id}&department={name}" },
       { name: "get_question", method: "GET", path: "/api/v0/money/questions/{id}" },
+      { name: "find_public_office", method: "GET", path: "/api/v0/offices?name={first and last name}" },
+      { name: "who_was_minister", method: "GET", path: "/api/v0/minister?department={name}&day={YYYY-MM-DD}" },
       { name: "list_ways_to_have_a_say", method: "GET", path: "/api/v0/say" },
     ],
     notes: [

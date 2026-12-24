@@ -84,7 +84,8 @@ method, are kept in § 6.*
 | E8 | Save a copy with faces and plates covered, without the camera's date and place | Built, by mouse, finger or keyboard |
 | E9 | List the files, with fingerprints, in the saved case file | Built |
 | E10 | Read signs and documents in a picture, on this computer | Not built |
-| E11 | What public records say about someone's public role: offices, lobbying, companies paid public money | Not built. It needs rules on who counts as holding a public role |
+| E11 | What public records say about someone's public role | Offices built, with who counts written down. Lobbying and appointments are links to search by hand, because copying them isn't clearly allowed. Not joined to payments or questions, on purpose |
+| E12 | The minister who answered for a department on a day | Built |
 
 ### Having a say
 
@@ -103,7 +104,8 @@ method, are kept in § 6.*
 | ID | Requirement | State |
 | --- | --- | --- |
 | A1 | Read-only API over the same queries as the pages | Built |
-| A2 | MCP server over the same queries | Not built |
+| A2 | MCP server over the same queries | Built, for the real records |
+| A3 | MCP tools for federal contracts and grants, company families and old copies of official pages, by organisation only | Built. Old copies tested on invented answers only |
 
 ## 5. Rules that don't bend
 

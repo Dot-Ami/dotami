@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "civic-trace-records": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["--no-warnings", "${CLAUDE_PROJECT_DIR:-.}/mcp/main.ts", "records"]
+    },
+    "civic-trace-outside": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["--no-warnings", "${CLAUDE_PROJECT_DIR:-.}/mcp/main.ts", "outside"],
+      "timeout": 90000
+    }
+  }
+}

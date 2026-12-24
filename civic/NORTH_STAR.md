@@ -88,7 +88,9 @@ get, and from whom.
 
 - A score, a ranking of "worst" organisations, or a page about a private person.
 - Anything that sends, files or publishes for you.
-- Face search, or anything that finds a person. Finding someone is a job for police.
+- Face search, or anything that finds a person. Finding someone is a job for police. That covers
+  tools for usernames, emails, phones and leaked passwords too. What we do have is a list of who held
+  a public office, and when.
 - A tip line for confidential documents. That needs its own security design, and newsrooms have it.
 - Tests we can't stand behind on this data: digit-frequency tests, bid-rigging tests without bids, or
   "new company" and "shared address" flags, which mostly catch small and new businesses.

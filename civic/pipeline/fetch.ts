@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 
 import { CsvParser } from "../lib/money/csv.ts";
-import { SOURCES, type DataSource } from "../lib/money/sources.ts";
+import { ROLE_SOURCES, SOURCES, type DataSource } from "../lib/money/sources.ts";
+import { readXlsx } from "../lib/money/xlsx.ts";
+import { legislatures, listUrl, memberIds, memberNames, memberRoles, memberUrl, representRoles, trusteeRoles } from "../lib/roles/read.ts";
+import type { Role } from "../lib/roles/rules.ts";
 
 /**
  * Downloads the public files into data/raw/, one request each, with the pause each site asks for.
@@ -23,7 +26,7 @@ export interface ManifestEntry {
   url: string;
   fetchedAt: string;
   bytes: number;
-  /** SHA-256 of the file as the government served it, before any filtering. */
+  /** SHA-256 of the file as the government served it, before any filtering. For public offices, of what was kept. */
   sha256: string;
   /** Set when only some rows were kept on disk. */
   keptRows?: number;
@@ -32,9 +35,9 @@ export interface ManifestEntry {
 
 const wait = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
-async function open(source: DataSource): Promise<Response> {
+async function open(source: DataSource, url = source.url): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
-    const response = await fetch(source.url, { headers: { "user-agent": AGENT }, redirect: "follow" });
+    const response = await fetch(url, { headers: { "user-agent": AGENT }, redirect: "follow" });
     if (response.ok && response.body) return response;
     // Alberta's server sometimes answers 500 under load; it recovers. Anything else is a real answer.
     if (response.status < 500 || attempt === 4) throw new Error(`${source.id}: the site answered ${response.status}`);
@@ -99,11 +102,51 @@ async function download(source: DataSource): Promise<ManifestEntry> {
   };
 }
 
+/**
+ * Public offices. The pages are read in memory and only the offices are saved (lib/roles/read.ts).
+ * The Assembly has a page for each member, about 250 since 2014, so with its pause that one takes
+ * about 20 minutes. What has been read is kept as it goes, and a run cut short picks up from there.
+ */
+async function downloadRoles(source: DataSource): Promise<ManifestEntry> {
+  const target = path.join(RAW, source.file);
+  let roles: Role[];
+  if (source.id === "ab-offices") {
+    const partial = `${target}.partial`;
+    const page = async (url: string) => {
+      const html = await (await open(source, url)).text();
+      await wait(source.wait);
+      return html;
+    };
+    const everyone = await page(source.url);
+    const names = memberNames(everyone);
+    const ids = new Set<string>();
+    for (const n of legislatures(everyone)) for (const id of memberIds(await page(listUrl(n)))) ids.add(id);
+    const today = new Date().toISOString().slice(0, 10);
+    const kept = existsSync(partial) ? (JSON.parse(readFileSync(partial, "utf8")) as { day: string; done: Record<string, Role[]> }) : null;
+    const done = kept?.day === today ? kept.done : {};
+    for (const id of ids) {
+      if (done[id]) continue;
+      const name = names.get(id);
+      if (!name) throw new Error(`${source.id}: member ${id} isn't in the list of everyone`);
+      done[id] = memberRoles(await page(memberUrl(id)), id, name);
+      writeFileSync(partial, JSON.stringify({ day: today, done }));
+    }
+    roles = [...ids].flatMap((id) => done[id]);
+    rmSync(partial, { force: true });
+  } else {
+    const body = Buffer.from(await (await open(source)).arrayBuffer());
+    roles = source.id.startsWith("ab-trustees") ? trusteeRoles(readXlsx(body), { source: source.id, elected: "2025-10", page: source.page }) : representRoles(body.toString("utf8"), source.id);
+  }
+  const text = `${JSON.stringify(roles, null, 1)}\n`;
+  writeFileSync(target, text);
+  return { id: source.id, url: source.url, fetchedAt: new Date().toISOString(), bytes: Buffer.byteLength(text), sha256: createHash("sha256").update(text).digest("hex"), keptRows: roles.length };
+}
+
 const refresh = process.argv.includes("--refresh");
 mkdirSync(RAW, { recursive: true });
 const manifest: Record<string, ManifestEntry> = existsSync(MANIFEST) ? JSON.parse(readFileSync(MANIFEST, "utf8")) : {};
 const byHost = new Map<string, DataSource[]>();
-for (const source of SOURCES) {
+for (const source of [...SOURCES, ...ROLE_SOURCES]) {
   if (!refresh && manifest[source.id] && existsSync(path.join(RAW, source.file))) continue;
   const host = new URL(source.url).host;
   byHost.set(host, [...(byHost.get(host) ?? []), source]);
@@ -117,9 +160,9 @@ await Promise.all(
     for (const [i, source] of sources.entries()) {
       if (i > 0) await wait(source.wait);
       try {
-        manifest[source.id] = await download(source);
+        manifest[source.id] = await (ROLE_SOURCES.includes(source) ? downloadRoles(source) : download(source));
         writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
-        console.log(`${source.title}: ${(manifest[source.id].bytes / 1e6).toFixed(1)} MB`);
+        console.log(`${source.title}: ${ROLE_SOURCES.includes(source) ? `${manifest[source.id].keptRows} offices` : `${(manifest[source.id].bytes / 1e6).toFixed(1)} MB`}`);
       } catch (error) {
         failures.push(error instanceof Error ? error.message : String(error));
       }

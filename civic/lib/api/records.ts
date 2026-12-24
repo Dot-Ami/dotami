@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { isBuilt, quality } from "@/lib/money/queries";
+import { coverage, hasOffices } from "@/lib/roles/queries";
+import { HOLDING_OFFICE, SAME_NAME } from "@/lib/roles/rules";
 
 /**
  * Answers built from real government records carry their own label, so they can't be mistaken for
@@ -13,4 +15,11 @@ export function records(data: unknown, status = 200) {
   if (!isBuilt()) return NextResponse.json({ error: "The public records aren't on this computer yet. Run: npm run data" }, { status: 503 });
   if (data === null) return NextResponse.json({ error: "Not found", notice: NOTICE }, { status: 404 });
   return NextResponse.json({ realRecords: true, builtOn: quality()?.builtOn ?? null, notice: NOTICE, licence: LICENCE, data }, { status });
+}
+
+/** Answers about who holds a public office. Never cached: the address holds the name someone typed. */
+export function officeRecords(data: unknown) {
+  if (!hasOffices()) return NextResponse.json({ error: "The list of public offices isn't on this computer yet. Run: npm run data" }, { status: 503 });
+  const { covers, leavesOut } = coverage();
+  return NextResponse.json({ realRecords: true, notice: `${HOLDING_OFFICE} ${SAME_NAME}`, covers, leavesOut, data }, { headers: { "cache-control": "no-store" } });
 }

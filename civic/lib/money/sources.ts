@@ -24,6 +24,8 @@ export interface DataSource {
 const OGL_AB = { licence: "Open Government Licence – Alberta", licenceUrl: "https://open.alberta.ca/licence" };
 const OGL_CA = { licence: "Open Government Licence – Canada", licenceUrl: "https://open.canada.ca/en/open-government-licence-canada" };
 
+const ASSEMBLY = { licence: "Legislative Assembly of Alberta: personal or public non-commercial use", licenceUrl: "https://www.assembly.ab.ca/disclaimer" };
+
 const GRANTS_PAGE = "https://open.alberta.ca/opendata/grant-disclosure";
 const GRANTS_FILES = "https://open.alberta.ca/dataset/faef5592-9ea0-4b60-92db-79a8a9673fe5/resource";
 
@@ -128,14 +130,71 @@ export const SOURCES: DataSource[] = [
     page: "https://www.assembly.ab.ca/members/members-of-the-legislative-assembly",
     url: "https://www.assembly.ab.ca/txt/mla_home/contacts.csv",
     file: "ab-mlas.csv",
-    licence: "Published by the Assembly for contacting members",
-    licenceUrl: "https://www.assembly.ab.ca/members/members-of-the-legislative-assembly",
+    ...ASSEMBLY,
     covers: "Who represents each provincial riding, with their public office contacts.",
     leavesOut: "Ridings with no sitting member: on December 23, 2026, two of 87 were vacant.",
     wait: 5,
   },
 ];
 
+const REPRESENT = {
+  publisher: "Represent, run by Open North, a non-profit",
+  licence: "No licence stated for the list. Ask Open North before republishing it",
+  licenceUrl: "https://represent.opennorth.ca/api/",
+  wait: 2,
+};
+const COUNCILS: [set: string, name: string][] = [
+  ["calgary-city-council", "Calgary City Council"],
+  ["edmonton-city-council", "Edmonton City Council"],
+  ["grande-prairie-city-council", "Grande Prairie City Council"],
+  ["county-of-grande-prairie-no-1-council", "County of Grande Prairie Council"],
+  ["lethbridge-city-council", "Lethbridge City Council"],
+  ["strathcona-county-council", "Strathcona County Council"],
+  ["wood-buffalo-municipal-council", "Wood Buffalo Municipal Council"],
+];
+
+/**
+ * Who holds public office (lib/roles). These pages also name people who hold none, and hold home
+ * towns, photos and phone numbers, so pipeline/fetch.ts takes the offices out in memory and saves
+ * only those. `file` is what was kept, not what was served.
+ */
+export const ROLE_SOURCES: DataSource[] = [
+  {
+    id: "ab-offices",
+    title: "Alberta MLAs, ministers and Assembly officers since April 2014",
+    publisher: "Legislative Assembly of Alberta",
+    page: "https://www.assembly.ab.ca/members/members-of-the-legislative-assembly",
+    url: "https://www.assembly.ab.ca/members/members-of-the-legislative-assembly?legl=0",
+    file: "ab-offices.json",
+    ...ASSEMBLY,
+    covers: "When each member served, and the cabinet, Assembly and opposition offices they held, from each member's own page.",
+    leavesOut: "Committees, elections they lost, and everything personal on the page. Some offices are dated only to the month or the year.",
+    wait: 4,
+  },
+  {
+    id: "ab-trustees-2025",
+    title: "School trustees elected in October 2025",
+    publisher: "Government of Alberta, Education and Childcare",
+    page: "https://open.alberta.ca/dataset/f0b4eb6b-9cc8-4bce-a022-5e61d907989a",
+    url: "https://open.alberta.ca/dataset/f0b4eb6b-9cc8-4bce-a022-5e61d907989a/resource/4a15d4ec-1107-4060-b784-db638b6f3bd0/download/2025-school-board-election-results.xlsx",
+    file: "ab-trustees-2025.json",
+    ...OGL_AB,
+    covers: "Everyone elected or acclaimed to a school board in the 2025 general election.",
+    leavesOut: "Trustees who were appointed, and anyone who resigned or won a by-election since. People who lost are dropped before the file is saved.",
+    wait: 11,
+  },
+  ...[["house-of-commons", "Alberta's members of Parliament"], ...COUNCILS].map(([set, name]) => ({
+    id: `represent-${set}`,
+    title: name,
+    ...REPRESENT,
+    page: "https://represent.opennorth.ca/",
+    url: `https://represent.opennorth.ca/representatives/${set}/?limit=1000`,
+    file: `represent-${set}.json`,
+    covers: "Who holds each seat now, as Open North last read it from the official site.",
+    leavesOut: "When they took office, and everyone before them. It can lag: check the official page before relying on it.",
+  })),
+];
+
 export function sourceById(id: string): DataSource | undefined {
-  return SOURCES.find((s) => s.id === id);
+  return [...SOURCES, ...ROLE_SOURCES].find((s) => s.id === id);
 }

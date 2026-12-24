@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { NotBuilt, RecordsNote } from "@/components/records-note";
 import { formatDate } from "@/lib/dates";
@@ -38,6 +39,7 @@ export default function DataPage() {
           </li>
           <li>{n(q.rows.paid)} lines on what Alberta departments paid suppliers in a year, from the Blue Book</li>
           <li>{n(q.rows.federal)} lines on federal contracts with suppliers in Alberta</li>
+          {q.rows.offices > 0 && <li>{n(q.rows.offices)} public offices, held by MLAs, ministers, MPs, some councils and school trustees</li>}
           {q.rows.unreadable > 0 && <li>{n(q.rows.unreadable)} lines had no readable amount, year or date and were left out</li>}
         </ul>
       </section>
@@ -58,6 +60,9 @@ export default function DataPage() {
         <p className="mt-1">
           The grant files name hundreds of thousands of private people, such as students with scholarships. We drop a name while reading the file unless it is clearly an organisation&rsquo;s. {n(q.names.withheld)} of {n(q.names.distinct)}{" "}
           names were dropped. Their payments still count in the totals: {dollars(q.grantCents.people)} in grants and {dollars(q.paidCents.people)} to suppliers. A name paid $100,000 or more that we couldn&rsquo;t place isn&rsquo;t shown either, but it is counted apart, as &ldquo;couldn&rsquo;t place&rdquo;: {dollars(q.grantCents.unsure)} in grants and {dollars(q.paidCents.unsure)} to suppliers.
+        </p>
+        <p className="mt-1">
+          The one place people are named is <Link href="/offices">Who held office</Link>: those who hold, or held since April 2014, an office on an official list. From those pages we keep the name, office, dates, riding or ward, and link. Everything else on them is dropped before anything is saved.
         </p>
         <p className="mt-1">
           A firm that carries its owner&rsquo;s name is still a firm, so you can look it up. But we leave its name out of questions and ranked lists when it is small, or one professional&rsquo;s own corporation. That test can also catch a firm nobody&rsquo;s name is in.
@@ -137,8 +142,8 @@ export default function DataPage() {
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>The contracts themselves when they were won in a competition. What departments paid on them is in the Blue Book totals.</li>
           <li>Anything bought by health bodies, schools, universities or agencies.</li>
-          <li>Who owns a company. Alberta has no free public list.</li>
-          <li>Political donations and lobbying. Their owners&rsquo; terms don&rsquo;t clearly allow copying, so we link to their searches.</li>
+          <li>Who owns a company. Alberta has no free public list. The <Link href="/method#claude">tools for Claude</Link> can ask a worldwide register about larger ones.</li>
+          <li>Political donations and lobbying. Their owners&rsquo; terms don&rsquo;t clearly allow copying, or the lists can&rsquo;t be read by a program, so we link to their searches.</li>
           <li>What towns and cities spend. That comes next.</li>
         </ul>
       </section>
