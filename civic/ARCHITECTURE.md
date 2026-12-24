@@ -13,7 +13,7 @@ invented example still uses is in the last section but one.*
 │ supplier payments│   │ build.ts   1 drop private people │──▶│     ├─ pages (app/)            │
 │ federal contracts│   │            2 join spellings      │   │     └─ read-only API (/api/v0) │
 │ MLA contacts     │   │            3 find patterns       │   │ lib/say/  routes, letters      │
-└──────────────────┘   │            4 write alberta.db    │   │ browser storage: your notes    │
+└──────────────────┘   │            4 write alberta.db    │   │ browser: your notes and photos │
                        └──────────────────────────────────┘   └────────────────────────────────┘
 ```
 
@@ -110,6 +110,28 @@ as published with a warning. If the rows can't be trusted one by one, organisati
 
 Money is whole cents. Postal codes help the matching during the build. No postal
 code or street address is stored for an organisation.
+
+## Photos and videos (`lib/evidence/`)
+
+They never reach the server: there is no address that would accept one. `store.ts` keeps them in the
+browser's own database (IndexedDB), the notes apart from the files, so saving a note doesn't write a
+whole video again.
+
+- `details.ts` reads the date, place, camera, program and AI label. Photos go through the `exifr`
+  package. It misses the details in some HEIC files, so those are found here first. For MP4 and MOV only
+  the file's index is read. It reads only the tags it needs and gives up on a file of thousands of
+  pieces, so a file built to choke it can't stop the page. Dates stay as written, with the camera's own offset.
+- `sun.ts` works out the sun's height and direction with the Astronomical Almanac's short formulas. The
+  tests compare it with PyEphem. A time with no offset is read as Alberta's.
+- `likeness.ts` compares light and dark across the frame, to spot copies. It can't tell who is in a
+  picture. One with too little detail to compare is left alone.
+- `checks.ts` puts it in words. Whoever sent a file chose its name and details, so each is cut to one
+  line, and marks that could make a heading or a link are disarmed in the saved case file.
+- `picture.ts` makes stills and covered copies on a canvas, which leaves the camera's details behind.
+  The cover tool shows the very frame it will save. Covers are solid, because a blur can sometimes be
+  undone.
+
+The browser policy lets pages show `blob:` pictures and video. It still blocks sending to other sites.
 
 ## API (read-only, v0)
 

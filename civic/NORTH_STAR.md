@@ -54,6 +54,10 @@ So the tool never researches a person someone names. It runs the same tests on e
 and every department, and shows whatever comes out. If a person has done something wrong with public
 money, it shows up as payments and contracts, and that is where this tool looks.
 
+The same goes for photos and videos. The tool checks when and where one was taken and whether two are
+the same. It doesn't search faces, and it doesn't work out where someone lives or is. A face match can
+point at the wrong person, and a tool that finds people works just as well for a stalker.
+
 **Crimes against people are not for this tool.** Anything about a child being harmed goes to police
 and Cybertip straight away. The app's *Report wrongdoing* page has the contacts.
 
@@ -84,6 +88,7 @@ get, and from whom.
 
 - A score, a ranking of "worst" organisations, or a page about a private person.
 - Anything that sends, files or publishes for you.
+- Face search, or anything that finds a person. Finding someone is a job for police.
 - A tip line for confidential documents. That needs its own security design, and newsrooms have it.
 - Tests we can't stand behind on this data: digit-frequency tests, bid-rigging tests without bids, or
   "new company" and "shared address" flags, which mostly catch small and new businesses.

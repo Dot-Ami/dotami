@@ -70,6 +70,22 @@ method, are kept in § 6.*
 | C4 | Draft the letter or access request. The person sends it | Built |
 | C5 | A group works on one case | Later. Needs accounts and moderation |
 
+### Photos and videos
+
+| ID | Requirement | State |
+| --- | --- | --- |
+| E1 | Add photos and videos to a question, or to none yet. They stay in the browser, and nothing is uploaded | Built |
+| E2 | Fingerprint each file, and hand back the original byte for byte | Built |
+| E3 | Show what the file says about when, where and with what it was made, apart from what the person was told | Built for JPEG, HEIC, PNG, MP4 and MOV. It doesn't look everywhere, and the page says so |
+| E4 | Say what a missing date, an editing program, an AI label or a mismatch can mean, ordinary reasons first. Never call a file real or fake | Built |
+| E5 | Work out where the sun was, to test a time and place against the shadows | Built |
+| E6 | Point out pictures that may be copies, so two copies don't count as two witnesses. The person compares them | Built. Plain pictures, such as letters and night shots, are never matched |
+| E7 | Keep a moment of a video as a picture that points back to the video | Built |
+| E8 | Save a copy with faces and plates covered, without the camera's date and place | Built, by mouse, finger or keyboard |
+| E9 | List the files, with fingerprints, in the saved case file | Built |
+| E10 | Read signs and documents in a picture, on this computer | Not built |
+| E11 | What public records say about someone's public role: offices, lobbying, companies paid public money | Not built. It needs rules on who counts as holding a public role |
+
 ### Having a say
 
 | ID | Requirement | State |
@@ -91,7 +107,8 @@ method, are kept in § 6.*
 
 ## 5. Rules that don't bend
 
-1. **Organisations and offices, never private people.**
+1. **Organisations and offices, never private people.** There is no face search, and nothing that finds
+   where a person lives or is.
 2. **A pattern is a question.** No page says or hints that anyone did wrong.
 3. **Every number comes from a file you can open.**
 4. **Nothing is sent.** No code in the app can send, file or publish. A test fails if someone adds it.
@@ -118,6 +135,7 @@ tested:
 - Target: WCAG 2.2 AA. Checked at phone width with no sideways scrolling, in light and dark.
 - *Not done:* an audit with people who use assistive technology, a reading-level test, French.
 - No accounts, cookies, analytics or third-party scripts. The app answers only on this computer.
+- Photos and videos are kept in the browser's own storage. The clear button removes them.
 - Search words stay on the machine, because the app does.
 
 ## 8. How we'll know it works

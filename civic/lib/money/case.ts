@@ -46,7 +46,7 @@ export function summarise(steps: Step[], notes: CaseNotes): string {
 }
 
 /** The case file as text. The ordinary reasons travel with it, so a copy can't be read without them. */
-export function toMarkdown({ question, rows, ordinary, steps, notes, on }: { question: string; rows: string[]; ordinary: string[]; steps: Step[]; notes: CaseNotes; on: string }): string {
+export function toMarkdown({ question, rows, ordinary, steps, notes, evidence = [], on }: { question: string; rows: string[]; ordinary: string[]; steps: Step[]; notes: CaseNotes; evidence?: string[]; on: string }): string {
   return [
     `# ${question}`,
     "",
@@ -66,6 +66,7 @@ export function toMarkdown({ question, rows, ordinary, steps, notes, on }: { que
       return `- ${s.title}: ${stateLabel(s.id, mine?.state ?? "todo")}${mine?.note ? `. ${mine.note}` : ""}`;
     }),
     "",
+    ...(evidence.length > 0 ? ["## Photos and videos", "The files are kept separately. A file's own details can be changed, so they are something to ask about, not proof.", ...evidence, ""] : []),
     `## Where it stands`,
     summarise(steps, notes),
     "",

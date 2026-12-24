@@ -30,6 +30,15 @@ export default function MethodPage() {
         </p>
       </Section>
 
+      <Section title="Photos and videos">
+        <ul className="list-disc pl-5">
+          <li><Link href="/evidence">The files you add</Link> stay in your browser. This tool has nowhere to upload them to.</li>
+          <li>What a file says about itself is shown apart from what you were told, and neither is called proof. No line here says a picture is real or fake.</li>
+          <li>If the time zone is right, the sun check can rule out a time and place. It can&rsquo;t prove one.</li>
+          <li>There is no face search, and nothing that finds where a person lives or is.</li>
+        </ul>
+      </Section>
+
       <StatusLegend />
 
       <Section title="Claims are tested one proposition at a time">

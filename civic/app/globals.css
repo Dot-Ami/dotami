@@ -53,6 +53,7 @@
 }
 
 html {
+  color-scheme: light dark; /* The browser draws its own parts, such as a date field's calendar, to match. */
   background: var(--color-paper);
   color: var(--color-ink);
 }
@@ -76,6 +77,10 @@ body {
   a {
     color: var(--color-doc);
     text-underline-offset: 2px;
+  }
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
   }
 }
 

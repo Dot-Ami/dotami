@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/money", label: "Follow the money", also: ["/org"] },
   { href: "/questions", label: "Questions" },
+  { href: "/evidence", label: "Photos and videos" },
   { href: "/say", label: "Have your say" },
   { href: "/report", label: "Report wrongdoing" },
   { href: "/method", label: "How it works", also: ["/data", "/issues", "/sources"] },

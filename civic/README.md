@@ -8,6 +8,8 @@ you can do about it. It runs on your own computer.
   and year.
 - **Questions.** Seven patterns worth asking about. Each comes with the exact test, the ordinary
   reasons, and a case file for working it through.
+- **Photos and videos.** Keep them with a question, check when and where they were taken, and cover faces
+  before sharing. They stay in your browser.
 - **Have your say.** Your MLA, letters to start from, and fifteen ways in, from an email to running for
   office.
 - **Example issue.** An invented town and an invented factory, to show how to take one decision apart.
@@ -53,8 +55,10 @@ that each planted pattern is found, that look-alikes aren't, and that no invente
 2. Its page: what it was paid each year, by whom and for what, and which spellings were joined.
 3. **Money**: pick a year and a department. *Suppliers it paid* shows the other half: who sold to them.
 4. **Questions**: open one. Read the ordinary reasons first, then work through the steps under it.
-5. **Have your say**: find your MLA, then open any route.
-6. **Where the numbers come from** (`/data`): every file, its fingerprint, how often the name filter and the matching
+5. **Photos and videos**: add a picture. See what the file says about itself, check its shadows against
+   the sun, and save a copy with faces covered.
+6. **Have your say**: find your MLA, then open any route.
+7. **Where the numbers come from** (`/data`): every file, its fingerprint, how often the name filter and the matching
    get it wrong, and the faults we found in the government's files.
 
 ## The documents
@@ -77,6 +81,9 @@ that each planted pattern is found, that look-alikes aren't, and that no invente
 - **Totals can be too low** where two spellings weren't joined.
 - **No lawyer and no person has checked it.** The rules and phone numbers were read by AI models on
   2026-12-23, some only in search results.
+- **The photo checks were tested on files we made**, not on pictures from a range of real phones.
+- **Photos and videos live in the browser.** Clearing it deletes them, so keep the originals. The limit
+  is 500 MB a file. Some phone formats (HEIC, HEVC) can be kept but not shown in every browser.
 - **It hasn't been tried with real users**, or by people who use assistive technology. English only.
 - **There's no way to ask for a correction yet**, which is one reason it isn't online.
 - **No MCP server.** There is a read-only API at `/api/v0`.

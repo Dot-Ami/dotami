@@ -3,22 +3,15 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { EvidenceBox } from "@/components/evidence-box";
+import { evidenceLines } from "@/lib/evidence/checks";
+import { listItems } from "@/lib/evidence/store";
 import { load, save } from "@/lib/local-store";
 import type { Step, StepId } from "@/lib/money/next-steps";
 import { JUST_DATES, stateLabel, summarise, toMarkdown, type CaseNotes, type StepState } from "@/lib/money/case";
-import { checkText, type FindingKind } from "@/lib/rules/moderation";
+import { NOTE_WARNING, checkText } from "@/lib/rules/moderation";
 
 const STATES: StepState[] = ["todo", "waiting", "stuck", "clears", "deepens"];
-
-/** The file is the person's own, so a note is never blocked, only questioned before it is passed on. */
-const DETAILS = "Take out anyone's contact details or address before you share this file.";
-const NOTE_WARNING: Record<FindingKind, string> = {
-  email: DETAILS,
-  phone: DETAILS,
-  "street-address": DETAILS,
-  "personal-details": DETAILS,
-  accusation: "This says someone did wrong, as a fact. Write what the record shows instead, before you share this file.",
-};
 
 /**
  * The person's own file on one question: what they tried, what came back, and what to try when a
@@ -26,10 +19,18 @@ const NOTE_WARNING: Record<FindingKind, string> = {
  */
 export function CaseFile({ id, question, rows, ordinary, steps }: { id: string; question: string; rows: string[]; ordinary: string[]; steps: Step[] }) {
   const [notes, setNotes] = useState<CaseNotes>({});
-  useEffect(() => setNotes(load<CaseNotes>(`case:${id}`, {})), [id]);
+  useEffect(() => {
+    const read = () => setNotes(load<CaseNotes>(`case:${id}`, {}));
+    read();
+    // Another tab saved something. Without this, the next letter typed here would replace it with what this tab last read.
+    window.addEventListener("storage", read);
+    return () => window.removeEventListener("storage", read);
+  }, [id]);
 
   function change(step: StepId, patch: Partial<{ state: StepState; note: string }>) {
-    setNotes((before) => {
+    setNotes((mine) => {
+      // What is saved wins over this screen: another tab may have added to it since.
+      const before = { ...mine, ...load<CaseNotes>(`case:${id}`, {}) };
       const next = { ...before, [step]: { state: "todo" as StepState, note: "", ...before[step], ...patch } };
       save(`case:${id}`, next);
       return next;
@@ -39,8 +40,10 @@ export function CaseFile({ id, question, rows, ordinary, steps }: { id: string; 
   const summary = summarise(steps, notes);
   const flagged = steps.flatMap((s) => checkText(notes[s.id]?.note ?? "").map((f) => ({ step: s.title, ...f })));
 
-  function download() {
-    const file = new Blob([toMarkdown({ question, rows, ordinary, steps, notes, on: new Date().toLocaleDateString("en-CA") })], { type: "text/markdown" });
+  async function download() {
+    // The notes are worth saving even where the browser won't open its store of files.
+    const evidence = await listItems(id).then((items) => items.flatMap(evidenceLines), () => ["- They couldn't be read from this browser."]);
+    const file = new Blob([toMarkdown({ question, rows, ordinary, steps, notes, evidence, on: new Date().toLocaleDateString("en-CA") })], { type: "text/markdown" });
     const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;
@@ -122,8 +125,9 @@ export function CaseFile({ id, question, rows, ordinary, steps }: { id: string; 
         <button type="button" onClick={download} className="rounded bg-ink px-4 py-2 font-semibold text-paper">
           Save the case file
         </button>
-        <span className="text-sm text-muted">A text file with the rows, the ordinary reasons, and your notes. It goes to your computer and nowhere else.</span>
+        <span className="text-sm text-muted">A text file with the rows, the ordinary reasons, your notes, and a list of the photos and videos below, with the date and exact place each one carries. It goes to your computer and nowhere else.</span>
       </div>
+      <EvidenceBox caseId={id} question={question} />
     </section>
   );
 }

@@ -7,7 +7,7 @@ Written 2026-12-23.*
 
 **Built:** grants since 2014-15, sole-source contracts since 2015, supplier payments since 2021-22 (the
 Blue Book), federal contracts with an Alberta postal code, name matching, seven patterns, case files,
-letters, fifteen ways to have a say.
+letters, fifteen ways to have a say, and photos and videos with checks on when and where they were taken.
 
 **Next, in this order:**
 
@@ -78,5 +78,5 @@ someone**, so it stays on the person's own computer.
 | --- | --- |
 | A government changes or removes a file | Dated copies, and say so on the page |
 | A wrong pattern goes public | Take it down first, then explain. Log it |
-| Someone uses it to go after a person | No pages about people. The content check refuses names with accusations |
+| Someone uses it to go after a person | No pages about people, no face search, nothing that finds where someone is. The content check refuses names with accusations |
 | Too few people to check answers | Fewer provinces, not looser checks |

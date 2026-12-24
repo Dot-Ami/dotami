@@ -52,3 +52,13 @@ export function checkText(text: string): Finding[] {
   add("accusation", ACCUSATION);
   return findings;
 }
+
+/** The file is the person's own, so a note is never blocked, only questioned before it is passed on. */
+const DETAILS = "Take out anyone's contact details or address before you share this file.";
+export const NOTE_WARNING: Record<FindingKind, string> = {
+  email: DETAILS,
+  phone: DETAILS,
+  "street-address": DETAILS,
+  "personal-details": DETAILS,
+  accusation: "This says someone did wrong, as a fact. Write what the record shows instead, before you share this file.",
+};
