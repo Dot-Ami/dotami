@@ -34,8 +34,11 @@ In the app, each citation says how it was seen: *read on the page*, or *seen onl
 | File | Problem | What we do |
 | --- | --- | --- |
 | Grants 2018-19, Education | $11.5 billion, against about $5.5 billion in the years around it. Payments repeat: one $42.8 million amount appears nine times on one day. Removing exact repeats still leaves $8.4 billion | Shown as published, with a warning, and left out of organisation totals |
+| Grants 2020-21, Education | Two rows (161297 and 161298) take back $1.53 billion from the Alberta School Foundation Fund. It looks like an accounting correction | Shown as published, with a warning that the year reads too low |
 | Grants, Health | Identical rows worth $2 to 3 billion a year | Kept. They look like real instalments to Alberta Health Services, each just under $100 million |
 | Sole-source | A letter after the number usually means an amendment, and some follow-on contracts use other endings | Counted as amendments, not new contracts |
+| Sole-source | Some contracts are entered twice: 70 exact repeats, and 17 more that look like one contract typed twice | The 70 are dropped. The 17 stay on screen marked "may be listed twice", and don't count |
+| Blue Book | Headings start with spaces. Some lines name a program instead of a payee, and payees at $10,000 or less are one line | Read correctly. Those lines are shown together as "nobody named" |
 | Federal contracts | About two thirds of rows have no postal code | An Alberta supplier's older contracts are often missing, and the page says so |
 | Grants, one year | Amounts written ".000" | Read correctly |
 
@@ -65,7 +68,7 @@ In the app, each citation says how it was seen: *read on the page*, or *seen onl
 
 | Data | What it adds | Watch for |
 | --- | --- | --- |
-| Blue Book, from 2016-17 | What departments actually paid each supplier over $10,000 | Payments made to a lawyer or lender for a supplier appear under the lawyer or lender. The 2020-21 files overlap |
+| Blue Book, 2016-17 to 2020-21 | Five more years of supplier payments. 2021-22 on is loaded | The 2020-21 files overlap |
 | Alberta Non-Profit Listing | Legal type, status and city for about 70,500 bodies | "Struck" today doesn't mean struck when it was paid |
 | Federal charity returns | Business numbers, and gifts seen from both ends | One file names directors. Don't load it |
 | Lobbyist registry | Who talks to which department | We found no open licence. Link only |

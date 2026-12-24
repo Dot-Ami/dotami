@@ -16,6 +16,7 @@ export function GET() {
     realRecords: [
       { name: "search_organisations", method: "GET", path: "/api/v0/money/search?q={text}" },
       { name: "get_organisation", method: "GET", path: "/api/v0/money/organisations/{slug}" },
+      { name: "get_supplier_payments", method: "GET", path: "/api/v0/money/paid?year={first year}&department={name}" },
       { name: "list_questions", method: "GET", path: "/api/v0/money/questions?rule={id}&department={name}" },
       { name: "get_question", method: "GET", path: "/api/v0/money/questions/{id}" },
       { name: "list_ways_to_have_a_say", method: "GET", path: "/api/v0/say" },

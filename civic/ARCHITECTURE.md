@@ -10,15 +10,16 @@ invented example still uses is in the last section but one.*
 ┌──────────────────┐   ┌──────────────────────────────────┐   ┌────────────────────────────────┐
 │ Alberta grants   │   │ fetch.ts   slow, dated,          │   │ lib/money/queries.ts           │
 │ sole-source      │──▶│            fingerprinted         │   │   one query layer              │
-│ federal contracts│   │ build.ts   1 drop private people │──▶│     ├─ pages (app/)            │
-│ MLA contacts     │   │            2 join spellings      │   │     └─ read-only API (/api/v0) │
-└──────────────────┘   │            3 find patterns       │   │ lib/say/  routes, letters      │
-                       │            4 write alberta.db    │   │ browser storage: your notes    │
+│ supplier payments│   │ build.ts   1 drop private people │──▶│     ├─ pages (app/)            │
+│ federal contracts│   │            2 join spellings      │   │     └─ read-only API (/api/v0) │
+│ MLA contacts     │   │            3 find patterns       │   │ lib/say/  routes, letters      │
+└──────────────────┘   │            4 write alberta.db    │   │ browser storage: your notes    │
                        └──────────────────────────────────┘   └────────────────────────────────┘
 ```
 
-One program, one SQLite file, no server elsewhere. The build takes about a minute, so the database
-is thrown away and rebuilt rather than updated. Nothing in `data/` is committed.
+One program, one SQLite file, no server elsewhere. The build takes about a minute and a half, so
+the database is thrown away and rebuilt rather than updated. It carries a version number: the app won't
+read one that an older build made, and says to rebuild it. Nothing in `data/` is committed.
 
 ## Principles
 
@@ -37,7 +38,7 @@ Downloads each file listed in `lib/money/sources.ts`, waiting between requests a
 robots.txt asks, and records when it was fetched and its SHA-256. Alberta's tender site closes itself
 to robots, so the app links to it and never reads it.
 
-### 1. Drop private people (`recipient-kind.ts`)
+### 1. Drop private people (`recipient-kind.ts`, `private.ts`)
 
 The grant files name people who got scholarships, tuition and benefits. Every name goes through:
 
@@ -49,6 +50,10 @@ The grant files name people who got scholarships, tuition and benefits. Every na
 
 The build tests this on names it held back from training, and **stops if too many people would get
 through.** The result is on `/data`. The payment itself still counts, by program and year.
+
+Descriptions and contract numbers can name people too. One file, `private.ts`, decides what text from a
+government file may be stored, and it judges the exact words that would be stored. Phone numbers,
+street addresses and postal codes are cut there as well.
 
 A firm that carries its owner's name is still a firm. It can be looked up, but it isn't named in
 questions or ranked lists if it is small or one professional's own corporation.
@@ -68,7 +73,10 @@ Seven fixed tests over the sole-source file. Each result keeps the contract rows
 Amendments, follow-on numbers and contracts with public bodies are handled separately, because each
 once made a false pattern.
 
-For two rules the build also shuffles the records and runs the same test, to show how many results
+A contract entered twice is marked and counted once. When one program used many suppliers for the same
+reason, that is one question to the department, not one for each supplier.
+
+For three rules the build also shuffles the records and runs the same test, to show how many results
 chance alone would give. The other rules don't suit shuffling, and say nothing about chance.
 
 `rules.ts` holds the words: the test, why it matters, the ordinary reasons and what to ask for. They
@@ -77,7 +85,7 @@ are written once per rule, so every organisation gets the same words.
 ### 4. Known faults (`known-issues.ts`)
 
 When a government file is wrong, the fault is written here with the evidence. Pages show the amounts
-as published with a warning, and organisation totals leave those rows out.
+as published with a warning. If the rows can't be trusted one by one, organisation totals leave them out.
 
 ## What's stored
 
@@ -86,7 +94,9 @@ as published with a warning, and organisation totals leave those rows out.
 | Organisations | Display name, totals, whether it's a public body, whether it's named after a person |
 | Spellings | Each spelling in the files, the organisation it joined, and the score |
 | Grants | Year, department, program, amount, and the organisation if it has one |
-| Contracts | Number, department, organisation, amount, dates, reason letter, description |
+| Contracts | Number, department, organisation, amount, dates, reason letter, description, and whether it looks entered twice |
+| Supplier payments | Year, department, organisation, amount |
+| Not named | What went to people, to lines that name nobody, and to names we weren't sure of, by year and department, as sums |
 | Questions | Rule, department, organisation, amounts, and the rows behind it |
 | MLAs | Name, riding and public office contacts |
 
@@ -95,8 +105,8 @@ code or street address is stored for an organisation.
 
 ## API (read-only, v0)
 
-`GET /api/v0` lists every operation. The real-record ones search organisations, open one, list the
-questions, open one, and list the ways to have a say. Each answer says it holds real records, gives the
+`GET /api/v0` lists every operation. The real-record ones search organisations, open one, show
+what departments paid suppliers, list the questions, open one, and list the ways to have a say. Each answer says it holds real records, gives the
 licence, and repeats that a pattern isn't a finding. Only GET exists.
 
 **MCP: planned, not built.** It would be a third door on the same query layer, read-only, with the
@@ -110,7 +120,7 @@ same notices in each answer.
 | Text in a government file carries code | React escapes it. A content policy with a fresh key per page blocks any other script |
 | The app sends something out | The content policy allows connections only to itself. A test reads the code and fails on anything that sends, even a `mailto:` link |
 | Notes leak | They live only in browser storage, never in a request |
-| Someone writes an accusation or an address in a draft | A content check refuses it and says why. It is a pattern check, so it can miss things |
+| Someone writes an accusation or an address in a real letter or case note | A content check warns and links the reporting page. It doesn't block: they are the person's own words, and nothing is sent. In the invented example's shared workspace it refuses. It is a pattern check, so it can miss things |
 | Planted instructions in a source | No language model reads the files |
 
 **Before it goes online** it needs rate limits, a corrections channel, backups, monitoring that keeps

@@ -10,8 +10,9 @@ shows you what you can do about it.
 
 ## The three things it does
 
-1. **See.** Alberta's grants and its contracts given without competition since 2014-15, and federal
-   contracts with Alberta suppliers, searchable by organisation, department and year.
+1. **See.** Alberta's grants since 2014-15, its contracts given without competition since 2015, what its
+   departments paid suppliers since 2021-22, and federal contracts with Alberta suppliers, searchable
+   by organisation, department and year.
 2. **Ask.** Seven patterns worth a question, each with the exact test, the ordinary reasons, the
    government's own rows, and a case file for working it through.
 3. **Act.** Who decides, who represents you, and the ways in: from writing to your MLA to running

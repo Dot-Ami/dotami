@@ -141,5 +141,11 @@ test("the API labels real records, sends the ordinary reasons with a question, a
   expect((await request.get("/api/v0/money/questions?rule=nonsense")).status()).toBe(404);
   expect((await request.get("/api/v0/money/organisations/no-such-body")).status()).toBe(404);
   expect((await request.post("/api/v0/money/questions")).status()).toBe(405);
+
+  const paid = await (await request.get("/api/v0/money/paid?year=2025&department=Testing")).json();
+  expect(paid).toMatchObject({ realRecords: true, data: { year: 2025, department: "Testing" } });
+  expect(JSON.stringify(paid)).not.toContain("person_named");
+  expect((await request.get("/api/v0/money/paid?year=1066")).status()).toBe(404);
+  expect((await request.get("/api/v0/money/paid?department=Nowhere")).status()).toBe(404);
   expect((await (await request.get("/api/v0/say")).json()).data.find((r: { id: string }) => r.id === "recall").availability.state).toBe("closed");
 });

@@ -5,13 +5,15 @@ Written 2026-12-23.*
 
 ## Stage 1: Alberta, on one computer (now)
 
-**Built:** grants since 2014-15, sole-source contracts since 2015, federal contracts with an Alberta
-postal code, name matching, seven patterns, case files, letters, fifteen ways to have a say.
+**Built:** grants since 2014-15, sole-source contracts since 2015, supplier payments since 2021-22 (the
+Blue Book), federal contracts with an Alberta postal code, name matching, seven patterns, case files,
+letters, fifteen ways to have a say.
 
 **Next, in this order:**
 
-1. **What was actually paid.** The Blue Book lists department payments over $10,000 by supplier. Set
-   beside the contracts, it answers "did they pay more than they signed for?"
+1. **Paid against signed.** Supplier payments now sit beside the contracts on each organisation's page.
+   They can't be compared line by line yet: the Blue Book gives one sum a year for each supplier and
+   department, with no contract number, and it includes tendered work.
 2. **Who the organisation is.** The Alberta Non-Profit Listing and federal charity returns. Charity
    returns carry a business number, the first solid key we would have.
 3. **Dated copies.** Keep each quarter's file and show what changed or vanished between them.

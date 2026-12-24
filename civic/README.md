@@ -3,8 +3,9 @@
 See what Alberta's government spends and who it pays, decide what you think of it, and find out what
 you can do about it. It runs on your own computer.
 
-- **Money.** Grants since 2014-15, contracts given without competition since 2015, and federal contracts
-  with Alberta suppliers, by department, organisation and year.
+- **Money.** Grants since 2014-15, contracts given without competition since 2015, what departments paid
+  suppliers since 2021-22, and federal contracts with Alberta suppliers, by department, organisation
+  and year.
 - **Questions.** Seven patterns worth asking about. Each comes with the exact test, the ordinary
   reasons, and a case file for working it through.
 - **Have your say.** Your MLA, letters to start from, and fifteen ways in, from an email to running for
@@ -23,14 +24,14 @@ Needs Node.js 22.18 or later.
 ```bash
 cd civic
 npm install
-npm run data         # downloads about 15 government files, slowly on purpose, then builds the database
+npm run data         # downloads 22 government files, slowly on purpose, then builds the database
 npm run build
 npm start            # http://127.0.0.1:3200
 ```
 
 The federal file is large, and the download waits between requests because the sites ask for it. To
-rebuild without downloading again: `npm run data:build` (about a minute). Without the data the app
-still runs, and shows how to get it.
+rebuild without downloading again: `npm run data:build` (about a minute and a half). Without the
+data, or with a file an older version built, the app still runs and shows how to get it.
 
 ## Check it
 
@@ -50,7 +51,7 @@ that each planted pattern is found, that look-alikes aren't, and that no invente
 
 1. **Home**: search for a town, charity or company you know.
 2. Its page: what it was paid each year, by whom and for what, and which spellings were joined.
-3. **Money**: pick a year and a department.
+3. **Money**: pick a year and a department. *Suppliers it paid* shows the other half: who sold to them.
 4. **Questions**: open one. Read the ordinary reasons first, then work through the steps under it.
 5. **Have your say**: find your MLA, then open any route.
 6. **Where the numbers come from** (`/data`): every file, its fingerprint, how often the name filter and the matching
@@ -70,8 +71,9 @@ that each planted pattern is found, that look-alikes aren't, and that no invente
 
 ## What to know before relying on it
 
-- **Alberta only**, and only what these files hold. They leave out tendered contracts, goods and
-  construction, most agencies, and cities.
+- **Alberta only**, and only what these files hold. Supplier
+  payments cover tendered work and goods, but as one sum a year with no reason given. Most agencies,
+  health bodies, what schools buy, and cities are missing.
 - **Totals can be too low** where two spellings weren't joined.
 - **No lawyer and no person has checked it.** The rules and phone numbers were read by AI models on
   2026-12-23, some only in search results.

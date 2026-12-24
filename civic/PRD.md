@@ -36,14 +36,17 @@ method, are kept in § 6.*
 
 | ID | Requirement | State |
 | --- | --- | --- |
-| M1 | Load Alberta grants and sole-source contracts, and federal contracts with Alberta suppliers, from official files | Built |
+| M1 | Load Alberta grants, sole-source contracts and supplier payments, and federal contracts with Alberta suppliers, from official files | Built |
 | M2 | Keep each file's address, licence, download date and SHA-256, and say what it leaves out | Built |
 | M3 | Ask each site no faster than its robots.txt allows, and never read a site that closes itself to robots | Built |
 | M4 | Drop private people's names before anything is stored | Built. The measured miss rate is on the data page |
 | M5 | Join spellings of one organisation, show the match and its confidence, and never join two places, two kinds of body, or a public and a Catholic school board | Built |
 | M6 | Show totals by year, department and organisation, and split public bodies from the rest | Built. The split goes by name |
-| M7 | Flag files with faults, and keep the faulty rows out of organisation totals | Built. One fault is on record |
-| M8 | Add Blue Book payments, the non-profit list and charity returns | Next |
+| M7 | Flag files with faults, and keep rows that can't be trusted out of organisation totals | Built. Two faults are on record; one is bad enough to leave out |
+| M8 | Show what departments paid each supplier, from the Blue Book, by year, department and organisation | Built, 2021-22 on |
+| M9 | Mark contracts that look entered twice, and leave them out of totals and patterns | Built |
+| M10 | Every headline is its own sum, and lists that stop short say what the rest comes to | Built |
+| M11 | Add the non-profit list and charity returns | Next |
 
 ### Questions
 
@@ -51,10 +54,11 @@ method, are kept in § 6.*
 | --- | --- | --- |
 | Q1 | Fixed rules, written down, the same for every organisation. No model decides what is flagged | Built, seven rules |
 | Q2 | Each question shows the test, why it matters, the ordinary reasons, the rows, and a link to the source | Built |
-| Q3 | Show how often chance alone would make the pattern, where shuffling is a fair test | Built for two rules |
+| Q3 | Show how often chance alone would make the pattern, where shuffling is a fair test | Built for three rules |
 | Q4 | No combined score, no ranking by suspicion | Built |
 | Q5 | The question goes to the department that decided, not to the supplier | Built |
 | Q6 | A small firm named after a person isn't named in a question | Built |
+| Q7 | One program that used many suppliers makes one question about the department, not one per supplier | Built |
 
 ### Case files
 
@@ -76,6 +80,7 @@ method, are kept in § 6.*
 | S4 | Record what you think, for yourself | Built, kept in the browser |
 | S5 | Tell people where a crime goes, and what not to do | Built |
 | S6 | How government and contractors work, in plain words | Built |
+| S7 | One button clears everything the browser kept | Built |
 
 ### Access
 

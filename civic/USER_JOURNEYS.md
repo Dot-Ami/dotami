@@ -7,7 +7,7 @@
 | Step | Dana does | The app does | If it goes wrong |
 | --- | --- | --- | --- |
 | 1 | Opens the home page | Shows the year's total and three doors: money, questions, having a say | No data on this computer: it says how to load it |
-| 2 | Picks *Money*, then a department | Shows who was paid most, with public bodies set apart | A year has a known fault: a warning sits above the numbers |
+| 2 | Picks *Money*, then a department | Shows who was paid most, with public bodies set apart. *Suppliers it paid* shows who sold to it | A year has a known fault: a warning sits above the numbers |
 | 3 | Opens an organisation | Shows payments by year, contracts, and every spelling that was joined | Not sure a name matches: shown as possible, not counted |
 | 4 | Marks "I don't like this" and says why | Keeps it in the browser, and offers what fits: ask why, write, show up | Clearing the browser clears it. The page says so |
 | 5 | Finds their MLA by riding | Shows the office and drafts a letter from what Dana wrote | Vacant riding: it says so, and what to do instead |
@@ -22,7 +22,7 @@
 | 1 | Opens *Questions* and picks a pattern | Shows the test, why it matters and how often chance makes it | |
 | 2 | Opens one question | Shows the rows from the government's list, and the ordinary reasons | |
 | 3 | Checks the first step: the source row itself | Links to the official list | The row changed: note it, and stop if it explains things |
-| 4 | Writes to the department | Drafts a polite question | No answer: the next step is an access request |
+| 4 | Writes to the department | Drafts a polite question | No answer after two weeks: the next step is an access request |
 | 5 | Files the request | Names the exact records, the fee and the time limit | Refused: how to ask for a review |
 | 6 | Hits a wall | Offers a record somebody else had to make: a tender, a registry search, lobbying, donations, audits | |
 | 7 | Gets a reason that holds | "This question is answered." Marcus writes that down too | |

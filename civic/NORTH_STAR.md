@@ -34,7 +34,7 @@ We don't measure visits, shares or time on site.
 | --- | --- | --- |
 | Someone who has to answer gives an answer | A letter to the right body, asking for the right record | Built for Alberta |
 | The question is fair | The exact test, the ordinary reasons and the rows behind it, on the same page | Built |
-| It isn't just chance | A shuffled comparison that shows how often chance alone makes the pattern | Built for the two rules it suits |
+| It isn't just chance | A shuffled comparison that shows how often chance alone makes the pattern | Built for the three rules it suits |
 | The pattern is real | One organisation is one organisation, however it is spelled | Built. It would sooner miss a match than join two different bodies |
 | The numbers are right | Every figure recomputed from the government's own file, with the file's fingerprint | Built |
 | It can't hurt a bystander | Private people are dropped before anything is stored | Built |
@@ -69,7 +69,8 @@ one record goes quiet, look for the copy someone else had to make.
 | A name you don't know | A corporate search from a registry agent, for a few dollars | Built, as a step |
 | The company says it doesn't lobby | The lobbyist registry, where someone else may have registered for it | Built, as a step |
 | A contract looks small | Its amendments, added up | Built |
-| The contract amount isn't what was paid | The Blue Book, which lists what departments paid each supplier | Next |
+| The contract amount isn't what was paid | The Blue Book, which lists what departments paid each supplier over $10,000 | Built, 2021-22 on |
+| The contract was tendered, so it isn't on the sole-source list | The Blue Book again: it lists the payment either way | Built, 2021-22 on |
 | The money went through a charity | Federal charity returns, which list gifts from both ends with a business number | Next |
 | A row disappears from the government's file | Our dated copy with its fingerprint, compared with the new one | Next |
 | The same firm in another province | One organisation page across provinces | With each province |
