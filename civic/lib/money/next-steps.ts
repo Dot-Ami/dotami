@@ -1,3 +1,4 @@
+import { formatDate } from "../dates.ts";
 import type { RuleId } from "./leads.ts";
 import { COORDINATORS, FORMER, LIST_KEEPER, RULES, isFormer } from "./rules.ts";
 
@@ -27,19 +28,39 @@ export interface CaseFacts {
   buyer: string;
   vendor: string;
   numbers: string[];
+  /** Contracts a number can't point to, each told by its start date and amount. */
+  dated: string[];
   years: string;
   /** "department": about how it buys, not about one supplier. "everyone": about all departments at once. */
   about: "vendor" | "department" | "everyone";
-  /** The supplier is a small firm that carries a person's name. Then no step looks into the firm itself. */
+  /** The supplier may be one person's own firm, so it isn't named. Then no step looks into the firm itself. */
   hidden?: boolean;
 }
+
+/**
+ * How a letter can point at each contract: by its number, or by when it started and for how much
+ * when the file gives no number or we cut a person's name out of it. The department can find either.
+ */
+export function pointTo(contracts: { number: string; start: string; cents: number }[]): Pick<CaseFacts, "numbers" | "dated"> {
+  const usable = (n: string) => /\d/.test(n) && !/^n\/?a\b/i.test(n) && !n.includes("…");
+  const exact = (cents: number) => `$${(cents / 100).toLocaleString("en-CA", { minimumFractionDigits: 2 })}`;
+  return {
+    numbers: [...new Set(contracts.map((c) => c.number).filter(usable))],
+    dated: contracts.filter((c) => !usable(c.number)).map((c) => `The contract that started on ${formatDate(c.start)}, for ${exact(c.cents)}.`),
+  };
+}
+
+/** The lines of a letter that say which contracts it means. All of them: a cut list would ask for less than it seems to. */
+export const whichContracts = ({ numbers, dated }: Pick<CaseFacts, "numbers" | "dated">): string[] => [...(numbers.length ? [`Contract number${numbers.length === 1 ? "" : "s"}: ${numbers.join(", ")}.`] : []), ...dated];
+
+const LETTER_BELOW = "A letter to start from is at the end of this page.";
 
 /** Who answers, and holds the records. */
 const holder = (facts: CaseFacts) => (facts.about === "everyone" ? LIST_KEEPER : facts.buyer);
 
 export function nextSteps(facts: CaseFacts): Step[] {
   const rule = RULES[facts.rule];
-  const numbers = facts.numbers.slice(0, 6).join(", ");
+  const numbers = facts.numbers.slice(0, 6).join(", ") + (facts.numbers.length > 6 ? ` and ${facts.numbers.length - 6} more` : "");
   const steps: Step[] = [
     {
       id: "row",
@@ -53,7 +74,7 @@ export function nextSteps(facts: CaseFacts): Step[] {
     {
       id: "ask",
       title: "Ask the department, politely, in writing",
-      how: "Send the question at the top of this page to the ministry, with the contract numbers. Give them two weeks. Many of these have an ordinary answer, and a fair file includes it.",
+      how: `Send the question at the top of this page to the ministry, with the contract numbers. Give them two weeks. Many of these have an ordinary answer, and a fair file includes it. ${LETTER_BELOW}${isFormer(facts.buyer) ? ` ${FORMER}` : ""}`,
       settles: { clears: "They give a reason you can check.", deepens: "The answer doesn't match the record, or none comes." },
       cost: "Free",
       link: { label: "Alberta government contacts", url: "https://www.alberta.ca/contact" },
@@ -62,7 +83,7 @@ export function nextSteps(facts: CaseFacts): Step[] {
     {
       id: "request",
       title: "Request the file behind the decision",
-      how: `Under the Access to Information Act, ask ${holder(facts)} for: ${rule.ask.map((a) => a[0].toLowerCase() + a.slice(1).replace(/\.$/, "")).join("; ")}.${facts.about === "everyone" ? " Each department keeps its own contract files, so a question about one contract goes to that department. Guidance to all of them may sit with the Strategic Procurement Office in Executive Council." : ""}${isFormer(facts.buyer) ? ` ${FORMER}` : ""}`,
+      how: `Under the Access to Information Act, ask ${holder(facts)} for: ${rule.ask.map((a) => a[0].toLowerCase() + a.slice(1).replace(/\.$/, "")).join("; ")}.${facts.about === "everyone" ? " Each department keeps its own contract files, so a question about one contract goes to that department. Guidance to all of them may sit with the Strategic Procurement Office in Executive Council." : ""} ${LETTER_BELOW}${isFormer(facts.buyer) ? ` ${FORMER}` : ""}`,
       settles: { clears: "The justification was written at the time and holds up.", deepens: "There is no justification, or it was written afterwards." },
       cost: "$25, 30 business days",
       link: { label: "Make an access request", url: "https://www.alberta.ca/access-to-information-requests" },
@@ -106,7 +127,7 @@ export function nextSteps(facts: CaseFacts): Step[] {
       {
         id: "lobbying",
         title: "See whether they lobbied",
-        how: `Search ${facts.vendor} in Alberta's lobbyist registry for ${facts.years}. A registration shows which department they talked to and about what.`,
+        how: `Search ${facts.vendor} in Alberta's lobbyist registry, from the year before the first contract (${facts.years}). A registration shows which department they talked to and about what.`,
         settles: { clears: "No registration, or one about something else.", deepens: "They were lobbying this department about this work, in the months before." },
         cost: "Free",
         link: { label: "Alberta Lobbyist Registry", url: "https://albertalobbyistregistry.ca/" },
@@ -154,12 +175,13 @@ export function requestDraft(facts: CaseFacts): string {
     department: facts.rule === "under-the-line" ? "new sole-source service contracts valued from $70,000 to $80,000" : "sole-source service contracts given as an unforeseeable situation of urgency (reason h)",
     everyone: "guidance to departments on sole-source service contracts valued from $70,000 to $80,000",
   }[facts.about];
+  const which = whichContracts(facts);
   return [
     `To: Access to Information office, ${holder(facts)}`,
     ...(isFormer(facts.buyer) ? ["[This department has since been renamed or split up. Look up who holds its files now, and address it to them.]"] : []),
     "",
-    `Under the Access to Information Act, I request records about ${about}, for ${facts.years}.`,
-    ...(facts.numbers.length ? ["", `Contract numbers: ${facts.numbers.slice(0, 20).join(", ")}.`] : []),
+    `Under the Access to Information Act, I request records about ${about}${which.length ? "" : `, for ${facts.years}`}.`,
+    ...(which.length ? ["", ...which] : []),
     "",
     "Please provide:",
     ...rule.ask.map((line, i) => `${i + 1}. ${line}`),

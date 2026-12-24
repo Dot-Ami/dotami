@@ -22,11 +22,18 @@ export default async function OrganisationPage({ params }: Params) {
   const org = organisation(decodeURIComponent((await params).slug));
   if (!org) notFound();
   const totals = [
-    { label: "Alberta grants since 2014", cents: org.grants_cents, note: "Money to run something, paid by a department." },
-    { label: "Alberta contracts given without competition, published since 2015", cents: org.sole_cents, note: `${org.sole_count} row${org.sole_count === 1 ? "" : "s"} on the province's list, amendments included. Contract values, often over several years, not what was paid. Contracts won in a competition aren't on it.` },
-    { label: `Paid by Alberta departments since ${paidYears().at(-1)}`, cents: org.paid_cents, note: "For services, supplies and building work, tendered or not. It can include payments on the contracts beside it." },
-    { label: "Federal contracts, latest value", cents: org.federal_cents, note: "For suppliers with an Alberta address. A ceiling, not what was paid." },
+    { label: "Alberta grants since 2014", cents: org.grants_cents, federal: false, note: "Money to run something, paid by a department." },
+    { label: "Alberta contracts given without competition, published since 2015", cents: org.sole_cents, federal: false, note: `${org.sole_count} row${org.sole_count === 1 ? "" : "s"} on the province's list, amendments included. Contract values, often over several years, not what was paid. Contracts won in a competition aren't on it.` },
+    { label: `Paid by Alberta departments since ${paidYears().at(-1)}`, cents: org.paid_cents, federal: false, note: "For services, supplies and building work, tendered or not. It can include payments on the contracts beside it." },
+    { label: "Federal contracts, latest value", cents: org.federal_cents, federal: true, note: "For suppliers with an Alberta address. A ceiling, not what was paid." },
   ].filter((t) => t.cents !== 0);
+  // An MLA can answer for the province's money only, and only for money that went out.
+  const provincial = totals.filter((t) => t.cents > 0 && !t.federal);
+  const letter = mlaLetter({
+    subject: `public money and contracts for ${org.name}`,
+    amount: provincial.map((t) => `${dollars(t.cents)} (${t.label})`).join(", "),
+    detail: org.grants[0] && org.grants_cents > 0 ? `The largest grants came from ${org.grants[0].ministry}, under ${org.grants[0].program}.` : "",
+  });
   const other = org.spellings.filter((s) => s.name.toUpperCase() !== org.name.toUpperCase());
   const uncertain = org.spellings.filter((s) => s.score < 1);
   return (
@@ -35,7 +42,7 @@ export default async function OrganisationPage({ params }: Params) {
       <header>
         <h1 className="text-2xl font-semibold">{org.name}</h1>
         <p className="text-muted">
-          {[org.city, org.public_body ? "Public body" : null, org.first_year ? `In the records from ${yearLabel(org.first_year)} to ${yearLabel(org.last_year!)}` : null].filter(Boolean).join(" · ")}
+          {[org.city, org.public_body ? "Public body" : null, org.first_year ? `In Alberta’s records from ${yearLabel(org.first_year)} to ${yearLabel(org.last_year!)}` : null].filter(Boolean).join(" · ")}
         </p>
       </header>
 
@@ -53,9 +60,9 @@ export default async function OrganisationPage({ params }: Params) {
       <Caution issues={org.cautions.filter((k) => k.leftOut)}>We left it out of this organisation&rsquo;s total.</Caution>
 
       {org.person_named ? (
-        <p className="text-sm">This firm is named after a person, so we don&rsquo;t ask for opinions about it here. If you want to question the choice to pay it, ask the department.</p>
+        <p className="text-sm">This may be one person&rsquo;s own firm, so we don&rsquo;t ask for opinions about it here. If you want to question the choice to pay it, ask the department.</p>
       ) : (
-      <OpinionBox id={`org:${org.slug}`} subject={`public money to ${org.name}`} letter={mlaLetter({ subject: `public money and contracts for ${org.name}`, amount: totals.map((t) => `${dollars(t.cents)} (${t.label.toLowerCase()})`).join(", "), detail: org.grants[0] ? `Most of the grants came from ${org.grants[0].ministry}, under ${org.grants[0].program}.` : "" })} />
+        totals.some((t) => t.cents > 0) && <OpinionBox id={`org:${org.slug}`} subject={`public money to ${org.name}`} letter={provincial.length > 0 ? letter : undefined} />
       )}
 
       {org.leads.length > 0 && (
@@ -82,28 +89,34 @@ export default async function OrganisationPage({ params }: Params) {
       {org.grants.length > 0 && (
         <section>
           <h2 className="text-xl font-semibold">What the grants were for</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-xl text-sm">
+          <div className="sm:overflow-x-auto">
+            {/* On a phone the last three columns move under the program: a table wider than the screen cut "$980,000" to "$980". */}
+            <table className="w-full text-sm sm:min-w-xl">
               <thead>
                 <tr className="border-b border-line text-left">
                   <th className="py-2 pr-3">Program</th>
-                  <th className="py-2 pr-3">Ministry</th>
-                  <th className="py-2 pr-3">Years</th>
-                  <th className="py-2 pr-3 text-right">Payments</th>
-                  <th className="py-2 text-right">Total</th>
+                  <th className="py-2 text-right sm:pr-5">Total</th>
+                  <th className="py-2 pr-3 max-sm:hidden">Ministry</th>
+                  <th className="py-2 pr-3 max-sm:hidden">Years</th>
+                  <th className="py-2 text-right max-sm:hidden">Payments</th>
                 </tr>
               </thead>
               <tbody>
                 {org.grants.map((g) => (
                   <tr key={g.ministry + g.program} className="border-b border-line/60 align-top">
-                    <td className="py-1.5 pr-3">{g.program}</td>
-                    <td className="py-1.5 pr-3">{g.ministry}</td>
-                    <td className="whitespace-nowrap py-1.5 pr-3">{g.from === g.to ? yearLabel(g.from) : `${yearLabel(g.from)} to ${yearLabel(g.to)}`}</td>
-                    <td className="py-1.5 pr-3 text-right tabular-nums">{g.payments.toLocaleString("en-CA")}</td>
-                    <td className="whitespace-nowrap py-1.5 pl-3 text-right tabular-nums">
-                      {dollars(g.cents)}
+                    <td className="py-1.5 pr-3 [overflow-wrap:anywhere]">
+                      {g.program}
+                      <span className="block text-muted sm:hidden">
+                        {g.ministry}, {g.from === g.to ? yearLabel(g.from) : `${yearLabel(g.from)} to ${yearLabel(g.to)}`}, {g.payments.toLocaleString("en-CA")} payment{g.payments === 1 ? "" : "s"}
+                      </span>
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums sm:pr-5">
+                      <span className="whitespace-nowrap">{dollars(g.cents)}</span>
                       {g.reversed < 0 && <span className="block text-muted">after {dollars(-g.reversed)} returned or corrected</span>}
                     </td>
+                    <td className="py-1.5 pr-3 max-sm:hidden">{g.ministry}</td>
+                    <td className="whitespace-nowrap py-1.5 pr-3 max-sm:hidden">{g.from === g.to ? yearLabel(g.from) : `${yearLabel(g.from)} to ${yearLabel(g.to)}`}</td>
+                    <td className="py-1.5 text-right tabular-nums max-sm:hidden">{g.payments.toLocaleString("en-CA")}</td>
                   </tr>
                 ))}
               </tbody>
@@ -124,7 +137,7 @@ export default async function OrganisationPage({ params }: Params) {
       {org.paid.length > 0 && (
         <section>
           <h2 className="text-xl font-semibold">What Alberta departments paid it</h2>
-          <p className="text-sm text-muted">From the Blue Book, the province&rsquo;s own list of who it paid. The list gives no reason for a payment, and leaves out grants and any supplier a department paid less than $10,000 that year.{/in trust/i.test(org.name) && " “In trust” means the firm was holding the money for someone else."}</p>
+          <p className="text-sm text-muted">From the Blue Book, the province&rsquo;s own list of who it paid. The list gives no reason for a payment, and leaves out grants and any supplier that all departments together paid less than $10,000 that year.{/in trust/i.test(org.name) && " “In trust” means the firm was holding the money for someone else."}</p>
           <Table heads={["Year", "Department"]} rows={org.paid.slice(0, 60).map((p) => [yearLabel(p.year), p.buyer, dollars(p.cents)])} />
           {org.paid.length > 60 && <p className="text-sm text-muted">The newest 60 of {org.paid.length}.</p>}
         </section>
@@ -133,26 +146,29 @@ export default async function OrganisationPage({ params }: Params) {
       {org.federal.length > 0 && (
         <section>
           <h2 className="text-xl font-semibold">Federal contracts</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-xl text-sm">
+          <div className="sm:overflow-x-auto">
+            <table className="w-full text-sm sm:min-w-xl">
               <thead>
                 <tr className="border-b border-line text-left">
                   <th className="py-2 pr-3">Date</th>
-                  <th className="py-2 pr-3">Department</th>
-                  <th className="py-2 pr-3">For</th>
-                  <th className="py-2 text-right">Latest value</th>
+                  <th className="py-2 pr-5 text-right">Latest value</th>
+                  <th className="py-2 sm:pr-3">Department</th>
+                  <th className="py-2 max-sm:hidden">For</th>
                 </tr>
               </thead>
               <tbody>
                 {org.federal.map((f, i) => (
                   <tr key={i} className="border-b border-line/60 align-top">
                     <td className="whitespace-nowrap py-1.5 pr-3">{f.date ?? "Not given"}</td>
-                    <td className="py-1.5 pr-3">{f.buyer}</td>
-                    <td className="py-1.5 pr-3">{f.description ?? "Not given"}</td>
-                    <td className="whitespace-nowrap py-1.5 pl-3 text-right tabular-nums">
+                    <td className="whitespace-nowrap py-1.5 pr-5 text-right tabular-nums">
                       {dollars(f.cents)}
                       {f.original_cents !== null && f.amendments > 0 && f.original_cents !== f.cents && <span className="block text-muted">was {dollars(f.original_cents)}</span>}
                     </td>
+                    <td className="py-1.5 sm:pr-3">
+                      {f.buyer}
+                      {f.description && <span className="block text-muted [overflow-wrap:anywhere] sm:hidden">{f.description}</span>}
+                    </td>
+                    <td className="py-1.5 max-sm:hidden">{f.description ?? "Not given"}</td>
                   </tr>
                 ))}
               </tbody>

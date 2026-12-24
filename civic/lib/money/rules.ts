@@ -1,4 +1,4 @@
-import { EVERY_DEPARTMENT, type Lead, type RuleId } from "./leads.ts";
+import { EVERY_DEPARTMENT, type Lead, type Luck, type RuleId } from "./leads.ts";
 
 /**
  * What each pattern is, in plain words, with everything a fair reader needs beside it: the exact
@@ -72,6 +72,9 @@ const ONE_FLAG: Citation = {
   on: ON,
 };
 
+/** What findLeads() never looks at, for the five tests that share the same exclusions. */
+const LEFT_OUT = "Left out: public bodies, human-services contracts, suppliers whose names we withhold, and contracts under exceptions a to f, j and k, where no competition is expected.";
+
 export const RULES: Record<RuleId, Rule> = {
   "outside-rules": {
     id: "outside-rules",
@@ -90,8 +93,8 @@ export const RULES: Record<RuleId, Rule> = {
   split: {
     id: "split",
     name: "Several contracts that together pass $75,000",
-    test: "Two or more contracts from one department to one vendor, each from $10,000 to just under $75,000, starting within 90 days of the first, with the same reason for no competition and at least a third of the telling words in their descriptions in common, that add up to $75,000 or more. Left out: amendments, follow-on numbers, rows that look entered twice, lines with different site or circuit IDs, legal services, public bodies, and any group beside an open contract of $75,000 or more with the same supplier for similar work.",
-    why: "From $10,000 a department needs a listed exception; from $75,000 it must also open the work to everyone unless one applies. Breaking one job into parts keeps each part under the line, and Alberta's own framework names contract-splitting as something departments must not do.",
+    test: `Two or more contracts from one department to one vendor, each from $10,000 to just under $75,000, starting within 90 days of the first, with the same reason for no competition and at least a third of the telling words in their descriptions in common, that add up to $75,000 or more. ${LEFT_OUT} Also left out: amendments, follow-on numbers, rows that look entered twice, lines with different site or circuit IDs, confidential work (its descriptions can't show whether two jobs are one), and any group beside another contract of $75,000 or more within 90 days, with the same supplier for similar work.`,
+    why: "From $10,000 a department needs a listed exception; from $75,000 it must also open the work to everyone unless one applies. Breaking one job into parts keeps each part under the line. Alberta's 2026 framework says a purchase should not be split to get around a trade agreement, and a Health department policy from 2011 listed the same thing as avoiding the rules.",
     ordinary: [
       "The jobs really are separate: one installation per site, one course per office.",
       "A second need came up that nobody could have known about at the first contract.",
@@ -103,8 +106,8 @@ export const RULES: Record<RuleId, Rule> = {
   grew: {
     id: "grew",
     name: "Grew past the limit, or more than doubled",
-    test: "A contract given without competition whose amendments took it from under $75,000 to over it, or more than doubled it by at least $100,000. Only contracts whose original row is in the file, and only once per number.",
-    why: "The $75,000 limit counts amendments and renewals. The need for an exception was judged on the first amount, not the final one.",
+    test: `A contract given without competition whose amendments took it from under $75,000 to over it, or more than doubled it by at least $100,000. Only contracts whose original row is in the file, and only once per number. ${LEFT_OUT}`,
+    why: "The $75,000 limit counts amendments and renewals. An amendment can take a contract past it, or double its size, without a new competition.",
     ordinary: [
       "The extensions were options written into the original contract.",
       "The job turned out bigger, as it often does in emergencies and building work.",
@@ -116,7 +119,7 @@ export const RULES: Record<RuleId, Rule> = {
   "only-supplier-again": {
     id: "only-supplier-again",
     name: "“Only one supplier can do it”, again and again",
-    test: "Five or more new contracts in three fiscal years from one department to one vendor, all marked “g” (only one supplier is able to meet the requirements), worth $250,000 or more together.",
+    test: `Five or more new contracts in three fiscal years from one department to one vendor, all marked “g” (only one supplier is able to meet the requirements), worth $250,000 or more together. ${LEFT_OUT}`,
     why: "“Only one supplier” may be true. Said this often about the same supplier, it is worth knowing how the department checks that nobody else can do the work.",
     ordinary: [
       "The supplier runs the only power network, venue or event there is.",
@@ -130,8 +133,8 @@ export const RULES: Record<RuleId, Rule> = {
   "urgent-again": {
     id: "urgent-again",
     name: "“Unforeseeable urgency”, more than once",
-    test: "Three or more new contracts in three fiscal years from one department to one vendor, all marked “h” (an unforeseeable situation of urgency), at three or more separate times. Contracts that start within 60 days of each other count as one time.",
-    why: "An emergency can happen once by surprise. When the same need is met the same way several times, it is fair to ask when it stopped being unforeseeable.",
+    test: `Three or more new contracts in three fiscal years from one department to one vendor, all marked “h” (an unforeseeable situation of urgency), at three or more separate times. A contract that starts within 60 days of the last one counted is the same time. ${LEFT_OUT}`,
+    why: "When one supplier is called in as an emergency several times, it is fair to ask whether each need could have been planned for.",
     ordinary: ["A single long emergency, such as the pandemic or a bad fire year, can need many contracts.", "Each contract may answer a different emergency."],
     ask: ["The written justification for each contract, saying what the emergency was and when the department learned of it.", "Any memo about setting up a standing offer after the first."],
     citations: [URGENCY],
@@ -139,7 +142,7 @@ export const RULES: Record<RuleId, Rule> = {
   "urgent-long": {
     id: "urgent-long",
     name: "Urgent, and planned to run more than a year",
-    test: "A new contract of $50,000 or more marked “h” (an unforeseeable situation of urgency) whose own dates run longer than 366 days. When a department gave such contracts to five or more suppliers with the same end month, that is one question about the department.",
+    test: `A new contract of $50,000 or more marked “h” (an unforeseeable situation of urgency) whose own dates run longer than 366 days. When a department gave such contracts to five or more suppliers with the same end month, that is one question about the department. ${LEFT_OUT}`,
     why: "The urgency exception covers what can't wait for a competition. A contract set up from the start to run for years leaves time to hold one.",
     ordinary: ["Crews or equipment for recurring emergencies are often booked for several seasons.", "The end date may be an outer limit, with the work done in weeks."],
     ask: ["The written justification for each contract, including how its end date was set.", "Any plan or schedule for a competition to replace it."],
@@ -148,7 +151,7 @@ export const RULES: Record<RuleId, Rule> = {
   "under-the-line": {
     id: "under-the-line",
     name: "Bunched just under $75,000",
-    test: "Counts new contracts within $5,000 below $75,000 and within $5,000 above it, leaving out exactly $70,000, $75,000 and $80,000. Shown when the split is so uneven that chance would give it less than once in twenty tries, after allowing for every department tested.",
+    test: "Counts new contracts within $5,000 below $75,000 and within $5,000 above it, leaving out exactly $70,000, $75,000 and $80,000. Shown when the split is so uneven that chance would give it less than once in twenty tries, after allowing for every department tested. Left out: human-services contracts, and contracts under exceptions a to f, j and k, where no competition is expected at any size.",
     why: "At $75,000 a service contract must normally be opened to competition. Contracts over $75,000 that were tendered aren't in this list, so somewhat fewer above the line is expected. The test allows for 55 in 100 below.",
     ordinary: [
       "Departments know the limit and may shape a project to what they can buy quickly, which can be sensible.",
@@ -189,8 +192,22 @@ export function ordinaryFor(rule: RuleId, rows: Rows): string[] {
   return claimed ? ["The department had already claimed an exception, which applies at any amount.", ...RULES[rule].ordinary] : RULES[rule].ordinary;
 }
 
+/** What chance alone would give, beside what the test found. When luck does as well, the count itself says nothing. */
+export const luckLine = (found: number, { about, from, to }: Luck) =>
+  `The same test on shuffled records finds about ${about} (${from}–${to}), ${found <= to ? "as many as here. So the count itself means nothing: read each one on its own rows." : `so some of these ${found} are likely coincidence.`}`;
+
 /** Something known about these very rows that a fair reader needs first. */
-export function contextFor(rows: Rows): string | null {
+export function contextFor(rule: RuleId, rows: Rows): string | null {
+  return [older(rule, rows), wildfire(rows)].filter(Boolean).join(" ") || null;
+}
+
+function older(rule: RuleId, rows: Rows): string | null {
+  const before = rows.filter((r) => r.start < "2015-04-01").length;
+  if (before === 0 || !RULES[rule].citations.includes(POLICY)) return null;
+  return `${before === rows.length ? (before === 1 ? "This contract" : "These contracts") : `${before} of these rows`} started before the April 2015 policy cited here.`;
+}
+
+function wildfire(rows: Rows): string | null {
   const fire = rows.filter((r) => r.buyer === "Municipal Affairs" && /^(?:AEM|RMWB)/i.test(r.number) && r.start >= "2016-05-01" && r.start <= "2016-06-30").length;
   if (fire === 0) return null;
   return `${fire === rows.length ? "These rows" : `${fire} of these rows`} started in May or June 2016 under the emergency agency's numbers, during and just after the Fort McMurray wildfire. That is most likely the emergency they answer.`;
@@ -202,20 +219,22 @@ export function questionFor(lead: Pick<Lead, "rule" | "buyer" | "cents" | "facts
   switch (lead.rule) {
     case "outside-rules":
       if (f.onlyAmendments) return `Why did ${lead.buyer} add ${dollars(lead.cents)} to ${f.count === 1 ? "a contract" : plural(f.count, "contract")} with ${vendor} without competition, outside every exception the province lists?`;
+      if (f.mixed) return `Why did ${lead.buyer} give or extend ${f.count === 1 ? "a contract" : plural(f.count, "contract")} with ${vendor}, worth ${dollars(lead.cents)} in all, without competition and outside every exception the province lists?`;
       return `Why did ${lead.buyer} give ${vendor} ${f.count === 1 ? "a contract" : plural(f.count, "contract")} worth ${dollars(lead.cents)} without competition, outside every exception the province lists?`;
     case "split":
+      if (f.times > 1) return `${f.times === 2 ? "Twice" : f.times === 3 ? "Three times" : `${f.times} times`}, ${lead.buyer} gave ${vendor} contracts close together that pass $75,000 when added up (${f.count} contracts, ${dollars(lead.cents)} over ${f.times === 2 ? "both" : "all these"} times). Were they really separate jobs?`;
       return `Were these ${plural(f.count, "contract")} from ${lead.buyer} to ${vendor}, each under $75,000 and ${dollars(lead.cents)} together, really separate jobs?`;
     case "grew":
       return `Why did ${f.count === 1 ? "a contract" : plural(f.count, "contract")} from ${lead.buyer} to ${vendor} grow from ${dollars(f.originalCents)} to ${dollars(f.originalCents + f.addedCents)} without a new competition?`;
     case "only-supplier-again":
-      return `How does ${lead.buyer} know that only ${vendor} could do the work, ${f.count} times in three years?`;
+      return `How does ${lead.buyer} know that only ${vendor} could do the work in ${f.count} contracts over three years?`;
     case "urgent-again":
       return `What made contracts from ${lead.buyer} to ${vendor} unforeseeably urgent ${f.occasions} separate times?`;
     case "urgent-long":
-      if (f.suppliers) return `Why did ${lead.buyer} give ${f.suppliers} suppliers urgent contracts that run for up to ${Math.round(f.days / 30.4)} months?`;
-      return `Why did ${f.count === 1 ? "an urgent contract" : plural(f.count, "urgent contract")} from ${lead.buyer} to ${vendor} run for up to ${Math.round(f.days / 30.4)} months?`;
+      if (f.suppliers) return `Why did ${lead.buyer} give ${f.suppliers} suppliers urgent contracts set to run for up to ${Math.round(f.days / 30.4)} months?`;
+      return `Why ${f.count === 1 ? "was an urgent contract" : `were ${plural(f.count, "urgent contract")}`} from ${lead.buyer} to ${vendor} set to run for up to ${Math.round(f.days / 30.4)} months?`;
     case "under-the-line":
-      return `Why do ${f.below} contracts sit just under $75,000, and only ${f.above} just over it${lead.buyer === EVERY_DEPARTMENT ? ", across every Alberta department" : ` at ${lead.buyer}`}?`;
+      return `Why do ${f.below} contracts given without competition sit just under $75,000, and only ${f.above} just over it${lead.buyer === EVERY_DEPARTMENT ? ", across every Alberta department" : ` at ${lead.buyer}`}?`;
   }
 }
 

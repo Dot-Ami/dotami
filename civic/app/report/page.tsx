@@ -62,6 +62,9 @@ export default function ReportPage() {
       <section>
         <h2 className="text-xl font-semibold">Public money, power and business</h2>
         <p className="text-sm text-muted">Pages read or searched on {formatDate(CHECKED_ON)}. Check the number before you call.</p>
+        <p className="mt-1">
+          An unexplained spending pattern, not a crime? <Link href="/say#suggest-audit">Suggest an audit to the Auditor General</Link>.
+        </p>
         <div className="mt-3 grid gap-4 md:grid-cols-2">
           {OFFICES.map((o) => (
             <article key={o.id} className="rounded border border-line bg-card p-4">

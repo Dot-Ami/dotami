@@ -56,6 +56,8 @@ export interface NameParts {
   key: string;
   /** A school board, whose key ignores its number and the 2020 change from "District" to "Division". */
   board?: boolean;
+  /** For "X trade name of Y", the key of Y: other records may use either name. */
+  also?: string;
   /** Digit groups in the name. Two names with different numbers are different ("1372860 Alberta"). */
   numbers: string[];
 }
@@ -74,19 +76,35 @@ export function tokens(raw: string): string[] {
     .filter(Boolean);
 }
 
+/**
+ * "S I SYSTEMS" and "S. I. SYSTEMS" are "S.I. SYSTEMS": letters standing alone in a row are one word.
+ * "A B" is left alone, because "AB" means Alberta in these files. Only keys are built this way. The
+ * check for people's names needs the letters apart, since they may be someone's initials.
+ */
+function lettersTogether(words: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < words.length; ) {
+    let end = i;
+    while (end < words.length && /^[A-Z]$/.test(words[end])) end += 1;
+    const run = words.slice(i, end);
+    if (run.length > 1 && !SAME.has(run.join(""))) out.push(run.join(""));
+    else out.push(...(run.length ? run : [words[i]]));
+    i = Math.max(end, i + 1);
+  }
+  return out;
+}
+
 export function nameParts(raw: string): NameParts {
   // "123 Alberta Ltd. o/a Pretend Cleaning": the legal name comes first and is the one other
   // records use, so the key is the part before. A bracketed note ("(ACDS)", "(East)") and a
   // "c/o" line are about the name, not part of it.
-  const legalName =
-    raw
-      .replace(/\s*\((?!.*\().*?\)\s*$/, " ")
-      .replace(/\s*\([A-Z]{2,6}\)/g, " ")
-      .split(/\b(?:o\/?a|d\/?b\/?a|operating as|doing business as|t\/?a|t\/n of|trade ?name of|c\/o|attn)\b/i)[0]
-      .trim() || raw;
+  const bare = raw.replace(/\s*\((?!.*\().*?\)[\s.,;]*$/, " ").replace(/\s*\([A-Z]{2,6}\)/g, " ");
+  const legalName = bare.split(/\b(?:o\/?a|d\/?b\/?a|operating as|doing business as|t\/?a|t\/n of|trade ?name of|c\/o|attn)\b/i)[0].trim() || raw;
+  const owner = /\S.*\btrade ?name of\s+(\S.*)$/i.exec(bare)?.[1];
+  const also = owner ? { also: nameParts(owner).key } : {};
   const legal: string[] = [];
   const words: string[] = [];
-  for (const token of tokens(legalName)) {
+  for (const token of lettersTogether(tokens(legalName))) {
     const form = LEGAL.get(token);
     // "CO" and "PC" are only legal forms at the end; elsewhere they are part of the name.
     if (form) legal.push(form);
@@ -100,10 +118,10 @@ export function nameParts(raw: string): NameParts {
   if (kept.length > 3 && /^ACCOUNTS (?:RECEIVABLE|PAYABLE)$/.test(kept.slice(-2).join(" "))) kept = kept.slice(0, -2);
   const board = schoolBoard(kept);
   if (board) return { words: board, legal: [], key: board.join(" "), numbers: [], board: true };
-  return { words: kept, legal, key: kept.join(" "), numbers: kept.filter((w) => /^\d+$/.test(w)) };
+  return { words: kept, legal, key: kept.join(" "), numbers: kept.filter((w) => /^\d+$/.test(w)), ...also };
 }
 
-/** Everyday or cut-off names of boards, checked by hand against the province's files on 2026-12-23. */
+/** Everyday or cut-off names of boards, checked one by one (by an AI, not yet a person) against the province's files on 2026-12-23. */
 const BOARD_NAMES = new Map([["CALGARY BOARD EDUCATION", "CALGARY"], ["MEDICINE HAT PUBLIC SCHOOL", "MEDICINE HAT"], ["CHRIST REDEEMER CATHOLIC", "CHRIST REDEEMER CATHOLIC"]]);
 const BOARD_WORD = /^(?:ROMAN|CATHOLIC|SEP|SEPARATE|SEPARTATE|PUBLIC|PROTESTANT|REGIONAL|SCHOOLS?|FRANCOPHONE|BOARD|EDUCATION)$/;
 
@@ -147,7 +165,7 @@ export function displayName(raw: string): string {
   }
   const name = words.join(" ").replace(/(?<=\S+ \S+ .*)\s+accounts (?:receivable|payable)$/i, "");
   words = name.split(" ");
-  if (name !== name.toUpperCase()) return name.replace(/\b(?:Llp|Lp|Ulc|Llc|[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2})\b(?!\.)/g, (m) => (m === "Ltd" ? m : m.toUpperCase())); // "Mnp Llp"
+  if (name !== name.toUpperCase()) return name.replace(/\b[A-Z]\.(?:[a-z]\.)+(?=\s)/g, (m) => m.toUpperCase()).replace(/\b(?:Llp|Lp|Ulc|Llc|[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2})\b(?!\.)/g, (m) => (m === "Ltd" ? m : m.toUpperCase())); // "Mnp Llp"
   if (words.length === 1 && name.length <= 5) return name; // "NICE", "ATCO": more often initials than a word
   return words
     .map((word, i) => {

@@ -66,8 +66,15 @@ export function namedAfterPerson(raw: string, model: KindModel | null): boolean 
 }
 
 /** What joins a business to the person behind it: "Smith, Jane o/a Tiny Tots", "Tiny Tots Trade Name of Jane Smith". */
-const LINK = /\s*(?:\bo\/a\b|\bd\/?b\/?a\b|\boperating as\b|\bcarrying on business as\b|\btrading as\b|\btrade name of\b|\/|\s[-–]\s|\((?=[^()]*\)?\s*$))\s*/i; // a bracket counts only at the end: "Pretend Pipers (Canada) LLP" is one name
-const CARE_OF = /\s*(?:\bc\/o\b|\bcare of\b|\battn?:?\b).*$/i;
+const LINK = /\s*(?:\bo\/a\b|\bd\/?b\/?a\b|\bdoing business as\b|\boperating as\b|\bcarrying on business as\b|\btrading as\b|\btrade name of\b|\/|\s[-–]\s|\((?=[^()]*\)?\s*$))\s*/i; // a bracket counts only at the end: "Pretend Pipers (Canada) LLP" is one name
+/** The same joins, without the bracket: the names on each side of them stand alone. */
+export const sidesOf = (name: string) => name.split(/\s*(?:\bo\/a\b|\bd\/?b\/?a\b|\b(?:doing|carrying on) business as\b|\b(?:operating|trading) as\b|\btrade name of\b|\/|\s[-–]\s)\s*/i).filter(Boolean);
+/** "PRETEND FARMS LTD QUILLFEATHER ZEPHYRINE": a business, and its owner's name run on after it with nothing between. */
+const RUN_ON =
+  /^(.*\b(?:LTD|LIMITED|INC|INCORPORATED|CORP|CORPORATION|LLP|LLC|ULC|AGENCY|CENTRES?|CENTER|SERVICES|CONSULTING|STUDIO|FARMS|CLINIC|ACADEMY)\b\.?),?\s+(?:and\s+|&\s*)?(?!(?:of|for|the|in|at|by|on|de|du|la|le|des)\b)((?:dr\.?\s+)?[a-z.'’-]+,?\s+[a-z.'’-]+(?:\s+[a-z.'’-]+)?)$/i;
+const TRADES_AS = /\bo\/a\b|\bd\/?b\/?a\b|\b(?:operating|trading|(?:doing|carrying on) business) as\b|\btrade name of\b/i;
+/** "c/o someone". Not the "care of" in "Pretend Day Care of Nowhere". */
+const CARE_OF = /\s*(?:\bc\/o\b|(?<!\b(?:day|child|health|home|family|medical|dental|foot|skin|eye|senior|elder)\s)\bcare of\b|\battn?:?\b).*$/i;
 
 /**
  * Drops the private person from a business's name before it is stored: "Smith, Jane o/a Tiny Tots
@@ -75,20 +82,33 @@ const CARE_OF = /\s*(?:\bc\/o\b|\bcare of\b|\battn?:?\b).*$/i;
  * something that reads as a business is left.
  */
 export function withoutPerson(raw: string, model: KindModel | null): string {
-  const name = raw.replace(CARE_OF, "").trim() || raw;
+  const name = withoutRunOn(raw.replace(CARE_OF, "").trim() || raw, model);
   const parts = name.split(LINK).map((part) => part.replace(/\)\s*$/, "").trim()).filter(Boolean);
   if (parts.length < 2) return name;
-  const isPerson = (part: string) => {
+  const onePerson = (part: string) => {
     const words = tokens(part);
     if (words.length < 2 || words.length > 4 || /\d/.test(part) || saysOrganisation(part)) return false;
     return model === null || model.probability(part) < 0.5;
   };
+  const isPerson = (part: string) => {
+    // "Trade Name of Jane Smith, John Smith and Ann Lee"
+    const people = part.split(/\s*(?:,|&|\band\b)\s*/i).filter(Boolean);
+    return onePerson(part) || (people.length > 1 && people.every(onePerson));
+  };
   const kept = parts.filter((part) => !isPerson(part));
   if (kept.length === parts.length) return name;
-  if (kept.length > 0) return kept.join(" / ");
+  // "Jane Smith and John Smith - Smith": the one word left over is more of their name, not a business.
+  if (kept.length > 0) return kept.length > 1 || tokens(kept[0]).length > 1 || saysOrganisation(kept[0]) || TRADES_AS.test(name) ? kept.join(" / ") : name;
   // "Jane Smith o/a Sunny Days": both halves read like people, so go by which side is the trading name.
   if (/\btrade name of\b/i.test(name)) return parts[0];
-  return /\bo\/a\b|\bd\/?b\/?a\b|\b(?:operating|trading) as\b/i.test(name) ? parts[parts.length - 1] : name;
+  return TRADES_AS.test(name) ? parts[parts.length - 1] : name;
+}
+
+function withoutRunOn(name: string, model: KindModel | null): string {
+  const [, business, tail] = RUN_ON.exec(name) ?? [];
+  if (!tail || model === null) return name;
+  const person = tail.replace(/^dr\.?\s+/i, "");
+  return !saysOrganisation(person) && model.probability(person) < 0.5 ? business : name;
 }
 
 // --- the model ---------------------------------------------------------------------------------

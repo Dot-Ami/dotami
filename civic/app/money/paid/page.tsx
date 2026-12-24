@@ -40,10 +40,12 @@ export default async function PaidPage({ searchParams }: { searchParams: Promise
           {year === all[0] && <span className="ml-2 text-base font-normal text-muted">so far: this year isn&rsquo;t over</span>}
         </p>
         <form className="mt-4 flex items-end gap-2">
+          {department && <input type="hidden" name="department" value={department} />}
+          {withPublic && <input type="hidden" name="public" value="1" />}
           <label className="text-sm">
             Year (April to March)
             <select name="year" defaultValue={year} className="mt-1 block rounded border border-line bg-card p-2">
-              {all.map((y) => (
+              {(department ? paidYears(department) : all).map((y) => (
                 <option key={y} value={y}>
                   {yearLabel(y)}
                 </option>
@@ -77,7 +79,7 @@ export default async function PaidPage({ searchParams }: { searchParams: Promise
           unit="Dollars"
           bars={[
             { label: "Organisations", value: parts.organisations + parts.small, shown: dollars(parts.organisations + parts.small) },
-            { label: "Nobody named: programs, and suppliers paid $10,000 or less", value: parts.pooled, gap: parts.pooled, shown: dollars(parts.pooled) },
+            { label: "Nobody named: programs, and suppliers paid less than $10,000", value: parts.pooled, gap: parts.pooled, shown: dollars(parts.pooled) },
             { label: "People, or names we couldn't tell from a person's (not shown)", value: parts.people, shown: dollars(parts.people) },
             { label: "Paid $100,000 or more under a name we couldn't place", value: parts.unsure, shown: dollars(parts.unsure) },
           ]}

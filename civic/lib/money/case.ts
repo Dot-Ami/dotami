@@ -13,6 +13,7 @@ const STATES: Record<StepState, string> = { todo: "Not done", waiting: "Asked, w
 
 /** What a state is called on a step. Finding nothing in a register isn't a reason, and finding something isn't a mark against anyone. */
 export function stateLabel(step: StepId, state: StepState): string {
+  if (step === "row" && state === "deepens") return "The record says the same";
   if (JUST_DATES.has(step) && state === "clears") return "Nothing found";
   if (JUST_DATES.has(step) && state === "deepens") return "Something to date";
   return STATES[state];
@@ -23,11 +24,14 @@ export function summarise(steps: Step[], notes: CaseNotes): string {
   const count = (state: StepState, of = steps) => of.filter((s) => notes[s.id]?.state === state).length;
   const dated = steps.filter((s) => JUST_DATES.has(s.id));
   const [dates, nothing] = [count("deepens", dated), count("clears", dated)];
-  const [clears, deepens, waiting, stuck] = [count("clears") - nothing, count("deepens") - dates, count("waiting"), count("stuck")];
+  // That the government's own record says what we say it says is where a question starts, not something unexplained.
+  const matches = notes.row?.state === "deepens";
+  const [clears, deepens, waiting, stuck] = [count("clears") - nothing, count("deepens") - dates - Number(matches), count("waiting"), count("stuck")];
   const next = steps.find((s) => (notes[s.id]?.state ?? "todo") === "todo");
-  if (clears + deepens + waiting + stuck + dates + nothing === 0) return `Nothing checked yet. Start with: ${steps[0].title.toLowerCase()}.`;
-  if (clears > 0 && deepens === 0) return `${clears === 1 ? "One answer points" : `${clears} answers point`} to an ordinary reason. If it holds up, this question is answered, and that's worth writing down too.`;
+  if (!matches && clears + deepens + waiting + stuck + dates + nothing === 0) return `Nothing checked yet. Start with: ${steps[0].title.toLowerCase()}.`;
+  if (clears > 0 && deepens + waiting + stuck === 0) return `${clears === 1 ? "One answer points" : `${clears} answers point`} to an ordinary reason. If it holds up, this question is answered, and that's worth writing down too.`;
   const parts = [
+    matches ? "the government's record says the same" : "",
     clears > 0 ? `${clears} point${clears === 1 ? "s" : ""} to an ordinary reason` : "",
     deepens > 0 ? `${deepens} still unexplained` : "",
     dates > 0 ? `${dates} date${dates === 1 ? "" : "s"} for the timeline` : "",
@@ -35,7 +39,9 @@ export function summarise(steps: Step[], notes: CaseNotes): string {
     waiting > 0 ? `${waiting} waiting for an answer` : "",
     stuck > 0 ? `${stuck} hit a wall` : "",
   ].filter(Boolean);
-  const then = deepens >= 3 || !next ? "Time to hand it to someone who can demand answers: an auditor, your MLA or a newsroom that checks first." : `Next: ${next.title.toLowerCase()}.`;
+  // The file behind the decision is the last thing a person can ask for. Until it has come back without a reason, there is more to try.
+  const handOver = notes.request?.state === "deepens" && (notes["hand-over"]?.state ?? "todo") === "todo";
+  const then = handOver ? "Time to hand it to someone who can demand answers: an auditor, your MLA or a newsroom that checks first." : next ? `Next: ${next.title.toLowerCase()}.` : "Every step has been tried.";
   return `So far: ${parts.join(", ")}. ${then}`;
 }
 

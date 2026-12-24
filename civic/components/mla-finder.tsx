@@ -48,9 +48,9 @@ export function MlaFinder({ list }: { list: Mla[] }) {
               </strong>
               {mine.party && ` (${mine.party})`}
               <br />
-              {mine.email && <span className="select-all">{mine.email}</span>}
+              {mine.email && <span className="select-all [overflow-wrap:anywhere]">{mine.email}</span>}
               {mine.email && mine.phone && " · "}
-              {mine.phone}
+              {mine.phone && <a href={`tel:${mine.phone}`}>{mine.phone}</a>}
             </p>
           )}
         </>

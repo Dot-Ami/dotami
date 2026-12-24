@@ -36,6 +36,10 @@ describe("totals", () => {
     expect(parts.inside.cents).toBe(700_000_00);
     expect(parts.organisations.cents + parts.unnamed.cents + parts.people.cents + parts.unsure.cents + parts.small.cents).toBe(parts.all.cents);
   });
+  it("a department's own list of years holds only years it has payments in", () => {
+    expect(q.paidYears(TESTING)).toEqual([2025]);
+    expect(q.paidYears("No Such Department")).toEqual([]);
+  });
   it("supplier payments add up too", () => {
     const parts = q.paidParts(2025);
     expect(parts.organisations + parts.pooled + parts.people + parts.unsure + parts.small).toBe(parts.all);
@@ -50,7 +54,7 @@ describe("a firm that carries a person's name", () => {
   });
   it("isn't named in a ranked list", () => {
     const ranked = q.topRecipients({ year: 2025, publicBodies: true, limit: 50 });
-    expect(ranked.some((o) => o.name === "A firm named after a person" && !o.slug)).toBe(true);
+    expect(ranked.some((o) => o.name === q.UNNAMED_FIRM && !o.slug)).toBe(true);
     expect(JSON.stringify(ranked)).not.toMatch(/glimmerstone/i);
   });
 });

@@ -66,7 +66,7 @@ export const ROUTES: Route[] = [
     title: "Write to your MLA",
     can: "Your MLA can ask a minister your question, raise it in the Legislature, present your petition and sit on the committees that question spending.",
     who: "Anyone. You'll be taken most seriously by the MLA for where you live.",
-    how: ["Find your riding, then your MLA's office below.", "Ask one question, name the contract or program, and say what answer you want.", "Ask for a reply in writing. If the MLA isn't in cabinet, ask whether they'd put it to the minister as a written question."],
+    how: ["Find your riding, then your MLA's office above.", "Ask one question, name the contract or program, and say what answer you want.", "Ask for a reply in writing. If the MLA isn't in cabinet, ask whether they'd put it to the minister as a written question."],
     costs: "Free",
     takes: "Half an hour",
     limits: ["An MLA doesn't have to answer or agree.", "MLAs in cabinet can't present petitions or bring private members' bills."],

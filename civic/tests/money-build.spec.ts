@@ -52,7 +52,7 @@ describe("the money adds up", () => {
     const file = GRANTS.reduce((sum, g) => sum + (Number.isFinite(Number(g.Amount)) ? Math.round(Number(g.Amount) * 100) : 0), 0);
     const parts = quality.grantCents;
     expect(Object.values(parts).reduce((a, b) => a + b, 0)).toBe(file);
-    expect(parts.unnamed).toBe(5_000_000_00);
+    expect(parts.unnamed).toBe(5_030_000_00);
     expect(parts.small).toBe(400_00);
   });
   it("money that came back is subtracted, and shown as returned", () => {
@@ -76,7 +76,7 @@ describe("the money adds up", () => {
     for (const { a, b } of pairs) expect(all("SELECT 1 FROM maybe_same WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", a, b, b, a).length, `${a} and ${b}`).toBe(1);
   });
   it("a federal contract counts once at its latest value, however the supplier is spelled, and a price list not at all", () => {
-    expect(all("SELECT cents, original_cents o, amendments a FROM federal")).toMatchObject([{ cents: 150_000_00, o: 100_000_00, a: 1 }]);
+    expect(all("SELECT cents, original_cents o, amendments a FROM federal ORDER BY cents DESC")).toMatchObject([{ cents: 150_000_00, o: 100_000_00, a: 1 }, { cents: 35_000_00, o: 20_000_00, a: 1 }]);
   });
   it("every dollar paid to suppliers is kept, once, whoever got it", () => {
     const file = PAYMENTS.reduce((sum, [, amount]) => sum + Math.round(amount * 100), 0);

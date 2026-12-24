@@ -23,7 +23,7 @@ export default function MethodPage() {
           <li>Records come from government open data. Private people are dropped while the files are read, before anything is stored.</li>
           <li>Two small models are trained on this computer: one tells organisations from people, the other joins different spellings of one organisation. <Link href="/data">How well they do</Link></li>
           <li>Questions come from seven fixed tests, each shown in full with the ordinary reasons beside it. No model decides what is a question, and nothing is scored or ranked by how bad it looks.</li>
-          <li>Small businesses named after a person aren&rsquo;t named in a question.</li>
+          <li>Small businesses named after a person, and one professional&rsquo;s own corporation, aren&rsquo;t named in a question.</li>
         </ul>
         <p>
           Everything below was worked out on an invented case first: <Link href="/issues">see the worked example</Link>.

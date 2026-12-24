@@ -5,10 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import { CsvParser, cents, isoDate, readCsv } from "../lib/money/csv.ts";
 import { DB_FILE, INDEXES, SCHEMA } from "../lib/money/db.ts";
 import { ASK_AT, JOIN_AT, MatchModel, WordWeights, candidatePairs, compare, jaroWinkler, join, named, separateBodies, type Named } from "../lib/money/match.ts";
-import { SOUND_GRANTS } from "../lib/money/known-issues.ts";
+import { FUNDING_TYPES, SOUND_GRANTS } from "../lib/money/known-issues.ts";
 import { displayName, nameParts, postalCode } from "../lib/money/names.ts";
-import { PersonWords, carriesPersonsName, mayName, storedDescription, storedName, storedNumber, type Judge } from "../lib/money/private.ts";
-import { KindModel, PEOPLE_PROGRAM, hasLegalForm, saysOrganisation, seeded, shuffle, type Labelled } from "../lib/money/recipient-kind.ts";
+import { PersonWords, carriesPersonsName, mayName, oneProfessional, storedDescription, storedName, storedNumber, type Judge } from "../lib/money/private.ts";
+import { KindModel, PEOPLE_PROGRAM, hasLegalForm, saysOrganisation, seeded, shuffle, sidesOf, type Labelled } from "../lib/money/recipient-kind.ts";
 import { byChance, findLeads, type Contract } from "../lib/money/leads.ts";
 import { SOURCES } from "../lib/money/sources.ts";
 import { readXlsx } from "../lib/money/xlsx.ts";
@@ -52,8 +52,16 @@ const WRITTEN_OUT = new Map([
   ["EP AND ENHANCEMENT FUND", "Environmental Protection and Enhancement Fund"],
 ]);
 
-/** A doctor's or lawyer's own corporation is one person, however much passes through it. */
-const ONE_PROFESSIONAL = /\bprof(?:essional)?\.? corp/i;
+/**
+ * A public body, as far as its name shows it. A company called "…Health Services Inc." or "…College
+ * Ltd." isn't one on the strength of those words, unless it is Alberta Health Services' own.
+ */
+export function isPublicBody(raw: string): boolean {
+  const { words, board } = nameParts(raw);
+  const text = ` ${words.join(" ")} ${raw.toUpperCase().replace(/'/g, "")} `;
+  const company = sidesOf(raw).some((side) => nameParts(side).legal.some((form) => form !== "CO"));
+  return Boolean(board) || PUBLIC_BODY.test(company ? text.replace(/(?<!ALBERTA )\bHEALTH SERVICES\b|\b(?:COLLEGE|COUNTY|UNIVERSITY)\b/g, " ") : text);
+}
 
 type Row = Record<string, string>;
 interface NameInfo {
@@ -73,6 +81,8 @@ interface NameInfo {
 
 const clean = (raw: string | undefined) => (raw ?? "").replace(/\s+/g, " ").trim();
 const nameKey = (raw: string) => clean(raw).toUpperCase();
+/** Who a grant row pays, or "" when it names nobody: left blank, or a kind of funding where the name goes. */
+const recipientKey = (raw: string) => (FUNDING_TYPES.has(nameKey(raw)) ? "" : nameKey(raw));
 
 /** "2026 - 2027", "2015" → the year the fiscal year starts (April 1). */
 export function fiscalYear(value: string): number | null {
@@ -161,7 +171,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   let grantRows = 0;
   for (const { path: p } of grantFiles) {
     for await (const row of readCsv(p)) {
-      const info = see(row.Recipient, cents(row.Amount ?? "") ?? 0);
+      const info = see(recipientKey(row.Recipient) && row.Recipient, cents(row.Amount ?? "") ?? 0);
       grantRows += 1;
       ministries.learn(row.Ministry);
       if (!info) continue;
@@ -255,6 +265,8 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   const orgOf = new Map<string, number>();
   /** Small firms that carry a person's name. */
   const hiddenOrgs = new Set<number>();
+  /** Small firms judged not to carry one, for a person to read through once questions name them. */
+  const smallAndNamed = new Map<number, string>();
   const idOfSpelling = new Map<number, number>();
 
   const partial = `${out}.partial`;
@@ -282,8 +294,9 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     let slug = nameParts(name).key.toLowerCase().replace(/ /g, "-").slice(0, 70) || "organisation";
     if (slugs.has(slug)) slug = `${slug}-${id}`;
     slugs.add(slug);
-    const personNamed = ONE_PROFESSIONAL.test(name) ? model === null || carriesPersonsName(name, judge) : size(members) < SMALL_BUSINESS && members.some((i) => carriesPersonsName(spellings[i].raw, judge));
-    insertOrg.run(id, name, slug, city ? ministryName(city) : null, members.some((i) => GOVERNMENT.test(spellings[i].raw.toUpperCase())) ? 2 : Number(members.some((i) => spellings[i].parts.board || PUBLIC_BODY.test(` ${spellings[i].parts.words.join(" ")} ${spellings[i].raw.toUpperCase().replace(/'/g, "")} `))), Number(personNamed));
+    const personNamed = members.some((i) => oneProfessional(spellings[i].raw)) || (size(members) < SMALL_BUSINESS && members.some((i) => carriesPersonsName(spellings[i].raw, judge)));
+    if (!personNamed && size(members) < SMALL_BUSINESS) smallAndNamed.set(id, name);
+    insertOrg.run(id, name, slug, city ? ministryName(city) : null, members.some((i) => GOVERNMENT.test(spellings[i].raw.toUpperCase())) ? 2 : Number(members.some((i) => isPublicBody(spellings[i].raw))), Number(personNamed));
     const written = new Map<string, { score: number; records: number }>();
     for (const i of members) {
       orgOf.set(spellingKeys[i], id);
@@ -305,7 +318,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
 
   // --- second reading: the money --------------------------------------------------------------------
   const contracts: Contract[] = [];
-  const insertContract = db.prepare("INSERT INTO contract VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const insertContract = db.prepare("INSERT INTO contract VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   let duplicates = 0;
   let unreadable = 0;
   let mayRepeat = 0;
@@ -339,7 +352,6 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     if (repeat) mayRepeat += 1;
     contractSeen.set(twin, [...(contractSeen.get(twin) ?? []), work]);
     const numbered = contractNumber(row.contractNumber);
-    const base = numbered.base;
     // Some rows say it in words only: "Amendment for electricity retail services…", $40 million.
     const amendment = numbered.amendment || /^(?:contract )?amend(?:ment|ing)\b/i.test(clean(row.contractServices));
     const orgId = orgOf.get(nameKey(row.vendor)) ?? null;
@@ -348,15 +360,14 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     const contract: Contract = {
       id: contracts.length + 1,
       row: i + 2, // the row in the government's file, counting its heading as row 1
-      number: storedNumber(clean(row.contractNumber), row.vendor, hidden),
-      base: hidden ? (base === null ? null : storedNumber(base, row.vendor, true)) : base,
+      number: storedNumber(clean(row.contractNumber), row.vendor, hidden ? null : stored.get(nameKey(row.vendor))!),
+      base: numbered.base,
       amendment,
       repeat,
       followOn: !amendment && followsOn(row.contractNumber, numbersOf.get(`${ministryName(row.department)}|${nameKey(row.vendor)}`)!),
       buyer: ministries.name(row.department),
       orgId,
       vendor: orgId ? stored.get(nameKey(row.vendor))! : null,
-      city: orgId ? clean(row.vendorCity) || null : null,
       start,
       end,
       cents: amount,
@@ -367,7 +378,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
       humanServices: row.special === "True",
     };
     contracts.push(contract);
-    insertContract.run(contract.id, contract.row, contract.number, contract.base, amendment ? 1 : contract.followOn ? 2 : 0, contract.buyer, orgId, contract.vendor, contract.city, start, end, amount, contract.services, contract.reason, year, Number(contract.humanServices), Number(repeat));
+    insertContract.run(contract.id, contract.row, contract.number, amendment ? 1 : contract.followOn ? 2 : 0, contract.buyer, orgId, contract.vendor, start, end, amount, contract.services, contract.reason, year, Number(contract.humanServices), Number(repeat));
   });
 
   const grants = new Map<string, { orgId: number; ministry: string; program: string; year: number; payments: number; cents: number; reversed: number; first: string | null; last: string | null }>();
@@ -383,10 +394,10 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
       }
       const ministry = ministries.name(row.Ministry);
       const program = clean(row.Program) || "Not stated";
-      const key = nameKey(row.Recipient);
+      const key = recipientKey(row.Recipient);
       const orgId = orgOf.get(key);
       if (!orgId) {
-        // Some rows name nobody: pooled sums such as all doctors' billings. The government's choice, not our filter's.
+        // Some rows name nobody: pooled sums such as all doctors' billings. The government's doing, not our filter's.
         const kind = !key ? "unnamed" : stored.has(key) ? "small" : Math.abs(amount) >= LARGE_PAYMENT ? "unsure" : "people";
         const id = `${kind}|${ministry}|${program}|${year}`;
         const entry = rest.get(id) ?? { kind, ministry, program, year, payments: 0, cents: 0 };
@@ -437,7 +448,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   latestFederal(federal).forEach((contract, i) => {
     const id = contract.row.procurement_id ? `${contract.row.owner_org}|${contract.row.procurement_id}|${orgOf.get(nameKey(contract.row.vendor_name)) ?? nameKey(contract.row.vendor_name)}` : `row${i}`;
     const before = federalOnce.get(id);
-    if (!before || (contract.row.reporting_period ?? "") > (before.row.reporting_period ?? "")) federalOnce.set(id, { ...contract, amendments: Math.max(contract.amendments, before?.amendments ?? 0) });
+    if (!before || replaces(contract.row, before.row)) federalOnce.set(id, { ...contract, amendments: Math.max(contract.amendments, before?.amendments ?? 0) });
   });
   [...federalOnce.values()].forEach(({ row, cents: value, amendments }, i) => {
     const orgId = orgOf.get(nameKey(row.vendor_name)) ?? null;
@@ -478,6 +489,10 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   const leads = findLeads(contracts, { publicBodies });
   const insertLead = db.prepare("INSERT INTO lead VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   for (const l of leads) insertLead.run(l.id, l.rule, l.orgId, l.buyer, l.yearFrom, l.yearTo, l.cents, l.strength, JSON.stringify(l.facts), JSON.stringify(l.contracts));
+
+  // Every name a question shows for a small supplier, for a person to read: the last check on the filter.
+  const shown = [...new Set(leads.flatMap((l) => (l.orgId !== null ? [l.orgId] : l.contracts.map((id) => contracts[id - 1].orgId!))))].flatMap((id) => smallAndNamed.get(id) ?? []);
+  log(`Small suppliers that questions name. Read them: none should be a private person.\n  ${shown.sort().join("\n  ")}`);
 
   const quality = {
     builtOn: today,
@@ -540,6 +555,15 @@ function isShouting(name: string): boolean {
 }
 
 /**
+ * Is this report of a federal contract the newer one? In one quarter the original can be listed after
+ * its own amendment, so an amendment beats an original; otherwise the later line in the file wins.
+ */
+function replaces(next: Row, before: Row): boolean {
+  const [a, b] = [next.reporting_period ?? "", before.reporting_period ?? ""];
+  return a === b ? !(before.instrument_type === "A" && next.instrument_type === "C") : a > b;
+}
+
+/**
  * One line per federal contract. The government reports a contract again each time it is amended,
  * with the new running total, so adding the lines up would count the same money several times.
  */
@@ -554,7 +578,7 @@ export function latestFederal(rows: Row[]): { row: Row; cents: number; amendment
     const before = contracts.get(key);
     if (!before) contracts.set(key, { row, cents: value, amendments: amendment });
     else {
-      const later = (row.reporting_period ?? "") >= (before.row.reporting_period ?? "");
+      const later = replaces(row, before.row);
       contracts.set(key, { row: later ? row : before.row, cents: later ? value : before.cents, amendments: before.amendments + amendment });
     }
   });
@@ -598,7 +622,11 @@ function learnKinds(names: Map<string, NameInfo>) {
 function learnMatches(spellings: Named[], keys: string[], sharedNumber: Map<string, Set<string>>, weights: WordWeights) {
   const at = new Map(keys.map((key, i) => [key, i]));
   const together = new Set<string>();
-  const pairs: { x: number[]; same: boolean; apart: boolean }[] = [];
+  const pairs: { x: number[]; same: boolean; apart: boolean; draw: number }[] = [];
+  // Which pairs are learned from, and which are held back, is drawn from the names themselves. So a
+  // change to a few names changes a few pairs, not the whole draw.
+  const lot = spellings.map((s) => [...s.raw].reduce((hash, c) => Math.imul(hash ^ c.charCodeAt(0), 0x01000193), 0x811c9dc5));
+  const drawn = (a: number, b: number) => seeded(lot[a] ^ Math.imul(lot[b], 31))();
   const id = (a: number, b: number) => `${Math.min(a, b)}|${Math.max(a, b)}`;
   for (const vendors of sharedNumber.values()) {
     const members = [...vendors].map((v) => at.get(v)).filter((i): i is number => i !== undefined);
@@ -608,24 +636,23 @@ function learnMatches(spellings: Named[], keys: string[], sharedNumber: Map<stri
       for (const b of members) {
         if (a >= b || together.has(id(a, b))) continue;
         together.add(id(a, b));
-        if (spellings[a].parts.key !== spellings[b].parts.key) pairs.push({ x: compare(spellings[a], spellings[b], weights), same: true, apart: separateBodies(spellings[a], spellings[b]) });
+        if (spellings[a].parts.key !== spellings[b].parts.key) pairs.push({ x: compare(spellings[a], spellings[b], weights), same: true, apart: separateBodies(spellings[a], spellings[b]), draw: drawn(a, b) });
       }
     }
   }
-  const random = seeded(5);
-  const others: { x: number[]; same: boolean; apart: boolean }[] = [];
-  for (const [a, b] of shuffle([...candidatePairs(spellings, weights)], random)) {
+  const others: typeof pairs = [];
+  for (const { a, b, draw } of [...candidatePairs(spellings, weights)].map(([a, b]) => ({ a, b, draw: drawn(a, b) })).sort((p, q) => p.draw - q.draw)) {
     if (others.length >= 6000) break;
     // Nearly identical names are left out of the "different" examples: many of them are the same body.
     if (together.has(id(a, b)) || jaroWinkler(spellings[a].parts.key, spellings[b].parts.key) > 0.93) continue;
-    others.push({ x: compare(spellings[a], spellings[b], weights), same: false, apart: separateBodies(spellings[a], spellings[b]) });
+    others.push({ x: compare(spellings[a], spellings[b], weights), same: false, apart: separateBodies(spellings[a], spellings[b]), draw });
   }
   if (pairs.length < 50 || others.length < 50) {
     // Too little to learn from: weights set by hand from the full build of 2026-12-23.
     const width = 9;
     return { model: new MatchModel([0.01, 1.77, -0.83, 0.27, 0.21, 0.55, 1.4, 0.08, -0.43], -5.18, [0.62, 0.19, 0.33, 0.13, 0.12, -0.02, -0.02, 0.05, 0.7], [0.15, 0.24, 0.3, 0.33, 0.28, 0.35, 0.4, 0.2, 0.19].slice(0, width)), quality: { trained: false as const } };
   }
-  shuffle(pairs, random);
+  pairs.sort((p, q) => p.draw - q.draw);
   const joins = (p: (typeof pairs)[number]) => !p.apart && model.probability(p.x) >= JOIN_AT;
   const cut = (list: typeof pairs) => Math.floor(list.length * 0.7);
   const model = MatchModel.train([...pairs.slice(0, cut(pairs)), ...others.slice(0, cut(others))]);

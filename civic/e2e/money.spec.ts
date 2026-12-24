@@ -31,6 +31,17 @@ test("every screen opens cleanly, fits a phone, and carries the right label", as
   expect(problems).toEqual([]);
 });
 
+test("no amount is cut off by the edge of a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  for (const path of ["/org/invented-learning-society", "/org/faraway-federal", "/org/fabricated-software", "/money", "/money/paid", "/questions?rule=split"]) {
+    await page.goto(path);
+    const cut = await page.locator("main").evaluate((main) =>
+      [...main.querySelectorAll("td, dd, span")].filter((e) => /^\$[\d,.]+/.test(e.textContent!.trim()) && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth).map((e) => e.textContent),
+    );
+    expect(cut, path).toEqual([]);
+  }
+});
+
 test("from a name to a view to a letter, and the view stays in this browser", async ({ page }) => {
   const problems = watch(page);
   await page.goto("/");
@@ -38,7 +49,7 @@ test("from a name to a view to a letter, and the view stays in this browser", as
   await page.getByRole("button", { name: "See what the records say" }).click();
   await page.getByRole("link", { name: "Invented Learning Society" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invented Learning Society");
-  await expect(page.getByText("$310,000", { exact: true })).toBeVisible();
+  await expect(page.getByRole("definition").filter({ hasText: "$310,000" })).toBeVisible();
   await expect(page.getByText("after $50,000 returned or corrected")).toBeVisible();
 
   await page.getByRole("button", { name: "I don't like it" }).click();
@@ -111,6 +122,29 @@ test("supplier payments: who was paid, by which department, and what the list do
   await expect(page.getByRole("heading", { name: "What Alberta departments paid it" })).toBeVisible();
 });
 
+test("the front page and the money page give the same total for the year", async ({ page }) => {
+  await page.goto("/money");
+  const total = (await page.locator("header p.tabular-nums").first().innerText()).split("\n")[0].trim();
+  expect(total).toMatch(/^\$/);
+  await page.goto("/");
+  await expect(page.getByText(`${total} in grants in`)).toBeVisible();
+});
+
+test("choosing a year keeps the department and the public bodies that were on screen", async ({ page }) => {
+  await page.goto("/money/paid?year=2025&department=Testing&public=1");
+  await page.getByRole("button", { name: "Show" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Suppliers Testing paid, 2025-26");
+  expect(new URL(page.url()).searchParams.get("public")).toBe("1");
+});
+
+test("a company only Ottawa paid gets no letter to an MLA", async ({ page }) => {
+  await page.goto("/org/faraway-federal");
+  await expect(page.getByText("$35,000").first()).toBeVisible();
+  await page.getByRole("button", { name: "I don't like it" }).click();
+  await expect(page.getByText("write to your member of Parliament, not your MLA")).toBeVisible();
+  await expect(page.getByText(/A letter to start from/)).toHaveCount(0);
+});
+
 test("a question about a whole department lists its suppliers, and asks the department", async ({ page }) => {
   await page.goto("/questions?rule=urgent-long&department=Testing");
   await page.getByRole("link", { name: /^Why did Testing give 5 suppliers/ }).click();
@@ -120,7 +154,7 @@ test("a question about a whole department lists its suppliers, and asks the depa
 
 test("a firm that is one person isn't named in a ranked list", async ({ page }) => {
   await page.goto("/money?year=2025");
-  await expect(page.getByText("A firm named after a person")).toBeVisible();
+  await expect(page.getByText("A firm that may be one person’s own (not named)")).toBeVisible();
   await expect(page.getByText(/glimmerstone/i)).toHaveCount(0);
 });
 

@@ -35,10 +35,12 @@ In the app, each citation says how it was seen: *read on the page*, or *seen onl
 | --- | --- | --- |
 | Grants 2018-19, Education | $11.5 billion, against about $5.5 billion in the years around it. Payments repeat: one $42.8 million amount appears nine times on one day. Removing exact repeats still leaves $8.4 billion | Shown as published, with a warning, and left out of organisation totals |
 | Grants 2020-21, Education | Two rows (161297 and 161298) take back $1.53 billion from the Alberta School Foundation Fund. It looks like an accounting correction | Shown as published, with a warning that the year reads too low |
+| Grants 2025-26, Education and Childcare | 1,089 negative rows dated January 15, 2026 add up to −$447.4 million. They name funding types, not a school board | Shown as published, with a warning that the year reads too low, and counted with money that names nobody |
+| Grants, all years | Some names hold a street address, an owner's name or a phone number | Cut before anything is stored |
 | Grants, Health | Identical rows worth $2 to 3 billion a year | Kept. They look like real instalments to Alberta Health Services, each just under $100 million |
 | Sole-source | A letter after the number usually means an amendment, and some follow-on contracts use other endings | Counted as amendments, not new contracts |
 | Sole-source | Some contracts are entered twice: 70 exact repeats, and 17 more that look like one contract typed twice | The 70 are dropped. The 17 stay on screen marked "may be listed twice", and don't count |
-| Blue Book | Headings start with spaces. Some lines name a program instead of a payee, and payees at $10,000 or less are one line | Read correctly. Those lines are shown together as "nobody named" |
+| Blue Book | Headings start with spaces. Some lines name a program instead of a payee, and payees under $10,000 are one line | Read correctly. Those lines are shown together as "nobody named" |
 | Federal contracts | About two thirds of rows have no postal code | An Alberta supplier's older contracts are often missing, and the page says so |
 | Grants, one year | Amounts written ".000" | Read correctly |
 
@@ -61,7 +63,7 @@ In the app, each citation says how it was seen: *read on the page*, or *seen onl
 | Q3 | Could a small firm named after its owner be personal information under Alberta privacy law? We treat it as if it could |
 | Q4 | Would a corrections page meet what a court expects of careful publishing? |
 | Q5 | How should an organisation prove it is who it says when it asks for a correction? |
-| Q6 | How many true matches does the matcher miss? The data page has a measure, from a small sample |
+| Q6 | How many true matches does the matcher miss? The data page has a measure, from a small sample. On 338 pairs that AI readers judged, it joined 206 of the 289 that were one body, and wrongly joined 2 of the other 49. Most of what it misses shows as "might be the same" |
 | Q7 | Who pays for this without having an interest in the answers? |
 
 ## Data to add, checked but not loaded

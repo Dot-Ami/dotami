@@ -60,7 +60,7 @@ export default function DataPage() {
           names were dropped. Their payments still count in the totals: {dollars(q.grantCents.people)} in grants and {dollars(q.paidCents.people)} to suppliers. A name paid $100,000 or more that we couldn&rsquo;t place isn&rsquo;t shown either, but it is counted apart, as &ldquo;couldn&rsquo;t place&rdquo;: {dollars(q.grantCents.unsure)} in grants and {dollars(q.paidCents.unsure)} to suppliers.
         </p>
         <p className="mt-1">
-          A firm that carries its owner&rsquo;s name is still a firm, so you can look it up. But we leave its name out of questions and ranked lists when it is small, or one professional&rsquo;s own corporation.
+          A firm that carries its owner&rsquo;s name is still a firm, so you can look it up. But we leave its name out of questions and ranked lists when it is small, or one professional&rsquo;s own corporation. That test can also catch a firm nobody&rsquo;s name is in.
         </p>
         {q.kind.trained && (
           <p className="mt-1">
@@ -85,8 +85,9 @@ export default function DataPage() {
         </p>
         {q.match.trained && (
           <p className="mt-1">
-            On pairs it had never seen, it joined {percent(q.match.joined, 0)} of {n(q.match.heldOutSame)} that were the same organisation, and joined {n(q.match.wronglyJoined)} of {n(q.match.heldOutDifferent)} that our automatic answers call different. So an
-          organisation&rsquo;s total here is more often too small than too big. Near misses are listed on its page.
+            On pairs it had never seen, it joined {percent(q.match.joined, 0)} of {n(q.match.heldOutSame)} that were the same organisation, and joined {n(q.match.wronglyJoined)} of {n(q.match.heldOutDifferent)} that our automatic answers call different. That test misses one kind of mistake: bodies that share a place name, such as a
+            county and its housing society. When the joins were reviewed in December 2026, by an AI and not yet by a person, some were wrong: one put about $21 million of other bodies&rsquo; money on a county&rsquo;s page. The ones it found are fixed, and there may be others. Each page lists the
+            spellings it joined, so check them before you rely on a total. Near misses are listed there too.
           </p>
         )}
       </section>

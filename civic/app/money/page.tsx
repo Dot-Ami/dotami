@@ -32,6 +32,7 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
         </p>
         <div className="mt-4 flex flex-wrap items-end gap-6">
           <form className="flex items-end gap-2">
+            {withPublic && <input type="hidden" name="public" value="1" />}
             <label className="text-sm">
               Year (April to March)
               <select name="year" defaultValue={year} className="mt-1 block rounded border border-line bg-card p-2">

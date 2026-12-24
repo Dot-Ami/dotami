@@ -18,8 +18,9 @@ const CHOICES: { value: Exclude<View, null>; label: string }[] = [
 /**
  * The person's own view of a piece of spending, and what they can do with it. It is kept in this
  * browser and shown back to nobody else: no counts, no "most Albertans think", nothing to sway it.
+ * With no `letter`, the money is federal, and an MLA is the wrong person to write to.
  */
-export function OpinionBox({ id, subject, letter }: { id: string; subject: string; letter: string }) {
+export function OpinionBox({ id, subject, letter }: { id: string; subject: string; letter?: string }) {
   const [view, setView] = useState<View>(null);
   useEffect(() => setView(load<View>(`view:${id}`, null)), [id]);
   return (
@@ -56,7 +57,8 @@ export function OpinionBox({ id, subject, letter }: { id: string; subject: strin
           <Link href="/say#access-request">ask for the records</Link>.
         </p>
       )}
-      {view === "against" && (
+      {view === "against" && !letter && <p className="mt-3">This is federal money, so write to your member of Parliament, not your MLA. Name the spending, say why, and say what you&rsquo;d want instead.</p>}
+      {view === "against" && letter && (
         <div className="mt-3 space-y-3">
           <p>
             Start with your MLA: name the spending, say why, and say what you&rsquo;d want instead. <Link href="/say">Find yours, and the stronger steps after that</Link>.

@@ -29,7 +29,7 @@ export function ContractTable({ rows, suppliers = false }: { rows: ContractRow[]
               </td>
               <td className="py-1.5 pr-3 max-sm:order-4 max-sm:py-0.5">{c.buyer}</td>
               <td className="py-1.5 pr-3 max-sm:order-2 max-sm:py-0.5">
-                {suppliers && <span className="block font-semibold">{c.vendor ?? "A small firm that carries a person’s name (not shown)"}</span>}
+                {suppliers && <span className="block font-semibold">{c.vendor ?? "A firm that may be one person’s own (not named)"}</span>}
                 {c.services ?? "Not shown"}
               </td>
               <td className="py-1.5 pr-3 max-sm:order-1 max-sm:py-0.5">

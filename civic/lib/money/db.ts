@@ -15,7 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 export const DB_FILE = process.env.CIVIC_DB ?? path.join(process.cwd(), "data", "alberta.db");
 
 /** Raised whenever a table changes, so a file from an older version asks to be rebuilt instead of breaking a page. */
-const VERSION = 2;
+const VERSION = 3;
 
 export const SCHEMA = `
 PRAGMA user_version = ${VERSION};
@@ -26,8 +26,8 @@ CREATE TABLE org (
 CREATE TABLE alias (org_id INTEGER NOT NULL REFERENCES org(id), name TEXT NOT NULL, score REAL NOT NULL, records INTEGER NOT NULL);
 CREATE TABLE maybe_same (a INTEGER NOT NULL REFERENCES org(id), b INTEGER NOT NULL REFERENCES org(id), score REAL NOT NULL);
 CREATE TABLE contract (
-  id INTEGER PRIMARY KEY, row INTEGER NOT NULL, number TEXT NOT NULL, base TEXT, amendment INTEGER NOT NULL /* 1 an amendment, 2 numbered as a follow-on */,
-  buyer TEXT NOT NULL, org_id INTEGER REFERENCES org(id), vendor TEXT, city TEXT,
+  id INTEGER PRIMARY KEY, row INTEGER NOT NULL, number TEXT NOT NULL, amendment INTEGER NOT NULL /* 1 an amendment, 2 numbered as a follow-on */,
+  buyer TEXT NOT NULL, org_id INTEGER REFERENCES org(id), vendor TEXT,
   start TEXT NOT NULL, end TEXT NOT NULL, cents INTEGER NOT NULL, services TEXT, reason TEXT NOT NULL, year INTEGER NOT NULL, human_services INTEGER NOT NULL,
   repeat INTEGER NOT NULL /* 1: probably an earlier row entered again; left out of totals and patterns */);
 CREATE TABLE grant_total (
@@ -47,7 +47,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 export const INDEXES = `
-CREATE INDEX contract_org ON contract(org_id); CREATE INDEX contract_buyer ON contract(buyer, year); CREATE INDEX contract_base ON contract(base);
+CREATE INDEX contract_org ON contract(org_id); CREATE INDEX contract_buyer ON contract(buyer, year);
 CREATE INDEX grant_org ON grant_total(org_id, year); CREATE INDEX grant_ministry ON grant_total(ministry, year);
 CREATE INDEX paid_org ON paid(org_id, year); CREATE INDEX paid_buyer ON paid(buyer, year);
 CREATE INDEX federal_org ON federal(org_id); CREATE INDEX alias_org ON alias(org_id); CREATE INDEX lead_rule ON lead(rule, strength); CREATE INDEX lead_org ON lead(org_id);

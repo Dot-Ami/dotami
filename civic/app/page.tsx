@@ -8,7 +8,7 @@ import { ROUTES, availability } from "@/lib/say/routes";
 export default function Home() {
   const built = isBuilt();
   const year = years()[1];
-  const total = year ? Object.values(grantParts(year)).reduce((sum, p) => sum + p.cents, 0) : 0;
+  const total = year ? grantParts(year).all.cents : 0;
   const questions = Object.values(quality()?.leads ?? {}).reduce((sum, n) => sum + (n ?? 0), 0);
   const deadline = ROUTES.find((r) => r.window?.lastDay && availability(r, today()).state === "open");
   return (

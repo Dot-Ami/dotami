@@ -4,7 +4,7 @@ import Link from "next/link";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
 import { buyers, isBuilt, leads, quality } from "@/lib/money/queries";
 import type { RuleId } from "@/lib/money/leads";
-import { RULES, dollars } from "@/lib/money/rules";
+import { RULES, dollars, luckLine } from "@/lib/money/rules";
 
 export const metadata: Metadata = { title: "Questions the records raise" };
 
@@ -25,7 +25,7 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
       <header className="max-w-3xl">
         <h1 className="text-2xl font-semibold">Questions the records raise</h1>
         <p className="mt-2">
-          Seven plain tests, run the same way on every department and supplier in Alberta&rsquo;s list of contracts given without competition. Newest first inside each test. There is no overall score and no list of the
+          Seven plain tests, run the same way on every department in Alberta&rsquo;s list of contracts given without competition. Newest first inside each test. There is no overall score and no list of the
           worst, because one test says little on its own.
         </p>
         <form className="mt-4 flex flex-wrap items-end gap-3">
@@ -66,9 +66,7 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
             </h2>
             <p className="max-w-3xl text-sm">{r.why}</p>
             {byLuck !== undefined && (
-              <p className="max-w-3xl text-sm text-muted">
-                The same test on shuffled records finds about {byLuck.about} ({byLuck.from}–{byLuck.to}), so some of these {mine.length} are likely coincidence.
-              </p>
+              <p className="max-w-3xl text-sm text-muted">{luckLine(mine.length, byLuck)}</p>
             )}
             <ul className="mt-3 divide-y divide-line rounded border border-line bg-card">
               {shown.map((l) => (

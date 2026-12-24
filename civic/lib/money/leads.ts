@@ -17,6 +17,7 @@ export interface Contract {
   /** Row in the government's own file, so anyone can look it up. */
   row: number;
   number: string;
+  /** The number without its amendment mark. Used to group rows, never stored: it may spell out a name. */
   base: string | null;
   amendment: boolean;
   /** Numbered as a continuation of this vendor's earlier contract. Not counted as a new one. */
@@ -24,7 +25,6 @@ export interface Contract {
   buyer: string;
   orgId: number | null;
   vendor: string | null;
-  city: string | null;
   start: string;
   end: string;
   cents: number;
@@ -142,7 +142,11 @@ function shortHash(text: string): string {
 /** The province's own label: sole-sourced outside every situation its policy allows. */
 function outsideRules(contracts: Known[]): Lead[] {
   const groups = groupBy(contracts.filter((c) => c.reason === "z"), (c) => `${c.buyer}|${c.orgId}`);
-  return [...groups.values()].map((group) => lead("outside-rules", group, { count: distinct(group), onlyAmendments: Number(group.every((c) => c.amendment)) }));
+  return [...groups.values()].map((every) => {
+    const [given, extended] = [onePerNumber(every), every.filter((c) => !isNew(c))];
+    const group = [...given, ...extended];
+    return lead("outside-rules", group, { count: distinct(group), onlyAmendments: Number(group.every((c) => c.amendment)), mixed: Number(given.length > 0 && extended.length > 0) });
+  });
 }
 
 /** One new contract per number: when a number is printed with two amounts, the larger row stands for it. */
@@ -166,10 +170,11 @@ function split(contracts: Known[]): Lead[] {
     const clusters: Known[][] = [];
     const used = new Set<number>();
     for (const first of group) {
-      if (used.has(first.id)) continue;
+      // Confidential work is described too vaguely to say whether two jobs are one.
+      if (used.has(first.id) || first.reason === "i") continue;
       const near = group.filter((c) => !used.has(c.id) && c.start >= first.start && daysBetween(first.start, c.start) <= 90 && c.reason === first.reason && similarWork(first, c) && !differentSites(first, c));
       if (near.length < 2 || sum(near) < LINE) continue;
-      // A department that also gave this supplier an open $75,000 contract for the same work wasn't keeping it under the line.
+      // A department that also gave this supplier a contract over $75,000 for the same work wasn't keeping it under the line.
       if (originals.some((c) => c.cents >= LINE && Math.abs(daysBetween(first.start, c.start)) <= 90 && similarWork(first, c))) continue;
       near.forEach((c) => used.add(c.id));
       clusters.push(near);
@@ -238,7 +243,7 @@ function busiestYears(group: Known[], least: number, count: (run: Known[]) => nu
 function onlySupplierAgain(contracts: Known[]): Lead[] {
   const groups = groupBy(contracts.filter((c) => c.reason === "g" && isNew(c)), (c) => `${c.buyer}|${c.orgId}`);
   return [...groups.values()].flatMap((group) => {
-    const run = busiestYears(group, 5);
+    const run = busiestYears(onePerNumber(group), 5);
     return run && sum(run) >= 250_000_00 ? [lead("only-supplier-again", run, { count: distinct(run) })] : [];
   });
 }
@@ -259,7 +264,7 @@ function occasions(contracts: Contract[]): number {
 function urgentAgain(contracts: Known[]): Lead[] {
   const groups = groupBy(contracts.filter((c) => c.reason === "h" && isNew(c)), (c) => `${c.buyer}|${c.orgId}`);
   return [...groups.values()].flatMap((group) => {
-    const run = busiestYears(group, 3, occasions);
+    const run = busiestYears(onePerNumber(group), 3, occasions);
     return run ? [lead("urgent-again", run, { count: distinct(run), occasions: occasions(run) })] : [];
   });
 }
@@ -269,7 +274,8 @@ const ONE_PROGRAMME = 5;
 
 /** Given without competition because it was urgent, and planned from the start to run more than a year. */
 function urgentLong(contracts: Known[]): Lead[] {
-  const long = contracts.filter((c) => c.reason === "h" && isNew(c) && daysBetween(c.start, c.end) > 366 && c.cents >= 50_000_00);
+  const urgent = groupBy(contracts.filter((c) => c.reason === "h"), (c) => `${c.buyer}|${c.orgId}`);
+  const long = [...urgent.values()].flatMap(onePerNumber).filter((c) => daysBetween(c.start, c.end) > 366 && c.cents >= 50_000_00);
   const facts = (group: Known[]) => ({ count: distinct(group), days: Math.max(...group.map((c) => daysBetween(c.start, c.end))) });
   const suppliers = (group: Known[]) => new Set(group.map((c) => c.orgId)).size;
   const programmes = [...groupBy(long, (c) => `${c.buyer}|${c.end.slice(0, 7)}`).values()].filter((group) => suppliers(group) >= ONE_PROGRAMME);

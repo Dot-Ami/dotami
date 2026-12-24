@@ -104,7 +104,7 @@ export const SOURCES: DataSource[] = [
     url: `${PAID_FILES}/${file}`,
     file: `ab-paid-${year}.xlsx`,
     ...OGL_AB,
-    covers: "What each department paid each supplier in the year for services, supplies, buildings and equipment, where that came to more than $10,000. Tendered or not.",
+    covers: "What each department paid each supplier in the year for services, supplies, buildings and equipment, where all departments together paid it $10,000 or more. Tendered or not.",
     leavesOut:
       "Grants, pay, travel, purchasing-card payments, and what agencies, health bodies and schools buy. It gives no reason for a payment. If a supplier signed its payments over to a bank or lawyer, the bank or lawyer is listed instead.",
     wait: 11,

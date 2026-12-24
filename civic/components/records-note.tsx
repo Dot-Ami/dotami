@@ -1,15 +1,15 @@
 import Link from "next/link";
 
 import { formatDate } from "@/lib/dates";
-import { quality } from "@/lib/money/queries";
+import { downloadedOn } from "@/lib/money/queries";
 
 /** Above everything built from real records: what this is, how fresh, and what a pattern isn't. */
 export function RecordsNote({ children }: { children?: React.ReactNode }) {
-  const built = quality()?.builtOn;
+  const day = downloadedOn();
   return (
     <p role="note" data-testid="records-note" className="mb-6 rounded border border-doc bg-doc-bg px-4 py-2 text-sm">
       <strong className="text-doc">Real government records</strong>
-      {built && <>, as downloaded for {formatDate(built)}</>}. {children ?? "Totals cover only what each file covers, and private people are never named."}{" "}
+      {day && <>, as downloaded on {formatDate(day)}</>}. {children ?? "Totals cover only what each file covers, and private people are never named."}{" "}
       <Link href="/data">Sources and limits</Link>
     </p>
   );

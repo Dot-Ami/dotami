@@ -7,15 +7,15 @@ import { describe, expect, it } from "vitest";
 import { summarise, toMarkdown } from "../lib/money/case.ts";
 import { CsvParser, cents, isoDate } from "../lib/money/csv.ts";
 import { type Contract, binomialTail, findLeads } from "../lib/money/leads.ts";
-import { named, neverSame, separateBodies } from "../lib/money/match.ts";
+import { MatchModel, WordWeights, join, named, neverSame, separateBodies } from "../lib/money/match.ts";
 import { displayName, nameParts, schoolBoard, tokens } from "../lib/money/names.ts";
-import { nextSteps, requestDraft, type CaseFacts } from "../lib/money/next-steps.ts";
+import { nextSteps, pointTo, requestDraft, whichContracts, type CaseFacts } from "../lib/money/next-steps.ts";
 import { KindModel, namedAfterPerson, saysOrganisation, withoutPerson } from "../lib/money/recipient-kind.ts";
-import { PersonWords, carriesPersonsName, mayName, storedDescription, storedName, storedNumber, withoutAddress } from "../lib/money/private.ts";
-import { RULES, contextFor, dollars, isFormer, ordinaryFor, questionFor } from "../lib/money/rules.ts";
+import { PersonWords, carriesPersonsName, mayName, oneProfessional, storedDescription, storedName, storedNumber, withoutAddress } from "../lib/money/private.ts";
+import { RULES, contextFor, dollars, isFormer, luckLine, ordinaryFor, questionFor } from "../lib/money/rules.ts";
 import { checkText } from "../lib/rules/moderation.ts";
 import { departmentLetter, mlaLetter } from "../lib/say/letters.ts";
-import { contractNumber, fiscalYear, oneLanguage, followsOn, ministryName, Ministries } from "../pipeline/build.ts";
+import { contractNumber, fiscalYear, isPublicBody, latestFederal, oneLanguage, followsOn, ministryName, Ministries } from "../pipeline/build.ts";
 
 import { readXlsx } from "../lib/money/xlsx.ts";
 import { xlsx } from "./helpers/invented-records.ts";
@@ -97,6 +97,7 @@ describe("names", () => {
     expect(displayName("CITY OF NOWHERE FINANCE BRANCH TREASURY SECTION")).toBe("City of Nowhere");
     expect(displayName("PRETEND FUND OF ALBERTA (PFOA)")).toBe("Pretend Fund of Alberta (PFOA)");
     expect(displayName("McExample Ltd.")).toBe("McExample Ltd.");
+    expect(displayName("P.q. Pretend")).toBe("P.Q. Pretend");
   });
   it("never joins two numbered companies", () => {
     expect(neverSame(nameParts("111111 Alberta Ltd."), nameParts("222222 Alberta Ltd."))).toBe(true);
@@ -111,7 +112,31 @@ describe("names", () => {
     expect(apart("Pretend Association of Calgary", "Pretend Association - Calgary Office")).toBe(false);
     expect(apart("Pretend Society of Edmonton", "Pretend Society of Edmonton and District")).toBe(false);
   });
-  it("the hard vetoes cost few of the pairs that two careful readers called the same", () => {
+  it("never joins a town, a county or a college to another body in the same place", () => {
+    const apart = (a: string, b: string) => separateBodies(named(a), named(b));
+    expect(apart("Pretend River County", "Pretend River Disability Services Association")).toBe(true);
+    expect(apart("Town of Nowhere", "Nowhere Veterinary Services Ltd.")).toBe(true);
+    expect(apart("Nowhere College", "College Child Care Society of Nowhere")).toBe(true);
+    expect(apart("Town of Nowhere", "The Town of Nowhere")).toBe(false);
+  });
+  it("reads initials written with dots, spaces or neither as one word, and leaves AB for Alberta alone", () => {
+    expect(nameParts("P.R.T. PRETEND SERVICES INC.").key).toBe(nameParts("P R T Pretend Services Inc.").key);
+    expect(nameParts("PRT Pretend Services Inc.").key).toBe(nameParts("P.R.T. Pretend Services Inc.").key);
+  });
+  it("knows a company by its own name when it is written with its trade name", () => {
+    expect(nameParts("WHIMSICAL WIDGETS TRADE NAME OF 111111 ALBERTA LTD.").also).toBe(nameParts("111111 Alberta Ltd.").key);
+    const names = ["111111 Alberta Ltd.", "WHIMSICAL WIDGETS TRADE NAME OF 111111 ALBERTA LTD.", "222222 Alberta Ltd."].map((n) => named(n));
+    // A model that is never sure, so only the names themselves can join anything.
+    const groups = join(names, new MatchModel(Array(9).fill(0), -20, Array(9).fill(0), Array(9).fill(1)), new WordWeights(names.map((n) => n.parts))).leader;
+    expect(groups[0]).toBe(groups[1]);
+    expect(groups[2]).not.toBe(groups[0]);
+  });
+  it("the same names give the same model, in whatever order they are learned", () => {
+    const pairs = Array.from({ length: 60 }, (_, i) => ({ x: [i % 2, (i * 7) % 5], same: i % 2 === 1 }));
+    const [a, b] = [MatchModel.train(pairs), MatchModel.train([...pairs].reverse())];
+    for (const x of [[0, 1], [1, 3]]) expect(a.probability(x)).toBeCloseTo(b.probability(x), 8);
+  });
+  it("the hard vetoes cost few of the pairs that two AI readers called the same", () => {
     const pairs = JSON.parse(readFileSync(path.join(import.meta.dirname, "fixtures", "gold-pairs.json"), "utf8")) as { a: string; b: string; same: boolean }[];
     const same = pairs.filter((p) => p.same);
     const vetoed = same.filter((p) => neverSame(nameParts(p.a), nameParts(p.b)));
@@ -128,9 +153,25 @@ describe("names", () => {
     expect(withoutPerson("Whimsical Day Home Trade Name of Tobias Wimplethorpe", null)).toBe("Whimsical Day Home");
     expect(withoutPerson("Tobias Wimplethorpe o/a Whimsical Wonders", null)).toBe("Whimsical Wonders");
     expect(withoutPerson("Pretend Fund c/o Tobias Wimplethorpe", null)).toBe("Pretend Fund");
+    expect(withoutPerson("Pretend Fund care of Tobias Wimplethorpe", null)).toBe("Pretend Fund");
+    expect(withoutPerson("DAY CARE OF NOWHERE", null)).toBe("DAY CARE OF NOWHERE");
     expect(withoutPerson("Pretend Pipers (Canada) LLP", null)).toBe("Pretend Pipers (Canada) LLP");
     expect(withoutPerson("Whimsical Wonders Ltd. (Tobias Wimplethorpe)", null)).toBe("Whimsical Wonders Ltd.");
     expect(withoutPerson("123456 Alberta Ltd. o/a Pretend Cleaning Services", null)).toBe("123456 Alberta Ltd. o/a Pretend Cleaning Services");
+  });
+  it("takes out several owners, and an owner's name run on after the business", () => {
+    expect(withoutPerson("Whimsical Farms Trade Name of Tobias Wimplethorpe, Zephyrine Quillfeather and Oswin Pennywhisk", null)).toBe("Whimsical Farms");
+    expect(withoutPerson("Tobias Wimplethorpe doing business as Whimsical Wonders", null)).toBe("Whimsical Wonders");
+    const unsure = { probability: () => 0.1 } as unknown as KindModel;
+    const sure = { probability: () => 0.9 } as unknown as KindModel;
+    expect(withoutPerson("WHIMSICAL FARMS LTD WIMPLETHORPE TOBIAS", unsure)).toBe("WHIMSICAL FARMS LTD");
+    expect(withoutPerson("WHIMSICAL DAY CARE CENTRE DR TOBIAS WIMPLETHORPE", unsure)).toBe("WHIMSICAL DAY CARE CENTRE");
+    expect(withoutPerson("WHIMSICAL FARMS LTD PRETEND PRAIRIE", sure)).toBe("WHIMSICAL FARMS LTD PRETEND PRAIRIE");
+    expect(withoutPerson("PRETEND CENTRE OF NOWHERE EAST", unsure)).toBe("PRETEND CENTRE OF NOWHERE EAST");
+    expect(withoutPerson("PRETEND CENTRE FOR WIDGETS", unsure)).toBe("PRETEND CENTRE FOR WIDGETS");
+  });
+  it("a surname left over after two people isn't kept as if it were a business", () => {
+    expect(withoutPerson("Tobias Quillfeather and Zephyrine Quillfeather - Wimplethorpe", null)).toBe("Tobias Quillfeather and Zephyrine Quillfeather - Wimplethorpe");
   });
   it("knows a school board by its old name, its new one and the cut-off one, and keeps the Catholic one apart", () => {
     const board = (name: string) => schoolBoard(tokens(name).filter((w) => w !== "THE" && w !== "OF"))?.join(" ");
@@ -154,7 +195,7 @@ describe("names", () => {
 
 describe("what may be stored", () => {
   const people = Array.from({ length: 60 }, (_, i) => `${i % 2 ? "TOBIAS" : "ZEPHYRINE"} ${["QUILLFEATHER", "WIMPLETHORPE", "PENNYWHISK"][i % 3]}`);
-  const judge = { model: null, words: new PersonWords([...people, ...people], ["PRAIRIE PAVING LTD"]) };
+  const judge = { model: null, words: new PersonWords([...people, ...people], ["PRAIRIE PAVING LTD", "WIDGETCO LTD"]) };
   const allowed = (raw: string) => mayName(raw, storedName(raw, null), saysOrganisation(storedName(raw, null)), false, judge);
 
   it("money held for someone doesn't name them, but may name an organisation", () => {
@@ -166,6 +207,27 @@ describe("what may be stored", () => {
     expect(allowed("TOBIAS WIMPLETHORPE CONSULTING")).toBe(false);
     expect(allowed("DR ZEPHYRINE QUILLFEATHER CLINIC")).toBe(false);
     expect(allowed("PRAIRIE PAVING LTD")).toBe(true);
+  });
+  it("one surname on its own isn't an organisation, even when the model thinks so, unless a lot of money went to it", () => {
+    const vouched = (raw: string, large = false) => mayName(raw, storedName(raw, null), true, large, judge);
+    expect(vouched("WIMPLETHORPE")).toBe(false);
+    expect(vouched("WIMPLETHORPE", true)).toBe(true);
+    expect(vouched("VANDERQUILL")).toBe(false); // seen nowhere else, so nothing says it's a company
+    expect(vouched("WIDGETCO")).toBe(true);
+  });
+  it("initials and a surname read as a person, with or without dots", () => {
+    expect(judge.words.names("T.W. WIMPLETHORPE")).not.toBeNull();
+    expect(judge.words.names("T W WIMPLETHORPE")).not.toBeNull();
+    expect(judge.words.names("PRAIRIE PAVING")).toBeNull();
+  });
+  it("a name that is only an address isn't kept, and a bracket after a legal form goes", () => {
+    expect(withoutAddress("1234 56 STREET / NOWHERE")).toBe("");
+    expect(withoutAddress("PRETEND SHOES LTD. (WEST END STORE 12)")).toBe("PRETEND SHOES LTD.");
+    expect(withoutAddress("PRETEND (1986) LTD.")).toBe("PRETEND (1986) LTD.");
+  });
+  it("knows one professional's own corporation, whatever it is called", () => {
+    expect(["T Wimplethorpe Professional Corporation", "T Wimplethorpe Prof. Corp", "Wimplethorpe Professional Medical Corporation"].map(oneProfessional)).toEqual([true, true, true]);
+    expect(["Pretend Professional Services Ltd.", "Invented Corporation"].map(oneProfessional)).toEqual([false, false]);
   });
   it("takes out street addresses, postal codes and phone numbers, and leaves names with numbers in them", () => {
     expect(withoutAddress("PRETEND SHOES - 10235 101 STREET NW")).toBe("PRETEND SHOES");
@@ -182,9 +244,11 @@ describe("what may be stored", () => {
     expect(storedDescription("Pretend line, call 555-555-0100", "g", judge)).toBe("Pretend line, call (phone number)");
   });
   it("a contract number gives away neither a withheld name nor a phone number", () => {
-    expect(storedNumber("2016QUILLFEATHER01", "Zephyrine Quillfeather", true)).toBe("2016…01");
-    expect(storedNumber("555-555-0100", "Pretend Ltd.", false)).toBe("(not shown: a phone number)");
-    expect(storedNumber("EX100001", "Pretend Ltd.", false)).toBe("EX100001");
+    expect(storedNumber("2016QUILLFEATHER01", "Zephyrine Quillfeather", null)).toBe("2016…01");
+    // The name is shown without its owner, so the owner mustn't be left in the number either.
+    expect(storedNumber("2016WIMPLETHORPE01", "Tobias Wimplethorpe o/a Whimsical Wonders", "Whimsical Wonders")).toBe("2016…01");
+    expect(storedNumber("555-555-0100", "Pretend Ltd.", "Pretend Ltd.")).toBe("(not shown: a phone number)");
+    expect(storedNumber("EX100001", "Pretend Ltd.", "Pretend Ltd.")).toBe("EX100001");
   });
   it("a society or a village called after someone isn't one person", () => {
     expect(carriesPersonsName("Tobias Wimplethorpe Consulting Ltd.", judge)).toBe(true);
@@ -193,8 +257,22 @@ describe("what may be stored", () => {
   });
 });
 
+describe("public bodies", () => {
+  it("a town, a college and a health body are, a company with one of those words in its name isn't", () => {
+    expect(["Town of Nowhere", "Nowhere College", "Alberta Health Services"].map(isPublicBody)).toEqual([true, true, true]);
+    expect(["Pretend Health Services Ltd.", "Imaginary College of Hair Inc.", "Make-Believe County Farms Ltd."].map(isPublicBody)).toEqual([false, false, false]);
+  });
+});
+
+it("a federal amendment beats the original it amends, even when the file lists the original after it", () => {
+  const report = (instrument_type: string, contract_value: string, reporting_period = "2024-2025-Q1") => ({ procurement_id: "FED-9", vendor_name: "Pretend Ltd.", contract_date: "2024-05-01", owner_org: "ex", original_value: "100", contract_value, instrument_type, reporting_period });
+  expect(latestFederal([report("A", "150"), report("C", "100")])).toMatchObject([{ cents: 150_00 }]);
+  expect(latestFederal([report("C", "100"), report("A", "150")])).toMatchObject([{ cents: 150_00 }]);
+  expect(latestFederal([report("A", "175", "2024-2025-Q2"), report("A", "150")])).toMatchObject([{ cents: 175_00 }]);
+});
+
 describe("the split test leaves alone what the file itself explains", () => {
-  const contract = (n: number, over: Partial<Contract> = {}): Contract => ({ id: n, row: n + 1, number: `EX${n}`, base: `EX${n}00`, amendment: false, followOn: false, buyer: "Examples", orgId: 1, vendor: "Pretend Ltd.", city: null, start: `2024-06-0${n}`, end: "2024-12-31", cents: 50_000_00, services: "Pretend network line", reason: "g", year: 2024, humanServices: false, ...over });
+  const contract = (n: number, over: Partial<Contract> = {}): Contract => ({ id: n, row: n + 1, number: `EX${n}`, base: `EX${n}00`, amendment: false, followOn: false, buyer: "Examples", orgId: 1, vendor: "Pretend Ltd.", start: `2024-06-0${n}`, end: "2024-12-31", cents: 50_000_00, services: "Pretend network line", reason: "g", year: 2024, humanServices: false, ...over });
   const splits = (...list: Contract[]) => findLeads(list).filter((l) => l.rule === "split").length;
   it("finds two parts of one job", () => expect(splits(contract(1), contract(2))).toBe(1));
   it("not when the reasons given differ", () => expect(splits(contract(1), contract(2, { reason: "h" }))).toBe(0));
@@ -211,7 +289,7 @@ it("works out the odds of a lopsided split", () => {
 
 describe("what the app says about a pattern", () => {
   const rules = Object.values(RULES);
-  const facts = (rule: CaseFacts["rule"]): CaseFacts => ({ rule, buyer: "Examples", vendor: "Pretend Ltd.", numbers: ["EX100001"], years: "2024-25", about: rule === "under-the-line" ? "department" : "vendor" });
+  const facts = (rule: CaseFacts["rule"]): CaseFacts => ({ rule, buyer: "Examples", vendor: "Pretend Ltd.", numbers: ["EX100001"], dated: [], years: "2024-25", about: rule === "under-the-line" ? "department" : "vendor" });
   const lead = { buyer: "Examples", cents: 90_000_00, yearFrom: 2024, yearTo: 2024, facts: { count: 2, originalCents: 60_000_00, addedCents: 90_000_00, days: 700, below: 20, above: 2, occasions: 3 } };
 
   it("every rule has its test, ordinary reasons, records to ask for and a source", () => {
@@ -226,7 +304,7 @@ describe("what the app says about a pattern", () => {
     const said = rules.flatMap((r) => {
       const question = questionFor({ ...lead, rule: r.id }, "Pretend Ltd.");
       const steps = nextSteps(facts(r.id));
-      return [r.name, r.why, r.test, ...r.ordinary, ...r.ask, question, requestDraft(facts(r.id)), departmentLetter({ buyer: "Examples", question, numbers: ["EX100001"] }), ...steps.flatMap((s) => [s.title, s.how, s.settles.clears, s.settles.deepens, ...s.ifStuck])];
+      return [r.name, r.why, r.test, ...r.ordinary, ...r.ask, question, requestDraft(facts(r.id)), departmentLetter({ buyer: "Examples", question, which: whichContracts({ numbers: ["EX100001"], dated: [] }) }), ...steps.flatMap((s) => [s.title, s.how, s.settles.clears, s.settles.deepens, ...s.ifStuck])];
     });
     for (const text of [...said, mlaLetter({ subject: "x", amount: "$1", detail: "" })]) expect(checkText(text).filter((f) => f.kind === "accusation"), text).toEqual([]);
   });
@@ -253,6 +331,10 @@ describe("what the app says about a pattern", () => {
     const steps = nextSteps(facts("split"));
     expect(summarise(steps, {})).toMatch(/^Nothing checked yet/);
     expect(summarise(steps, { ask: { state: "clears", note: "" } })).toMatch(/ordinary reason/);
+    // The government's record matching ours is where a question starts, not something unexplained.
+    expect(summarise(steps, { row: { state: "deepens", note: "" } })).toMatch(/^So far: the government's record says the same\. Next:/);
+    expect(summarise(steps, { row: { state: "deepens", note: "" }, ask: { state: "deepens", note: "" } })).toMatch(/1 still unexplained\. Next:/);
+    expect(summarise(steps, { ask: { state: "clears", note: "" }, request: { state: "waiting", note: "" } })).not.toMatch(/question is answered/);
     expect(summarise(steps, { row: { state: "deepens", note: "" }, ask: { state: "deepens", note: "" }, request: { state: "deepens", note: "" } })).toMatch(/hand it to someone/);
     const text = toMarkdown({ question: "Why?", rows: ["Row 2"], ordinary: RULES.split.ordinary, steps, notes: { ask: { state: "clears", note: "They sent the file." } }, on: "2026-12-23" });
     expect(text).toContain("not a finding that anyone did wrong");
@@ -268,6 +350,20 @@ describe("what the app says about a pattern", () => {
     const steps = nextSteps({ ...facts("split"), vendor: "a small firm", hidden: true });
     expect(steps.map((s) => s.id)).toEqual(["row", "tender", "ask", "request", "audit", "hand-over"]);
   });
+  it("a contract with no usable number is pointed to by its date and amount", () => {
+    const point = pointTo([{ number: "EX100001", start: "2024-05-01", cents: 50_000_00 }, { number: "N/A", start: "2024-06-01", cents: 60_000_50 }, { number: "2016…01", start: "2024-07-01", cents: 1_00 }]);
+    expect(point.numbers).toEqual(["EX100001"]);
+    expect(point.dated).toHaveLength(2);
+    expect(point.dated[0]).toContain("$60,000.50");
+    expect(whichContracts(point)).toHaveLength(3);
+    const many = Array.from({ length: 30 }, (_, i) => `EX${100 + i}`);
+    for (const number of many) expect(requestDraft({ ...facts("grew"), numbers: many })).toContain(number);
+  });
+  it("says when the count is no more than luck would give", () => {
+    const luck = { about: 13, from: 9, to: 17 };
+    expect(luckLine(16, luck)).toMatch(/the count itself means nothing/);
+    expect(luckLine(33, luck)).toMatch(/some of these 33 are likely coincidence/);
+  });
   it("a question about every department goes to the one that keeps the list", () => {
     expect(requestDraft({ ...facts("under-the-line"), about: "everyone" })).toContain("To: Access to Information office, Service Alberta and Red Tape Reduction");
   });
@@ -279,8 +375,9 @@ describe("what the app says about a pattern", () => {
     const rows = (reason: string) => [{ buyer: "Examples", number: "1", start: "2024-01-01", reason }];
     expect(ordinaryFor("split", rows("g"))[0]).toMatch(/already claimed an exception/);
     expect(ordinaryFor("split", rows("z"))).toEqual(RULES.split.ordinary);
-    expect(contextFor([{ buyer: "Municipal Affairs", number: "AEM0000", start: "2016-05-10", reason: "z" }])).toMatch(/wildfire/);
-    expect(contextFor(rows("z"))).toBeNull();
+    expect(contextFor("outside-rules", [{ buyer: "Municipal Affairs", number: "AEM0000", start: "2016-05-10", reason: "z" }])).toMatch(/wildfire/);
+    expect(contextFor("outside-rules", rows("z"))).toBeNull();
+    expect(contextFor("outside-rules", [{ ...rows("z")[0], start: "2014-05-01" }])).toMatch(/before the April 2015 policy/);
   });
   it("writes money the way people say it", () => {
     expect([dollars(74_550_00), dollars(1_234_567_00), dollars(50_162_000_000_00), dollars(-5_00), dollars(999_999_999_00)]).toEqual(["$74,550", "$1.23 million", "$50.2 billion", "−$5", "$1 billion"]);

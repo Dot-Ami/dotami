@@ -42,7 +42,7 @@ method, are kept in § 6.*
 | M4 | Drop private people's names before anything is stored | Built. The measured miss rate is on the data page |
 | M5 | Join spellings of one organisation, show the match and its confidence, and never join two places, two kinds of body, or a public and a Catholic school board | Built |
 | M6 | Show totals by year, department and organisation, and split public bodies from the rest | Built. The split goes by name |
-| M7 | Flag files with faults, and keep rows that can't be trusted out of organisation totals | Built. Two faults are on record; one is bad enough to leave out |
+| M7 | Flag files with faults, and keep rows that can't be trusted out of organisation totals | Built. Three faults are on record; one is bad enough to leave out |
 | M8 | Show what departments paid each supplier, from the Blue Book, by year, department and organisation | Built, 2021-22 on |
 | M9 | Mark contracts that look entered twice, and leave them out of totals and patterns | Built |
 | M10 | Every headline is its own sum, and lists that stop short say what the rest comes to | Built |
@@ -57,7 +57,7 @@ method, are kept in § 6.*
 | Q3 | Show how often chance alone would make the pattern, where shuffling is a fair test | Built for three rules |
 | Q4 | No combined score, no ranking by suspicion | Built |
 | Q5 | The question goes to the department that decided, not to the supplier | Built |
-| Q6 | A small firm named after a person isn't named in a question | Built |
+| Q6 | A firm that may be one person's own isn't named in a question or a ranked list | Built |
 | Q7 | One program that used many suppliers makes one question about the department, not one per supplier | Built |
 
 ### Case files
@@ -135,8 +135,8 @@ tested:
 | Risk | What limits it |
 | --- | --- |
 | Someone is wrongly suspected | Question wording, ordinary reasons, chance comparison, lawyers before launch |
-| Two bodies joined as one | Hard rules against known traps, a high bar, match shown on the page |
-| A private person slips through | The filter leans toward dropping names. A business run under a person's name can still be found by searching |
+| Two bodies joined as one | Hard rules against known traps, a high bar, every joined spelling shown on the page. The December 2026 review found wrong joins, now fixed. A person still has to check a sample |
+| A private person slips through | The filter leans toward dropping names, and stricter rules were added after the December 2026 review found some. Nobody has read the finished file yet. A business run under a person's name can still be found by searching |
 | The rules change | Dates on every rule, a warning when they get old |
 | The government's file is wrong | Known faults listed, amounts shown as published |
 | The tool is used to harass | No pages about people, content check, report page |

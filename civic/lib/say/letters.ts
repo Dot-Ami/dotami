@@ -15,13 +15,13 @@ Would you raise this with the minister, and tell me in writing what you hear bac
 [your name and how to reach you]`;
 }
 
-export function departmentLetter({ buyer, question, numbers }: { buyer: string; question: string; numbers: string[] }): string {
+export function departmentLetter({ buyer, question, which }: { buyer: string; question: string; which: string[] }): string {
   return `To ${buyer}:
 
 I have a question about the province's published list of contracts given without competition.
 
 ${question}
-${numbers.length ? `\nContract numbers: ${numbers.slice(0, 20).join(", ")}\n` : ""}
+${which.length ? `\n${which.join("\n")}\n` : ""}
 There may be a simple answer, and I'd like to hear it. If the published record is wrong, please tell me that too.
 
 Could you reply in writing within two weeks?

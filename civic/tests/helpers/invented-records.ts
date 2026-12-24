@@ -34,6 +34,8 @@ export const GRANTS: Row[] = [
   grant("Invented Learning Society", "MADE-UP LITERACY", "100000.00", 2024),
   grant("TOWN OF NOWHERE", "PRETEND ROADS", "900000.50"),
   grant("", "POOLED PRETEND BILLINGS", "5000000.00"),
+  // a kind of funding typed where a name should be: nobody is named
+  grant("BASE INSTRUCTION - SB", "PRETEND ROADS", "30000.00"),
   grant(`${PERSON_FIRM} PROFESSIONAL CORPORATION`, "PRETEND SETTLEMENTS", "3000000.00"),
   grant(UNPLACED, "PRETEND SETTLEMENTS", "150000.00"),
   // moved from one part of the government to another
@@ -104,6 +106,8 @@ const FEDERAL_ROWS: Row[] = [
   // the same contract, reported again under another spelling of the supplier
   { procurement_id: "FED-1", vendor_name: "FABRICATED SOFTWARE INC", contract_date: "2024-05-01", description_en: "Pretend licences", original_value: "100000", amendment_value: "50000", contract_value: "150000", instrument_type: "A", solicitation_procedure: "OB", number_of_bids: "3", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period: "2024-2025-Q2" },
   { procurement_id: "FED-2", vendor_name: "Fabricated Software Inc.", contract_date: "2024-05-01", contract_value: "9000000", instrument_type: "SOSA", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period: "2024-2025-Q1" },
+  // a company only Ottawa has paid, with the amendment listed before the contract it amends
+  ...["A", "C"].map((instrument_type) => ({ procurement_id: "FED-3", vendor_name: "Faraway Federal Ltd.", contract_date: "2024-05-01", description_en: "Pretend survey", original_value: "20000", contract_value: instrument_type === "A" ? "35000" : "20000", instrument_type, solicitation_procedure: "OB", number_of_bids: "2", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period: "2024-2025-Q1" })),
 ];
 
 const MLAS = ["Date file created", '"2030-Jan-01 00:00:00 -07:00"', "", '"Constituency Number","Constituency Name","MLA Title","MLA First Name","MLA Middle Names","MLA Last Name","Caucus","Phone Number","Phone Number","Email"', '"01","Nowhere-East (invented)","","Imaginary","","Member","Example Party","555-0100","555-0199","nowhere.east@example.invalid"', '"02","Nowhere-West (invented)","","Fictional","","Member","Example Party","555-0101","","nowhere.west@example.invalid"'].join("\r\n");

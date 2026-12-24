@@ -9,8 +9,8 @@ import { ContractTable } from "@/components/contract-table";
 import { LetterBox } from "@/components/letter-box";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
 import { contractSizes, isBuilt, lead, quality } from "@/lib/money/queries";
-import { nextSteps, requestDraft } from "@/lib/money/next-steps";
-import { COORDINATORS, FORMER, LIST_KEEPER, RULES, contextFor, dollars, isFormer, ordinaryFor } from "@/lib/money/rules";
+import { nextSteps, pointTo, requestDraft, whichContracts } from "@/lib/money/next-steps";
+import { COORDINATORS, FORMER, LIST_KEEPER, RULES, contextFor, dollars, isFormer, luckLine, ordinaryFor } from "@/lib/money/rules";
 import { EVERY_DEPARTMENT } from "@/lib/money/leads";
 import { departmentLetter } from "@/lib/say/letters";
 
@@ -26,14 +26,13 @@ export default async function QuestionPage({ params }: Params) {
   const found = lead((await params).id);
   if (!found) notFound();
   const rule = RULES[found.rule];
-  const numbers = [...new Set(found.contracts.map((c) => c.number).filter((n) => /\d/.test(n) && !/^n\/?a\b/i.test(n)))];
   // With no one supplier behind it, the question is about how the department (or all of them) buys.
   const everyone = found.buyer === EVERY_DEPARTMENT;
   const about = everyone ? ("everyone" as const) : found.vendor ? ("vendor" as const) : ("department" as const);
   const former = isFormer(found.buyer);
   const ordinary = ordinaryFor(found.rule, found.contracts);
-  const context = contextFor(found.contracts);
-  const facts = { rule: found.rule, buyer: found.buyer, vendor: found.vendor, numbers: found.rule === "under-the-line" ? [] : numbers, years: found.years, about, hidden: about === "vendor" && found.vendorSlug === null };
+  const context = contextFor(found.rule, found.contracts);
+  const facts = { rule: found.rule, buyer: found.buyer, vendor: found.vendor, ...pointTo(found.rule === "under-the-line" ? [] : found.contracts), years: found.years, about, hidden: about === "vendor" && found.vendorSlug === null };
   const luck = quality()?.chance[found.rule];
   const total = quality()?.leads[found.rule];
   return (
@@ -55,7 +54,7 @@ export default async function QuestionPage({ params }: Params) {
           )}
         </p>
         {found.vendorSlug === null && found.vendor && (
-          <p className="mt-2 text-sm">This supplier is a small business that carries a person&rsquo;s name, so we don&rsquo;t show it here. The question is about the department&rsquo;s choice. The rows below are public if you need them.</p>
+          <p className="mt-2 text-sm">This supplier may be one person&rsquo;s own firm, so we don&rsquo;t name it here. The question is about the department&rsquo;s choice. The rows below are public if you need them.</p>
         )}
       </header>
 
@@ -84,7 +83,7 @@ export default async function QuestionPage({ params }: Params) {
         <h2 className="text-xl font-semibold">What the records show</h2>
         {everyone && (
           <Bars
-            caption="New contracts given without competition, by size, leaving out exact multiples of $10,000 and exactly $75,000. The strong bar is the last step before competition is normally required."
+            caption="New contracts given without competition, by size, leaving out exact multiples of $10,000 and exactly $75,000. Human-services contracts, and contracts under exceptions a to f, j and k, are left out too: no competition is expected for them at any size. The strong bar is the last step before competition is normally required."
             unit="Contracts"
             bars={contractSizes().map((s) => ({ label: `$${s.from.toLocaleString("en-CA")} to $${(s.from + 4999).toLocaleString("en-CA")}`, value: s.count, shown: s.count.toLocaleString("en-CA"), strong: s.from === 70000 }))}
           />
@@ -102,7 +101,7 @@ export default async function QuestionPage({ params }: Params) {
           <p className="mt-1">{rule.test}</p>
           {luck !== undefined && total !== undefined && (
             <p className="mt-1">
-              It found {total}. The same test on shuffled records finds about {luck.about} ({luck.from}–{luck.to}), so some of these are likely coincidence.
+              It found {total}. {luckLine(total, luck)}
             </p>
           )}
           {found.rule === "under-the-line" && (
@@ -126,7 +125,7 @@ export default async function QuestionPage({ params }: Params) {
             {FORMER} <a href={COORDINATORS.url}>{COORDINATORS.label}</a>
           </p>
         )}
-        <LetterBox id={`ask:${found.id}`} title="Ask the department" start={departmentLetter({ buyer: everyone ? LIST_KEEPER : found.buyer, question: found.question, numbers: facts.numbers })} sendTo={{ label: "Alberta government contacts", url: "https://www.alberta.ca/contact" }} />
+        <LetterBox id={`ask:${found.id}`} title="Ask the department" start={departmentLetter({ buyer: everyone ? LIST_KEEPER : found.buyer, question: found.question, which: whichContracts(facts) })} sendTo={{ label: "Alberta government contacts", url: "https://www.alberta.ca/contact" }} />
         <LetterBox id={`request:${found.id}`} title="Request the records ($25)" start={requestDraft(facts)} sendTo={{ label: "Where to file it", url: "https://www.alberta.ca/access-to-information-requests" }} />
       </section>
 

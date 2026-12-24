@@ -69,7 +69,7 @@ one record goes quiet, look for the copy someone else had to make.
 | A name you don't know | A corporate search from a registry agent, for a few dollars | Built, as a step |
 | The company says it doesn't lobby | The lobbyist registry, where someone else may have registered for it | Built, as a step |
 | A contract looks small | Its amendments, added up | Built |
-| The contract amount isn't what was paid | The Blue Book, which lists what departments paid each supplier over $10,000 | Built, 2021-22 on |
+| The contract amount isn't what was paid | The Blue Book, which lists what departments paid each supplier that got $10,000 or more in all | Built, 2021-22 on |
 | The contract was tendered, so it isn't on the sole-source list | The Blue Book again: it lists the payment either way | Built, 2021-22 on |
 | The money went through a charity | Federal charity returns, which list gifts from both ends with a business number | Next |
 | A row disappears from the government's file | Our dated copy with its fingerprint, compared with the new one | Next |

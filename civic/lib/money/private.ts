@@ -1,5 +1,5 @@
 import { tokens } from "./names.ts";
-import { type KindModel, hasLegalForm, namedAfterPerson, saysOrganisation, withoutPerson } from "./recipient-kind.ts";
+import { type KindModel, hasLegalForm, namedAfterPerson, saysOrganisation, sidesOf, withoutPerson } from "./recipient-kind.ts";
 
 /**
  * What may be written to the database. Every piece of text from a government file passes through
@@ -44,9 +44,14 @@ export class PersonWords {
     const people = this.people.get(word) ?? 0;
     return word.length > 1 && people >= least && people >= (this.companies.get(word) ?? 0);
   };
+  /** One word on its own, "WIMPLETHORPE", that isn't seen in companies' names more than in people's. A rare surname is seen in neither. */
+  alone(raw: string): boolean {
+    const words = tokens(raw);
+    return words.length === 1 && (this.companies.get(words[0]) ?? 0) <= (this.people.get(words[0]) ?? 0);
+  }
   /** Two neighbouring words that read as a given name and a surname, in either order, or initials and a surname. */
   names(raw: string): [string, string] | null {
-    const words = tokens(raw);
+    const words = tokens(raw.replace(/\b([a-z])\.(?=\S)/gi, "$1. ")); // "J.R. Smith": two initials, not the word "JR"
     for (let i = 0; i + 1 < words.length; i++) {
       const [a, b] = [words[i], words[i + 1]];
       if ((this.often(a, 40) && this.often(b, 3)) || (this.often(a, 3) && this.often(b, 40))) return [a, b];
@@ -68,9 +73,16 @@ const STREET = /[\s,(/-]+(?:unit |suite |#)?\d+[A-Z]?(?:\s*-\s*\d+)?(?:ST|ND|RD|
 /** "(4809 47 AVE ROOM 103 - ROCKY MOUNTAIN HOUSE)": a bracket at the end that holds a number and then a street. */
 const PREMISES = /\s*\([^()]*\d[^()]*\b(?:STREET|AVENUE|AVE?|ROAD|RD|DRIVE|TRAIL|BLVD|BOULEVARD|WAY|MALL|ST(?!\.? (?:ALBERT|PAUL|MARY|THOMAS|JOHN|FRANCIS|ANNE?)))\b[^()]*\)?\s*$/i;
 
+/** "PRETEND SHOES LTD (WEST END STORE 12)": after a legal form, a closing bracket with a number in it says where or what for. */
+const AFTER_FORM = /(\b(?:LTD|LIMITED|INC|INCORPORATED|CORP|CORPORATION|LLP|LLC|ULC)\b\.?),?\s*\(([^()]*\d[^()]*)\)?\s*$/i;
+/** The whole name is an address: "1234 56 STREET / NOWHERE". "124 Street Business Association" isn't. */
+const ONLY_ADDRESS =
+  /^(?:unit |suite |#)?\d+[A-Z]?(?:\s*-\s*\d+)?\s+(?:[A-Z0-9'.]+\s+){0,3}?(?:STREET|AVENUE|BOULEVARD|CRESCENT|ST|AVE?|ROAD|RD|DRIVE|DR|BLVD|TRAIL|CRES|LANE|COURT|CLOSE|WAY)\.?(?:\s+(?:N|S|E|W|NW|NE|SW|SE)\.?)?(?:\s*[/,]\s*[A-Z .]+)?$/i;
+
 /** Takes out telephone numbers, postal codes and most street addresses. Empty when nothing else is left. */
 export const withoutAddress = (raw: string): string => {
-  const short = raw.replace(PREMISES, " ").replace(POSTAL, " ").replace(PHONE, " ").replace(STREET, " ").replace(/\(\s*\)|[\s,(/-]+$/g, " ").replace(/\s+/g, " ").trim();
+  if (ONLY_ADDRESS.test(raw.trim())) return "";
+  const short = raw.replace(AFTER_FORM, (all, form: string, inside: string) => (hasLegalForm(inside) ? all : form)).replace(PREMISES, " ").replace(POSTAL, " ").replace(PHONE, " ").replace(STREET, " ").replace(/\(\s*\)|[\s,(/-]+$/g, " ").replace(/\s+/g, " ").trim();
   return short.length >= 3 ? short : /[a-z]{2}/i.test(raw) ? raw : "";
 };
 
@@ -93,6 +105,7 @@ export function mayName(raw: string, stored: string, vouched: boolean, large: bo
   if (!vouched) return false;
   if (hasLegalForm(stored)) return true;
   if (TITLE.test(stored)) return false;
+  if (!large && words.alone(stored) && !saysOrganisation(stored)) return false;
   if (large || !words.names(stored)) return true;
   return saysOrganisation(tokens(stored).filter((w) => !SOLE_TRADER.has(w) && !["DAY", "HOME", "HOMES", "CARE"].includes(w)).join(" "));
 }
@@ -102,7 +115,10 @@ const MANY_PEOPLE =
   /\b(?:SOCIETY|ASSOCIATION|ASSOCIAT|ASS'?N|CLUB|LEAGUE|COMMUNITY|VILLAGE|TOWN|CITY|COUNTY|DISTRICT|BOARD|COMMISSION|AUTHORITY|COUNCIL|FOUNDATION|CHAMBER|CO-?OP(?:ERATIVE)?|LLP|PARTNERSHIP|SCHOOL|ACADEMY|PLAYSCHOOL|PRESCHOOL|CHURCH|NATION|SETTLEMENT|MUSEUM|LIBRARY|UNIVERSITY|COLLEGE|HOSPITAL|FEDERATION|UNION|CENTRE)\b/i;
 
 /** Does this business carry a person's name? Then patterns about it are shown without its name. */
-export const carriesPersonsName = (name: string, { model, words }: Judge): boolean => !MANY_PEOPLE.test(name) && (namedAfterPerson(name, model) || words.names(name) !== null);
+export const carriesPersonsName = (name: string, { model, words }: Judge): boolean => !MANY_PEOPLE.test(name) && [name, ...sidesOf(name)].some((part) => namedAfterPerson(part, model) || words.names(part) !== null);
+
+/** "Jane Smith Professional Corporation", "J Smith Prof. Medical Corp", "Smith Professional": one doctor, dentist or lawyer, however much passes through it. */
+export const oneProfessional = (name: string): boolean => /\bprof(?:essional)?\.? (?:(?:medical|dental|law|legal|optomet\w+) )?corp|\bprof(?:essional)?\.?$/i.test(name);
 
 /** Someone against someone, a court file, or an inquiry into a named death. A bare "Fatality Inquiry" names nobody. */
 const CASE = /\S\s+v(?:s|ersus)?\b\.?\s+\S|\baction (?:no|number|#)|\bRMI\b|\bstatement of claim\b|\bcourt file\b|\b(?:inquiry|inquest)\b\s*(?:[-:,(]|re\b|into\b|of\b)\s*\S|\S+\s+(?<!public |fatality |judicial |an |the )(?:fatality )?(?:inquiry|inquest)\b/i;
@@ -116,14 +132,16 @@ export function storedDescription(raw: string, reason: string, { words }: Judge)
 }
 
 /**
- * A contract number, without the supplier's name when that name is withheld ("2016SMITH01" → "2016…01"),
- * and never a telephone number. The row number still leads anyone to the government's own line.
+ * A contract number, without any part of the supplier's name that isn't shown ("2016SMITH01" → "2016…01"),
+ * and never a telephone number. `shown` is what the supplier is stored as, or null when its name is
+ * withheld. The row number still leads anyone to the government's own line.
  */
-export function storedNumber(raw: string, vendor: string, hidden: boolean): string {
+export function storedNumber(raw: string, vendor: string, shown: string | null): string {
   if (/^\D*\d{3}\D?\d{3}\D?\d{4}\D*$/.test(raw) && /[-. (]/.test(raw)) return "(not shown: a phone number)";
-  if (!hidden) return raw;
-  return tokens(vendor)
-    .filter((w) => w.length >= 3 && !/\d/.test(w))
-    .reduce((text, word) => text.replace(new RegExp(word, "gi"), "…"), raw)
-    .replace(/[A-Z][a-z]{3,}/g, "…"); // a surname the vendor field spells another way
+  const kept = new Set(tokens(shown ?? ""));
+  const masked = tokens(vendor)
+    .filter((w) => w.length >= 3 && !/\d/.test(w) && !kept.has(w))
+    .reduce((text, word) => text.replace(new RegExp(word, "gi"), "…"), raw);
+  // With the name withheld, any longer run of letters goes too: the number may spell a surname another way.
+  return shown === null ? masked.replace(/[A-Z]{4,}/gi, "…") : masked;
 }

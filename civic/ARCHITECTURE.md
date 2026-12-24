@@ -55,8 +55,12 @@ Descriptions and contract numbers can name people too. One file, `private.ts`, d
 government file may be stored, and it judges the exact words that would be stored. Phone numbers,
 street addresses and postal codes are cut there as well.
 
+An owner's name beside a business's own name is cut, however it is written: after "o/a", in a list of
+partners, or run on after "Ltd". One word alone is kept only when companies use it more than people do.
+
 A firm that carries its owner's name is still a firm. It can be looked up, but it isn't named in
-questions or ranked lists if it is small or one professional's own corporation.
+questions or ranked lists if it is small or one professional's own corporation. The build prints the
+small suppliers that questions do name, so a person can read the list.
 
 ### 2. Join spellings (`match.ts`)
 
@@ -64,8 +68,12 @@ questions or ranked lists if it is small or one professional's own corporation.
 2. Close names are scored by a second model, trained the same way. It weighs rare words above common
    ones, and looks at numbers, postal codes, cities and legal form.
 3. **Hard rules overrule the score.** Two places, a college and a university, a Métis body and a First
-   Nation, a Catholic and a public school board, or different numbers are never joined.
+   Nation, a Catholic and a public school board, a town or county and anything else, or different
+   numbers are never joined.
 4. Nearly sure: shown as "might be the same, so kept apart".
+
+The second model gives the same answer whatever order the names come in. The test on held-out pairs
+doesn't catch bodies that share a place name, so read a sample of the joins after each build.
 
 ### 3. Find patterns (`leads.ts`, `rules.ts`)
 
@@ -91,7 +99,7 @@ as published with a warning. If the rows can't be trusted one by one, organisati
 
 | Table | Holds |
 | --- | --- |
-| Organisations | Display name, totals, whether it's a public body, whether it's named after a person |
+| Organisations | Display name, totals, whether it's a public body, whether it may be one person's own firm |
 | Spellings | Each spelling in the files, the organisation it joined, and the score |
 | Grants | Year, department, program, amount, and the organisation if it has one |
 | Contracts | Number, department, organisation, amount, dates, reason letter, description, and whether it looks entered twice |

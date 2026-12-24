@@ -1,4 +1,4 @@
-import { KNOWN_ISSUES, SOUND_GRANTS } from "./known-issues.ts";
+import { KNOWN_ISSUES, NOT_TAKEN_BACK, SOUND_GRANTS } from "./known-issues.ts";
 import { database } from "./db.ts";
 import type { ManifestEntry } from "../../pipeline/fetch.ts";
 import { EVERY_DEPARTMENT, type Lead, type Luck, type RuleId } from "./leads.ts";
@@ -50,6 +50,12 @@ export function sources() {
   return SOURCES.map((s) => ({ ...s, fetched: manifest[s.id] ?? null }));
 }
 
+/** The day the oldest of the files here was downloaded: the records can't be fresher than that. */
+export function downloadedOn(): string | null {
+  const days = sources().flatMap((s) => (s.fetched ? [s.fetched.fetchedAt.slice(0, 10)] : []));
+  return days.sort()[0] ?? null;
+}
+
 /** "2024" → "2024-25", the way the province writes a fiscal year (April to March). */
 export const yearLabel = (year: number) => `${year}-${String((year + 1) % 100).padStart(2, "0")}`;
 
@@ -58,7 +64,7 @@ export function years(): number[] {
 }
 
 /** Every grant row in one shape, whoever it went to. `inside` marks money granted to the province's own funds and departments. */
-const GRANTS = `(SELECT 'organisations' kind, g.ministry, g.program, g.year, g.payments, g.cents, o.public_body = 2 inside FROM grant_total g JOIN org o ON o.id = g.org_id
+const GRANTS = `(SELECT 'organisations' kind, g.ministry, g.program, g.year, g.payments, g.cents, o.public_body = 2 AND ${NOT_TAKEN_BACK} inside FROM grant_total g JOIN org o ON o.id = g.org_id
   UNION ALL SELECT kind, ministry, program, year, payments, cents, 0 FROM rest)`;
 
 type Part = { cents: number; payments: number };
@@ -117,17 +123,23 @@ export interface OrgRow {
   last_year: number | null;
 }
 
+/** What a list calls a small firm that carries a person's name, or one professional's own corporation. */
+export const UNNAMED_FIRM = "A firm that may be one person’s own (not named)";
+
 export function topRecipients({ year, ministry, publicBodies = true, limit = 25 }: { year?: number; ministry?: string; publicBodies?: boolean; limit?: number }) {
   const where = [year ? "g.year = ?" : "", ministry ? "g.ministry = ?" : "", publicBodies ? "" : "o.public_body = 0"].filter(Boolean).join(" AND ");
   const args = [year, ministry].filter((v): v is string | number => v !== undefined);
   return all<{ name: string; slug: string; public_body: number; person_named: number; cents: number }>(
     `SELECT o.name, o.slug, o.public_body, o.person_named, SUM(g.cents) cents FROM grant_total g JOIN org o ON o.id = g.org_id ${where ? `WHERE ${where}` : ""} GROUP BY o.id ORDER BY cents DESC LIMIT ?`,
     ...args, limit,
-  ).map((o) => (o.person_named ? { ...o, name: "A firm named after a person", slug: null } : o));
+  ).map((o) => (o.person_named ? { ...o, name: UNNAMED_FIRM, slug: null } : o));
 }
 
-/** The fiscal years with supplier payments, newest first. */
-export const paidYears = () => all<{ year: number }>("SELECT DISTINCT year FROM paid ORDER BY year DESC").map((r) => r.year);
+/** The fiscal years with supplier payments, newest first. For one department, only the years it went by that name. */
+export const paidYears = (buyer?: string) =>
+  buyer
+    ? all<{ year: number }>("SELECT year FROM paid WHERE buyer = ? UNION SELECT year FROM paid_other WHERE buyer = ? ORDER BY year DESC", buyer, buyer).map((r) => r.year)
+    : all<{ year: number }>("SELECT DISTINCT year FROM paid ORDER BY year DESC").map((r) => r.year);
 
 /** What departments paid suppliers in a year. `pooled` is the government's own lump of payees under $10,000. */
 export function paidParts(year: number, buyer?: string) {
@@ -145,7 +157,7 @@ export function topSuppliers({ year, buyer, publicBodies = true, limit = 25 }: {
   return all<{ name: string; slug: string; person_named: number; cents: number }>(
     `SELECT o.name, o.slug, o.person_named, SUM(p.cents) cents FROM paid p JOIN org o ON o.id = p.org_id WHERE p.year = ? ${buyer ? "AND p.buyer = ?" : ""} ${publicBodies ? "" : "AND o.public_body = 0"} GROUP BY o.id ORDER BY cents DESC LIMIT ?`,
     ...[year, ...(buyer ? [buyer] : []), limit],
-  ).map((o) => (o.person_named ? { ...o, name: "A firm named after a person", slug: null } : o));
+  ).map((o) => (o.person_named ? { ...o, name: UNNAMED_FIRM, slug: null } : o));
 }
 
 const ORG_COLUMNS = "o.name, o.slug, o.city, o.public_body, o.grants_cents, o.sole_cents, o.federal_cents, o.paid_cents, o.sole_count, o.first_year, o.last_year";
@@ -233,12 +245,10 @@ interface LeadRow {
   person_named: number | null;
 }
 
-/** What a lead may call its vendor. A small firm that carries its owner's name isn't named. */
-export const UNNAMED_VENDOR = "a small firm named after a person";
 
 function leadViews(where: string, args: Value[], order: string, limit = 500) {
   return all<LeadRow>(`SELECT l.*, o.name, o.slug, o.person_named FROM lead l LEFT JOIN org o ON o.id = l.org_id WHERE ${where} ORDER BY ${order} LIMIT ?`, ...args, limit).map((row) => {
-    const vendor = row.org_id === null ? "" : row.person_named ? UNNAMED_VENDOR : row.name!;
+    const vendor = row.org_id === null ? "" : row.person_named ? "a firm that may be one person’s own" : row.name!;
     const lead = { rule: row.rule, buyer: row.buyer, cents: row.cents, yearFrom: row.year_from, yearTo: row.year_to, facts: JSON.parse(row.facts) as Lead["facts"] };
     return {
       id: row.id,

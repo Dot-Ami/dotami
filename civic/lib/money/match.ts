@@ -1,5 +1,5 @@
 import { nameParts, type NameParts } from "./names.ts";
-import { seeded, shuffle, sigmoid } from "./recipient-kind.ts";
+import { sigmoid } from "./recipient-kind.ts";
 
 /**
  * Are these two names the same organisation? Following money means adding up what one organisation
@@ -114,22 +114,30 @@ export class MatchModel {
     this.spread = spread;
   }
 
-  static train(pairs: LabelledPair[], { epochs = 60, rate = 0.3, l2 = 1e-4, seed = 11 } = {}): MatchModel {
+  /**
+   * Plain logistic regression, run until it settles. Every step uses every pair, so the answer doesn't
+   * depend on their order: an earlier version took them one at a time, and a change to a few names
+   * moved enough scores across the line to split or join dozens of organisations.
+   */
+  static train(pairs: LabelledPair[], { steps = 3000, rate = 0.5, l2 = 1e-4 } = {}): MatchModel {
     const width = pairs[0].x.length;
     const mean = Array.from({ length: width }, (_, i) => pairs.reduce((s, p) => s + p.x[i], 0) / pairs.length);
     const spread = mean.map((m, i) => Math.sqrt(pairs.reduce((s, p) => s + (p.x[i] - m) ** 2, 0) / pairs.length) || 1);
     const weights = new Array<number>(width).fill(0);
     let bias = 0;
-    const random = seeded(seed);
     const data = pairs.map((p) => ({ x: p.x.map((v, i) => (v - mean[i]) / spread[i]), y: p.same ? 1 : 0 }));
-    for (let epoch = 0; epoch < epochs; epoch++) {
-      shuffle(data, random);
-      const step = rate / (1 + epoch * 0.2);
+    for (let step = 0; step < steps; step++) {
+      const slope = new Array<number>(width).fill(0);
+      let lean = 0;
       for (const { x, y } of data) {
-        const error = y - sigmoid(bias + x.reduce((s, v, i) => s + v * weights[i], 0));
-        for (let i = 0; i < width; i++) weights[i] += step * (error * x[i] - l2 * weights[i]);
-        bias += step * error;
+        let z = bias;
+        for (let i = 0; i < width; i++) z += x[i] * weights[i];
+        const error = y - sigmoid(z);
+        for (let i = 0; i < width; i++) slope[i] += error * x[i];
+        lean += error;
       }
+      for (let i = 0; i < width; i++) weights[i] += rate * (slope[i] / data.length - l2 * weights[i]);
+      bias += (rate * lean) / data.length;
     }
     return new MatchModel(weights, bias, mean, spread);
   }
@@ -173,10 +181,17 @@ function places(parts: NameParts): Set<string> {
   return new Set(PLACES.filter((place) => text.includes(` ${place} `)));
 }
 
+/** Sister bodies that no general rule tells apart, checked one by one on 2026-12-24, by an AI. */
+const KEPT_APART: [string, string][] = [
+  ["ENMAX POWER", "ENMAX POWER SERVICES"],
+  ["SIKSIKA FAMILY SERVICES", "SIKSIKA HEALTH SERVICES"],
+];
+
 /**
  * One word that makes a different body, where the model sees only a small change in spelling:
  * another place, a college and a university, a Métis body and a First Nation, a public and a
- * Catholic school division. Reading every judged join of 2026-12-23 found eight of these.
+ * Catholic school division. Reading judged joins found eight of these on 2026-12-23 and 16 more the day
+ * after, one of which put $21 million of other bodies' money on a county's page.
  */
 function toldApart(a: NameParts, b: NameParts): boolean {
   const [pa, pb] = [places(a), places(b)];
@@ -188,6 +203,12 @@ function toldApart(a: NameParts, b: NameParts): boolean {
   if (onlyOne((p) => p.words.includes("CATHOLIC"))) return true;
   const nation = (p: NameParts) => p.words.some((w) => ["NATION", "BAND", "TRIBE", "SETTLEMENT"].includes(w));
   if ((nation(a) || nation(b)) && onlyOne((p) => p.legal.some((form) => form !== "CO") || p.words.some((w) => ["ENTERPRISES", "HOLDINGS", "DEVELOPMENT", "DEVELOPMENTS", "CONSTRUCTION", "CONTRACTING", "VENTURES", "INDUSTRIES", "RESOURCES"].includes(w)))) return true;
+  // A town, county or district is never the society, company or college that shares its name.
+  if (onlyOne((p) => p.words.some((w) => ["TOWN", "CITY", "VILLAGE", "COUNTY", "MUNICIPAL", "MUNICIPALITY", "MD"].includes(w)))) return true;
+  // Nor is a college its own students' association or its faculty's.
+  const memberRun = (p: NameParts) => p.words.includes("SOCIETY") || p.words.includes("ASSOCIATION");
+  if (onlyOne(memberRun) && (memberRun(a) ? b : a).words.includes("COLLEGE")) return true;
+  if (KEPT_APART.some((pair) => pair.includes(a.key) && pair.includes(b.key) && a.key !== b.key)) return true;
   return either(["COLLEGE"], ["UNIVERSITY"]) || either(["METIS"], ["FIRST", "CREE"]) || either(["CATHOLIC", "SEPARATE"], ["PUBLIC"]);
 }
 
@@ -206,6 +227,10 @@ export function separateBodies(a: Named, b: Named): boolean {
   if (ka.size && kb.size && ![...ka].some((kind) => kb.has(kind))) return true;
   return legalConflict(a.parts, b.parts) === 1 && overlap(a.postal, b.postal) !== 1;
 }
+
+/** A name's own key, and for "X trade name of Y" the key of Y. A match on either is exact. */
+const exactKeys = ({ key, also }: NameParts) => (also ? [key, also] : [key]);
+const sameKey = (a: NameParts, b: NameParts) => exactKeys(a).some((key) => exactKeys(b).includes(key));
 
 /** Names whose words are all the same are always compared, however common the words. */
 const EXACT = "=";
@@ -226,7 +251,7 @@ export function* candidatePairs(names: Named[], weights: WordWeights, largestBlo
     for (const word of telling) put(`w:${word}`, i);
     // Two common words together are still telling ("UNIVERSITY ALBERTA"), where each alone is not.
     if (telling.length > 1) put(`t:${telling.slice(0, 2).join(" ")}`, i);
-    put(`${EXACT}${name.parts.key}`, i);
+    for (const key of exactKeys(name.parts)) put(`${EXACT}${key}`, i);
     put(`p:${name.parts.key.replace(/ /g, "").slice(0, 8)}`, i);
     for (const code of name.postal) put(`c:${code}`, i);
   });
@@ -257,14 +282,15 @@ export interface Joined {
 /**
  * Joins names into organisations. The most-used spelling leads, and every other name must match
  * the leader itself, not merely another member: that stops a chain of small resemblances from
- * pulling two unrelated organisations together.
+ * pulling two unrelated organisations together. The one exception is a spelling with the very same
+ * words as one that joined, which follows it: they can't be two organisations if only one of them is.
  */
 export function join(names: Named[], model: MatchModel, weights: WordWeights): Joined {
   const strong = new Map<number, { other: number; score: number }[]>();
   const maybe: { a: number; b: number; score: number }[] = [];
   for (const [a, b] of candidatePairs(names, weights)) {
     if (neverSame(names[a].parts, names[b].parts)) continue;
-    const exact = names[a].parts.key === names[b].parts.key;
+    const exact = sameKey(names[a].parts, names[b].parts);
     if (!exact && !worthScoring(names[a], names[b], weights)) continue;
     const score = exact ? 1 : model.probability(compare(names[a], names[b], weights));
     if (score >= JOIN_AT && !separateBodies(names[a], names[b])) {
@@ -274,13 +300,18 @@ export function join(names: Named[], model: MatchModel, weights: WordWeights): J
   const order = names.map((_, i) => i).sort((x, y) => names[y].records - names[x].records || x - y);
   const leader = names.map(() => -1);
   const score = names.map(() => 1);
+  const twins = new Map<string, number[]>();
+  names.forEach((name, i) => (twins.get(name.parts.key) ?? twins.set(name.parts.key, []).get(name.parts.key)!).push(i));
   for (const i of order) {
     if (leader[i] !== -1) continue;
     leader[i] = i;
     for (const link of strong.get(i) ?? []) {
-      if (leader[link.other] === -1) {
-        leader[link.other] = i;
-        score[link.other] = link.score;
+      if (leader[link.other] !== -1) continue;
+      const joined = names[link.other];
+      const apart = (twin: Named) => [names[i], joined].some((other) => neverSame(twin.parts, other.parts) || separateBodies(twin, other));
+      for (const twin of [link.other, ...twins.get(joined.parts.key)!.filter((t) => t !== link.other && leader[t] === -1 && !apart(names[t]))]) {
+        leader[twin] = i;
+        score[twin] = link.score;
       }
     }
   }

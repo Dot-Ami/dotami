@@ -49,7 +49,7 @@ export const STAGES: Stage[] = [
   },
   {
     title: "Departments spend it",
-    what: "Of a $83.9 billion budget, about 36% pays people, 25% goes out as grants, 23% buys supplies and services, and the rest is building grants, interest and other costs. Much of it is passed on to health bodies, school boards and universities, who spend it themselves.",
+    what: "Of a $83.9 billion budget, about 36% pays people, 25% goes out as grants, 23% buys supplies and services, and the rest is building grants, interest and other costs. Much of it is passed on to health bodies, school boards and universities, who spend it themselves. The grant list here adds up to about $50 billion, more than the budget’s grants, because it lists that money when it is handed over, while the budget counts school boards, universities and health bodies as part of the province and shows what they pay for.",
     who: "Departments, then health bodies, schools, universities and agencies",
     you: { text: "Follow the grants and contracts", href: "/money" },
     citations: [read("2026-29 Fiscal Plan, schedule 23", FISCAL_PLAN), read("2026-27 second quarter update", UPDATE)],
