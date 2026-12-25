@@ -180,3 +180,6 @@ export function displayName(raw: string): string {
     })
     .join(" ");
 }
+
+/** What to look for when someone types a name: up to six words, and every one must appear. */
+export const wordsIn = (query: string): string[] => query.toUpperCase().replace(/[^A-Z0-9 ]+/gu, " ").split(/\s+/).filter((w) => w.length > 1).slice(0, 6);

@@ -28,6 +28,60 @@ const all = <T>(sql: string, ...values: (string | number)[]) => db.prepare(sql).
 type LeadRow = { id: string; rule: string; vendor: string | null; buyer: string; facts: string; contracts: string };
 const leads = () => all<LeadRow>("SELECT l.*, o.name vendor FROM lead l LEFT JOIN org o ON o.id = l.org_id ORDER BY rule, vendor, l.buyer");
 
+describe("Alberta's non-profit list", () => {
+  it("puts a line beside the organisation with exactly that name, and never a society beside a company", () => {
+    expect(all("SELECT o.name ours, n.name, n.status, n.registered, n.city FROM nonprofit n LEFT JOIN org o ON o.id = n.org_id ORDER BY n.id")).toEqual([
+      { ours: "Invented Learning Society", name: "Invented Learning Society", status: "Active", registered: "2001-02-03", city: "Nowhere" },
+      { ours: "Invented Learning Society", name: "Invented Learning Society", status: "Struck", registered: "1980-02-03", city: null },
+      { ours: null, name: "Never Paid Gardening Society", status: "Start", registered: "1999-12-31", city: null },
+      { ours: null, name: "Fabricated Software", status: "Active", registered: "2010-01-01", city: "Nowhere" },
+    ]);
+  });
+  it("counts every line it read, and leaves postal codes behind", () => {
+    expect(quality.registers).toMatchObject({ nonprofits: 4, nonprofitsMatched: 2, nonprofitsWithheld: 0 });
+    expect(readFileSync(out).toString("latin1")).not.toMatch(/T0T ?0T0/);
+  });
+});
+
+describe("the federal charity files", () => {
+  const LEARNING = "000000001RR0001";
+  it("puts a charity beside the organisation with its name, never one from elsewhere that only shares it", () => {
+    expect(all("SELECT c.name, c.legal, c.city, c.province, c.whole, o.name ours, c.first_year, c.last_year FROM charity c LEFT JOIN org o ON o.id = c.org_id ORDER BY c.bn")).toEqual([
+      { name: "Invented Learning Society", legal: null, city: "Nowhere", province: "AB", whole: 1, ours: "Invented Learning Society", first_year: 2023, last_year: 2024 },
+      { name: "The Pretend Giving Foundation", legal: null, city: "Nowhere", province: "AB", whole: 1, ours: null, first_year: 2023, last_year: 2024 },
+      { name: "Parish of the Invented Hill", legal: "Invented Diocese of Nowhere", city: "Nowhere", province: "AB", whole: 1, ours: null, first_year: 2024, last_year: 2024 },
+      { name: "Faraway Giving of Elsewhere", legal: null, city: "Elsewhere", province: "ON", whole: 0, ours: null, first_year: 2024, last_year: 2024 },
+    ]);
+    expect(quality.registers.charities).toMatchObject({ alberta: 3, returns: 4, matched: 1, matchedElsewhere: 0, from: 2023, to: 2024 });
+  });
+  it("keeps what each reported, in cents, and says when governments weren't split", () => {
+    expect(all("SELECT ended, revenue, federal, provincial, municipal, government FROM charity_year ORDER BY bn, ended")).toEqual([
+      { ended: "2023-08-31", revenue: 900_000_00, federal: 50_000_00, provincial: 600_000_00, municipal: 0, government: 650_000_00 },
+      { ended: "2024-08-31", revenue: 1_000_000_00, federal: 0, provincial: 700_000_00, municipal: 1_000_00, government: 701_000_00 },
+      { ended: "2024-12-31", revenue: 40_000_00, federal: null, provincial: null, municipal: null, government: 30_000_00 },
+      { ended: "2024-12-31", revenue: null, federal: null, provincial: null, municipal: null, government: 500_00 },
+    ]);
+    expect(all("SELECT spent, assets, debts FROM charity_year WHERE revenue IS NULL")).toEqual([{ spent: null, assets: null, debts: null }]);
+  });
+  it("follows gifts to an Alberta charity from either end, and finds a missing number by a name only one charity has", () => {
+    expect(all("SELECT from_bn, to_bn, to_name, year, cents, goods, related, no_name FROM gift ORDER BY from_bn, year, cents")).toEqual([
+      { from_bn: LEARNING, to_bn: "000000002RR0001", to_name: null, year: 2024, cents: 1_000_00, goods: 0, related: 0, no_name: null },
+      { from_bn: "000000002RR0001", to_bn: LEARNING, to_name: null, year: 2023, cents: 100_000_00, goods: 0, related: 0, no_name: null },
+      // the one charity with this name is in another province than the form says, and nothing in the name says "organisation"
+      { from_bn: "000000002RR0001", to_bn: null, to_name: null, year: 2024, cents: 60_00, goods: 0, related: 0, no_name: "person" },
+      // no number, and the name may be a person's
+      { from_bn: "000000002RR0001", to_bn: null, to_name: null, year: 2024, cents: 900_00, goods: 0, related: 0, no_name: "person" },
+      // a list the giver sent apart from the form
+      { from_bn: "000000002RR0001", to_bn: null, to_name: null, year: 2024, cents: 3_000_00, goods: 0, related: 0, no_name: "list" },
+      { from_bn: "000000002RR0001", to_bn: LEARNING, to_name: null, year: 2024, cents: 200_000_00, goods: 50_000_00, related: 1, no_name: null },
+      { from_bn: "000000005RR0001", to_bn: LEARNING, to_name: null, year: 2024, cents: 7_000_00, goods: 0, related: 0, no_name: null },
+    ]);
+  });
+  it("leaves street addresses behind", () => {
+    expect(readFileSync(out).toString("latin1").toUpperCase()).not.toContain("1 PRETEND STREET");
+  });
+});
+
 describe("private people", () => {
   it("no private person's name is anywhere in the finished file, not even in a description", () => {
     const bytes = readFileSync(out).toString("latin1").toUpperCase();

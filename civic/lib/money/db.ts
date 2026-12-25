@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 export const DB_FILE = process.env.CIVIC_DB ?? path.join(process.cwd(), "data", "alberta.db");
 
 /** Raised whenever a table changes, so a file from an older version asks to be rebuilt instead of breaking a page. */
-const VERSION = 5;
+const VERSION = 7;
 
 export const SCHEMA = `
 PRAGMA user_version = ${VERSION};
@@ -42,6 +42,31 @@ CREATE TABLE paid_other (buyer TEXT NOT NULL, year INTEGER NOT NULL, kind TEXT N
 CREATE TABLE federal (
   id INTEGER PRIMARY KEY, org_id INTEGER REFERENCES org(id), procurement TEXT, buyer TEXT NOT NULL, date TEXT, cents INTEGER NOT NULL,
   original_cents INTEGER, amendments INTEGER NOT NULL, description TEXT, procedure TEXT, bids INTEGER);
+CREATE TABLE nonprofit (
+  id INTEGER PRIMARY KEY, org_id INTEGER REFERENCES org(id) /* the organisation in our records with exactly this name, if any */,
+  name TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, registered TEXT, city TEXT);
+CREATE TABLE charity (
+  bn TEXT PRIMARY KEY, org_id INTEGER REFERENCES org(id) /* the organisation in our records it is, by exact name */,
+  name TEXT NOT NULL, legal TEXT /* the body it is registered under, when that isn't its own name */,
+  designation TEXT NOT NULL, category TEXT NOT NULL, city TEXT, province TEXT NOT NULL,
+  whole INTEGER NOT NULL /* 1: its returns are here. 0: known only from gifts to or from one that is */,
+  public_body INTEGER NOT NULL /* a school board, university or health body, as far as the name shows */,
+  first_year INTEGER NOT NULL, last_year INTEGER NOT NULL,
+  site TEXT /* the host of the website it gave, with no path: some give a page or a mailbox */) WITHOUT ROWID;
+CREATE TABLE charity_year (
+  bn TEXT NOT NULL REFERENCES charity(bn), ended TEXT NOT NULL, year INTEGER NOT NULL, revenue INTEGER /* this, spent, assets and debts: null when the charity left the box empty */,
+  federal INTEGER, provincial INTEGER, municipal INTEGER /* null: it gave one figure for all governments */, government INTEGER NOT NULL,
+  charities INTEGER NOT NULL, receipted INTEGER NOT NULL, spent INTEGER, programs INTEGER NOT NULL, management INTEGER NOT NULL,
+  fundraising INTEGER NOT NULL, gifts INTEGER NOT NULL, pay INTEGER NOT NULL, assets INTEGER, debts INTEGER,
+  in_thousands INTEGER NOT NULL /* 1: a thousand times smaller than its other years, so it looks as if it was written in thousands of dollars */,
+  PRIMARY KEY (bn, ended)) WITHOUT ROWID;
+CREATE TABLE gift (
+  from_bn TEXT NOT NULL, to_bn TEXT, to_name TEXT /* as typed, when the number is missing or isn't a charity's */, year INTEGER NOT NULL,
+  cents INTEGER NOT NULL, goods INTEGER NOT NULL, related INTEGER NOT NULL, by_name INTEGER NOT NULL /* 1: the number was missing or wrong, and only one charity has the name */,
+  no_name TEXT /* why nobody is named: "list" (sent apart), "nobody" (the form doesn't say) or "person" (it may be a person's) */);
+CREATE TABLE listed (
+  list TEXT NOT NULL /* the source's id */, entry INTEGER NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
+  main TEXT NOT NULL /* the name it is listed under, when this row is one of its others */) /* never joined to org: a name isn't proof */;
 CREATE TABLE mla (riding TEXT PRIMARY KEY, name TEXT NOT NULL, title TEXT, party TEXT, email TEXT, phone TEXT);
 CREATE TABLE role (
   id INTEGER PRIMARY KEY, person TEXT NOT NULL, source TEXT NOT NULL, given TEXT NOT NULL, surname TEXT NOT NULL, office TEXT NOT NULL, body TEXT NOT NULL, place TEXT,
@@ -57,6 +82,11 @@ CREATE INDEX contract_org ON contract(org_id); CREATE INDEX contract_buyer ON co
 CREATE INDEX grant_org ON grant_total(org_id, year); CREATE INDEX grant_ministry ON grant_total(ministry, year);
 CREATE INDEX paid_org ON paid(org_id, year); CREATE INDEX paid_buyer ON paid(buyer, year);
 CREATE INDEX federal_org ON federal(org_id); CREATE INDEX alias_org ON alias(org_id); CREATE INDEX lead_rule ON lead(rule, strength); CREATE INDEX lead_org ON lead(org_id);
+CREATE INDEX nonprofit_org ON nonprofit(org_id);
+CREATE INDEX charity_org ON charity(org_id);
+CREATE INDEX listed_key ON listed(key);
+CREATE INDEX gift_from ON gift(from_bn);
+CREATE INDEX gift_to ON gift(to_bn);
 CREATE INDEX maybe_a ON maybe_same(a); CREATE INDEX maybe_b ON maybe_same(b);
 `;
 

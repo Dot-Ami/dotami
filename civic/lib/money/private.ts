@@ -134,6 +134,15 @@ const COMPANY = /\b(?:ltd|limited|lt[eé]e|inc|incorporated|corp|corporation|ulc
 /** Does this business carry a person's name? Then patterns about it are shown without its name while it is small, and its name is never sent to another site at any size. */
 export const carriesPersonsName = (name: string, { model, words }: Judge): boolean => (!MANY_PEOPLE.test(name) || COMPANY.test(name)) && [name, ...sidesOf(name)].some((part) => namedAfterPerson(part, model) || words.names(part) !== null || words.opens(part));
 
+/** Words that go with a body set up around one person. */
+const FOR_ONE_PERSON = /\b(?:FRIENDS|SUPPORTERS|MEMORY|MEMORIAL|TRIBUTE|LEGACY|BENEFIT|TRUST|FUND|FAMILY|JUSTICE|HELP|HOPE)\b/i;
+/**
+ * May a body on a register be listed when no public money has put it in our records? "Friends of Jane
+ * Smith Society" may have been set up for a sick neighbour, so a name like that is only counted. A
+ * person's name elsewhere in it, such as a school's in its parents' association, is let through.
+ */
+export const mayListUnpaid = (name: string, judge: Judge): boolean => storedName(name, judge.model) !== "" && !(FOR_ONE_PERSON.test(name) && judge.words.names(name)) && !carriesPersonsName(name, judge);
+
 /** "Jane Smith Professional Corporation", "J Smith Prof. Medical Corp", "Smith Professional": one doctor, dentist or lawyer, however much passes through it. */
 export const oneProfessional = (name: string): boolean => /\bprof(?:essional)?\.? (?:(?:medical|dental|law|legal|optomet\w+) )?corp|\bprof(?:essional)?\.?$/i.test(name);
 

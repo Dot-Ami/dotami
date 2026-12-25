@@ -1,6 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 
+import { charity, searchCharities } from "../lib/charities/queries.ts";
+import { SAID_SO, WHY_THEY_DIFFER } from "../lib/charities/words.ts";
+import { lookFurther, sameNameOnLists } from "../lib/further/queries.ts";
 import type { RuleId } from "../lib/money/leads.ts";
 import { EVERY_DEPARTMENT } from "../lib/money/leads.ts";
 import { nextSteps, pointTo } from "../lib/money/next-steps.ts";
@@ -25,6 +28,8 @@ const INSTRUCTIONS = `Alberta's public money, from the governments' own files, o
 How to work:
 - Start with search_organisations, then get_organisation. Or start with list_questions, then get_question.
 - ${CENTS} "grants", "paid" (what departments paid a supplier) and "sole" (contracts without competition) overlap: never add paid and sole together.
+- Charities also report their own income and gifts: search_charities, then get_charity. Those figures overlap with the province's grants, so never add them together.
+- When the records run out, use where_to_look: it lists the outside registers, courts and lists a person can open, and what each can and can't show.
 - Every question comes with ordinary reasons and next steps. Give both, and say what would clear the department as plainly as what wouldn't.
 - Cite the source and the day it was read. If something isn't in the records, say so. Never fill a gap with a guess.
 
@@ -48,7 +53,7 @@ export function recordsServer(): McpServer {
     "get_organisation",
     {
       title: "One organisation's public money",
-      description: `Totals, then the largest grants and federal contracts billed from Alberta, the newest contracts without competition, supplier payments, spellings joined together, look-alike names that may be the same, and questions. onRecord says how many of each there are when a list stops short. ${CENTS}`,
+      description: `Totals, then the largest grants and federal contracts billed from Alberta, the newest contracts without competition, supplier payments, spellings joined together, look-alike names that may be the same, its lines on the non-profit list and the charity register, and questions. onRecord says how many of each there are when a list stops short. ${CENTS}`,
       inputSchema: z.object({ slug: short("The slug from search_organisations") }).strict(),
       annotations: readOnly,
     },
@@ -58,6 +63,63 @@ export function recordsServer(): McpServer {
         if (!found) return null;
         const { person_named: _, maybe_person: __, id: ___, ...shown } = found;
         return { ...shown, spellings: shown.spellings.slice(0, 20), contracts: shown.contracts.slice(0, 30), grants: shown.grants.slice(0, 20), federal: shown.federal.slice(0, 20), aboutQuestions: "leads are questions. An empty list doesn't mean there are none: one about a small firm that may be a single person's own is listed without its name, in list_questions." };
+      }),
+  );
+  server.registerTool(
+    "search_charities",
+    {
+      title: "Find a charity or non-profit",
+      description: `Registered charities in Alberta, and bodies on Alberta's own non-profit list, by words in their name or a charity number, whether or not the province paid them. ${CENTS}`,
+      inputSchema: z.object({ name: short("Words from the name, or a charity number such as 123456789RR0001") }).strict(),
+      annotations: readOnly,
+    },
+    ({ name }) => needsData(() => ({ charities: searchCharities(name), nonprofits: money.searchNonprofits(name), aboutNonprofits: "Alberta's list shows how each stands today, and nothing about money. slug: it is also in the payment records." })),
+  );
+  server.registerTool(
+    "get_charity",
+    {
+      title: "One charity's money, and who it gave to and got from",
+      description: `What a charity told the Canada Revenue Agency each year: income by source, spending by purpose, what it owns, and its largest gifts to and from other charities. ${SAID_SO} ${CENTS}`,
+      inputSchema: z.object({ number: short("The charity number (bn) from search_charities, get_organisation or another charity's gifts") }).strict(),
+      annotations: readOnly,
+    },
+    ({ number }) =>
+      needsData(() => {
+        const found = charity(number);
+        return found && { ...found, about: `${SAID_SO} ${WHY_THEY_DIFFER}`, aboutGifts: "related is the giver's own word. bothWays lists charities it both gave to and got from. That is ordinary between a body and its own foundation." };
+      }),
+  );
+  server.registerTool(
+    "check_official_lists",
+    {
+      title: "Canada's sanctions and terrorist lists",
+      description: "Looks an organisation's name up in Canada's own sanctions regulations and terrorist list, kept on this computer. They hold organisations only: the people on them were left out. Works for any organisation, such as a parent company found elsewhere.",
+      inputSchema: z.object({ name: short("The organisation's full name") }).strict(),
+      annotations: readOnly,
+    },
+    ({ name }) =>
+      needsData(() => {
+        const found = sameNameOnLists(name);
+        if (!found) return { problem: "That name has no letters or numbers in it, so it wasn't checked. Nothing was found out either way." };
+        if (found.read.lists === 0) return { problem: "The lists aren't on this computer, so nothing was checked. Nothing was found out either way. Run npm run data to download them." };
+        return { asked: name, ...found, notes: ["sameName: every word agrees. sameButForTheEnding: one of the two leaves off an ending such as Ltd., so they may be two bodies.", "A name in another alphabet is found only if the list prints it that way too, so also try its name in English letters.", ...(found.notChecked.length ? ["The lists in notChecked aren't on this computer. Nothing was found out about them either way."] : [])] };
+      }),
+  );
+  server.registerTool(
+    "where_to_look",
+    {
+      title: "Where to look next for one organisation",
+      description: "Pages for a person to open: company registers, offshore leaks, barred suppliers, courts, news and debates, lobbying and donations, its website. Each says what it answers, what its answer doesn't mean, and what it costs. Nothing is opened or sent by this tool.",
+      inputSchema: z.object({ slug: short("The slug from search_organisations").optional(), charity: short("Or a charity number (bn)").optional() }).strict(),
+      annotations: readOnly,
+    },
+    ({ slug, charity: number }) =>
+      needsData(() => {
+        if (slug && number) return { problem: "Give either slug or charity, and not both: they may be two different bodies." };
+        const [org, listed] = [slug ? money.organisation(slug) : null, number ? charity(number) : null];
+        if ((slug && !org) || (number && !listed)) return null;
+        const about = lookFurther(org, listed);
+        return { name: about.name, website: about.site, ...(about.heldBack ? { note: "The name may be a person's, so it isn't filled into any link." } : {}), places: about.places };
       }),
   );
   server.registerTool(
@@ -152,10 +214,10 @@ export function recordsServer(): McpServer {
             text: `Follow the public money for this organisation or department: ${about}
 
 1. Find it in the records. If several names could be it, show them and ask me which one.
-2. Say how much public money it got, from whom, in which years, and how much went without competition. Don't add overlapping figures.
-3. If the outside tools are on, look for federal contracts and grants, and the company it belongs to. A missing parent company isn't proof that nobody owns it.
+2. Say how much public money it got, from whom, in which years, and how much went without competition. Don't add overlapping figures. If it is a charity, say what it reported from governments and who it passed money on to.
+3. If the outside tools are on, look for federal contracts and grants, the company it belongs to, offshore companies with its name, court decisions and news releases. Say which matched on name alone. A missing parent company isn't proof that nobody owns it.
 4. List any questions the records raise. For each: the rows, the ordinary reasons, and what would clear it.
-5. For anything that stops the trail, give the next record to ask for and who holds it.
+5. For anything that stops the trail, give the next record to ask for and who holds it, and the places in where_to_look that could answer it.
 6. Finish with three lists: what the records show, what they don't show, and what to do next. Cite each fact with its source and the day it was read.
 
 Write about organisations and offices. Don't look into anyone's private life, and don't say or hint that anyone broke the law.`,

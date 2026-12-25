@@ -181,6 +181,21 @@ function places(parts: NameParts): Set<string> {
   return new Set(PLACES.filter((place) => text.includes(` ${place} `)));
 }
 
+/** The town in a bracket at the end of a name: "Kids Foundation (Calgary)". */
+export function bracketPlace(raw: string): string | null {
+  const note = /\(([^()]+)\)[\s.]*$/.exec(raw)?.[1].trim().toUpperCase();
+  return (note && PLACES.find((p) => note === p || note.startsWith(`${p} `))) || null;
+}
+
+/**
+ * "Kids Foundation (Calgary)" and "Kids Foundation (Edmonton)" are two charities. A company that
+ * writes its branch in brackets is still one company, so names with a legal form don't count.
+ */
+export function branchesApart(a: string, b: string): boolean {
+  const [pa, pb] = [bracketPlace(a), bracketPlace(b)];
+  return Boolean(pa && pb && pa !== pb) && ![a, b].some((raw) => nameParts(raw).legal.some((form) => form !== "CO"));
+}
+
 /** Sister bodies that no general rule tells apart, checked one by one on 2026-12-24, by an AI. */
 const KEPT_APART: [string, string][] = [
   ["ENMAX POWER", "ENMAX POWER SERVICES"],
@@ -220,7 +235,7 @@ function toldApart(a: NameParts, b: NameParts): boolean {
  * also put both at the same postal code.
  */
 export function separateBodies(a: Named, b: Named): boolean {
-  if (toldApart(a.parts, b.parts)) return true;
+  if (toldApart(a.parts, b.parts) || branchesApart(a.raw, b.raw)) return true;
   const ka = kinds(a.parts);
   const kb = kinds(b.parts);
   if (ka.has("foundation") !== kb.has("foundation")) return true;

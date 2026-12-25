@@ -44,7 +44,7 @@ export default function Home() {
         </p>
       )}
 
-      <section className="grid gap-6 md:grid-cols-2">
+      <section className="grid gap-6 md:grid-cols-3">
         <div>
           <h2 className="text-xl font-semibold">New to this?</h2>
           <p className="mt-1">
@@ -55,6 +55,12 @@ export default function Home() {
           <h2 className="text-xl font-semibold">Know about a crime?</h2>
           <p className="mt-1">
             Take it to people with the power to investigate, not to the internet. <Link href="/report">Who to tell, and how to do it safely</Link>
+          </p>
+        </div>
+        <div>
+          <h2 className="text-xl font-semibold">What do they know about you?</h2>
+          <p className="mt-1">
+            <Link href="/check-yourself">Check yourself</Link>: see what others can find, take it down, and make companies tell you what they hold.
           </p>
         </div>
       </section>

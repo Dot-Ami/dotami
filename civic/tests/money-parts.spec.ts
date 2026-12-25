@@ -9,9 +9,13 @@ import { CsvParser, cents, isoDate } from "../lib/money/csv.ts";
 import { type Contract, binomialTail, findLeads } from "../lib/money/leads.ts";
 import { MatchModel, WordWeights, join, named, neverSame, separateBodies } from "../lib/money/match.ts";
 import { displayName, nameParts, schoolBoard, tokens } from "../lib/money/names.ts";
+import { type Return, charityNumber, readGift, readReturn } from "../lib/charities/read.ts";
+import { listKey, mayShowOther, sameListName, splitNames } from "../lib/further/lists.ts";
+import { inThousands } from "../pipeline/charities.ts";
+import { nonprofitStatus, readNonprofits, sameBody } from "../lib/money/registers.ts";
 import { nextSteps, pointTo, requestDraft, whichContracts, type CaseFacts } from "../lib/money/next-steps.ts";
 import { KindModel, namedAfterPerson, saysOrganisation, withoutPerson } from "../lib/money/recipient-kind.ts";
-import { PersonWords, carriesPersonsName, mayBeAPerson, mayName, oneProfessional, storedDescription, storedName, storedNumber, withoutAddress } from "../lib/money/private.ts";
+import { PersonWords, carriesPersonsName, mayListUnpaid, mayBeAPerson, mayName, oneProfessional, storedDescription, storedName, storedNumber, withoutAddress } from "../lib/money/private.ts";
 import { RULES, contextFor, dollars, isFormer, luckLine, ordinaryFor, questionFor } from "../lib/money/rules.ts";
 import { checkText } from "../lib/rules/moderation.ts";
 import { departmentLetter, mlaLetter } from "../lib/say/letters.ts";
@@ -109,6 +113,10 @@ describe("names", () => {
     expect(apart("Invented Central Alberta Shelter Society", "Invented Calgary Shelter Society")).toBe(true);
     expect(apart("Pretend River First Nation", "Pretend River Metis Nation Association")).toBe(true);
     expect(apart("The Board of Governors of Nowhere College", "The Board of Governors University of Nowhere")).toBe(true);
+    expect(apart("Pretend Kids Foundation (Calgary)", "PRETEND KIDS FOUNDATION (EDMONTON)")).toBe(true);
+    expect(apart("Pretend Kids Foundation (Calgary)", "Pretend Kids Foundation")).toBe(false);
+    expect(apart("Pretend Haircare Ltd. (Okotoks)", "Pretend Haircare Ltd. (Lethbridge)")).toBe(false); // one company, two shops
+    expect(sameBody("Pretend Kids Foundation (Calgary)", "PRETEND KIDS FOUNDATION (EDMONTON)")).toBe(false);
     expect(apart("Pretend Association of Calgary", "Pretend Association - Calgary Office")).toBe(false);
     expect(apart("Pretend Society of Edmonton", "Pretend Society of Edmonton and District")).toBe(false);
   });
@@ -267,6 +275,10 @@ describe("what may be stored", () => {
     expect(carriesPersonsName("Summer Village of Tobias Wimplethorpe", judge)).toBe(false);
     for (const name of ["Government of Tobias Wimplethorpe", "RCMP Tobias Wimplethorpe Division", "MD of Tobias Wimplethorpe No 1", "Conseil Tobias Wimplethorpe"]) expect(carriesPersonsName(name, judge), name).toBe(false);
   });
+  it("a society named after a private person isn't listed unless public money put it in the records", () => {
+    for (const name of ["FRIENDS OF TOBIAS WIMPLETHORPE SOCIETY", "WIMPLETHORPE, TOBIAS MEMORIAL FUND", "TOBIAS WIMPLETHORPE LTD."]) expect(mayListUnpaid(name, judge), name).toBe(false);
+    for (const name of ["NOWHERE GARDENING SOCIETY", "PRETEND SKATING CLUB OF NOWHERE", "INVENTED WIDGETCO SOCIETY"]) expect(mayListUnpaid(name, judge), name).toBe(true);
+  });
   it("a common given name and then a word companies don't use reads as an owner's name, whatever the trade", () => {
     for (const name of ["Tobias Vanderquill Sound Inc.", "Tobias Q. Vanderquill Whittling Ltd.", "Dr. Zephyrine Vanderquill Inc."]) expect(carriesPersonsName(name, judge), name).toBe(true);
     for (const name of ["Widgetco Sound Inc.", "Tobias 2000 Ltd.", "Tobias Ltd."]) expect(carriesPersonsName(name, judge), name).toBe(false);
@@ -403,5 +415,74 @@ describe("what the app says about a pattern", () => {
   });
   it("writes money the way people say it", () => {
     expect([dollars(74_550_00), dollars(1_234_567_00), dollars(50_162_000_000_00), dollars(-5_00), dollars(999_999_999_00)]).toEqual(["$74,550", "$1.23 million", "$50.2 billion", "−$5", "$1 billion"]);
+  });
+});
+
+describe("Canada's sanctions and terrorist lists", () => {
+  it("takes two names for the same only when every word agrees, the legal ending too", () => {
+    for (const [asked, listed] of [["Invented Arms Limited", "INVENTED ARMS LTD."], ["Инвентед Армс", "ИНВЕНТЕД АРМС"], ["ООО Инвентед", "OOO Инвентед"], ["P.J.S.C. Invented", "PJSC Invented"], ["Invented Arms and Co", "Invented Arms & Company"]]) {
+      expect(listKey(asked), asked).toBe(listKey(listed));
+      expect(sameListName(asked, listed), asked).toBe("same");
+    }
+    expect(sameListName("Invented Arms", "Invented Arms Ltd.")).toBe("ending");
+    // an ordinary firm with one everyday word in common, or another ending, isn't said to have a listed body's name
+    for (const [asked, listed] of [["Pretend Corp.", "The Pretend"], ["Pretend Corporation", "Pretend"], ["Three Pretend Services Ltd.", "Three Pretend Services Co. (T.P.S. Co.)"]]) expect(sameListName(asked, listed), asked).toBeNull();
+  });
+  it("cuts a list of other names only where each half is a name", () => {
+    expect(splitNames("Invented Front (also known as IF, Invented Front Command and INVF)").others).toEqual(["IF", "Invented Front Command and INVF", "Invented Front Command", "INVF"].filter((n) => n.length > 2));
+    // "Unity" and "Research" are parts of names here, and everyday words
+    for (const [text, never] of [["Invented Front (also known as Unity and Holy Struggle)", "Unity"], ["Invented Institute (also known as Institute of Pretending and Research)", "Research"]]) expect(splitNames(text).others, text).not.toContain(never);
+  });
+  it("shows a group's name even when it honours a person, and never a person's own", () => {
+    const person = () => true;
+    expect(["Tobias Wimplethorpe Brigades", "Wimplethorpe Trading Ltd."].map((n) => mayShowOther(n, person))).toEqual([true, true]);
+    expect(mayShowOther("Tobias Wimplethorpe", person)).toBe(false);
+  });
+});
+
+describe("the province's list of non-profits", () => {
+  it("joins only bodies with the same name, and never a society with a company", () => {
+    expect(sameBody("Pretend Care Soc.", "PRETEND CARE SOCIETY")).toBe(true);
+    expect(sameBody("Pretend Care Ltd.", "PRETEND CARE LIMITED")).toBe(true);
+    expect(sameBody("Pretend Care", "PRETEND CARE LTD.")).toBe(true); // the records often leave the ending off
+    for (const [ours, theirs] of [["Pretend Care Ltd.", "PRETEND CARE"], ["Pretend Care Inc.", "PRETEND CARE LTD."], ["Pretend Care Society", "PRETEND CARE ASSOCIATION"], ["Nowhere School Division", "NOWHERE PUBLIC SCHOOLS BAND SOCIETY"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(false);
+  });
+  it("doesn't take a part of a larger body for the whole", () => {
+    for (const [ours, theirs] of [["Pretend Care Society", "PRETEND CARE SOCIETY (LETHBRIDGE REGION)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NOVA SCOTIA DIVISION)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NORTHERN BRANCH)"], ["Pretend Care Society (Calgary)", "PRETEND CARE SOCIETY (CANADA)"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(false);
+    for (const [ours, theirs] of [["Pretend Care Society", "PRETEND CARE SOCIETY (PCS)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (ALBERTA)"], ["Pretend Care Society (Calgary)", "PRETEND CARE SOCIETY (CALGARY)"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(true);
+  });
+  it("stops when the columns change, and says what a status means", () => {
+    expect(() => readNonprofits([["Kind", "Name"]])).toThrow(/columns have changed/);
+    expect(nonprofitStatus("Struck")).toMatchObject({ stands: false });
+    expect(nonprofitStatus("Start")).toMatchObject({ stands: true });
+    expect(nonprofitStatus("Something New")).toEqual({ says: "Something New", stands: null });
+  });
+});
+
+describe("the federal charity files", () => {
+  it("reads a charity number however it was typed, and nothing else as one", () => {
+    for (const typed of ["123456789RR0001", "123456789 rr0001", "12345 6789 RR 0001", "123456789"]) expect(charityNumber(typed), typed).toBe("123456789RR0001");
+    for (const typed of ["", "123456789RP0001", "12345678RR0001", "n/a", "123456789RR001"]) expect(charityNumber(typed), typed).toBeNull();
+  });
+  it("doesn't take a note on the form for the name of who got the money", () => {
+    const named = (name: string) => readGift({ BN: "123456789RR0001", FPE: "2024-12-31", "Donee BN": "", "Donee Name": name, Associated: "N", "Total Gifts": "5", "Gifts in Kind": "" })?.toName;
+    for (const note of ["Provided Seperately", "See attached list", "VARIOUS", "n/a"]) expect(named(note), note).toBe("");
+    for (const name of ["Nanton Foodbank", "Otherside Theatre", "Attachment Parenting Society"]) expect(named(name), name).toBe(name);
+  });
+  it("tells a list sent separately from a gift to nobody named", () => {
+    const apart = (name: string) => readGift({ BN: "123456789RR0001", FPE: "2024-12-31", "Donee BN": "", "Donee Name": name, Associated: "N", Province: "Alberta", "Total Gifts": "5", "Gifts in Kind": "" })!;
+    expect(["Provided Seperately", "See attached list", "various", "Nanton Foodbank"].map((name) => apart(name).sentApart)).toEqual([true, true, false, false]);
+    expect(apart("x").toProvince).toBe("AB");
+  });
+  it("says a return looks written in thousands only when everything in it is a thousand times too small", () => {
+    const year = (ended: string, revenue: number | null, spent: number, assets: number) => ({ bn: "1", ended, revenue, spent, assets }) as Return;
+    const small = year("2015-12-31", 190_000_00, 180_000_00, 500_000_00);
+    const years = [year("2024-12-31", 190_000_000_00, 180_000_000_00, 500_000_000_00), small, year("2016-12-31", 190_000_00, 180_000_000_00, 500_000_000_00), year("2017-12-31", null, 180_000_00, 500_000_00)];
+    expect([...inThousands(years)]).toEqual([small]);
+    expect(inThousands([year("2024-12-31", 500_000_00, 1_00, 1_00), year("2015-12-31", 500_00, 1, 1)]).size).toBe(0); // small charities do start small
+  });
+  it("stops when a column is gone, rather than reading nothing as zero", () => {
+    expect(() => readReturn({ BN: "123456789RR0001", FPE: "2024-12-31" })).toThrow(/no longer has a column/);
+    expect(() => readGift({ BN: "123456789RR0001" })).toThrow(/no longer has a column/);
   });
 });

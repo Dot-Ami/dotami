@@ -11,12 +11,15 @@ import { checkText } from "@/lib/rules/moderation";
  * button, because nothing here may contact anyone. Wording that states wrongdoing as fact gets a
  * warning, not a block: it is the writer's letter. The starting text isn't checked, because a
  * record's own words ("fraud investigation services") aren't the writer's.
+ *
+ * With `unsaved`, nothing is written to the browser: a letter about yourself holds your name and
+ * account, and someone else may use the same computer.
  */
-export function LetterBox({ id, title, start, sendTo }: { id: string; title: string; start: string; sendTo?: { label: string; url: string } }) {
+export function LetterBox({ id, title, start, sendTo, before, unsaved = false }: { id: string; title: string; start: string; sendTo?: { label: string; url: string }; before?: string; unsaved?: boolean }) {
   const key = `letter:${id}`;
   const [text, setText] = useState(start);
   const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
-  useEffect(() => setText(load(key, start)), [key, start]);
+  useEffect(() => setText(unsaved ? start : load(key, start)), [key, start, unsaved]);
   const claim = useMemo(() => {
     const given = new Set(checkText(start).map((f) => f.match.toLowerCase()));
     return checkText(text).find((f) => f.kind === "accusation" && !given.has(f.match.toLowerCase()));
@@ -34,14 +37,15 @@ export function LetterBox({ id, title, start, sendTo }: { id: string; title: str
   return (
     <details className="rounded border border-act bg-act-bg p-3">
       <summary className="cursor-pointer font-semibold">{title}</summary>
+      {before && <p className="mt-2 text-sm">{before}</p>}
       <label className="mt-2 block text-sm">
-        Make it yours. It stays in this browser until you copy it.
+        {unsaved ? "Make it yours, and copy it before you leave: it isn't saved anywhere." : "Make it yours. It stays in this browser until you copy it."}
         <textarea
           className="mt-1 block h-72 w-full rounded border border-line bg-card p-2 font-mono text-sm"
           value={text}
           onChange={(e) => {
             setText(e.target.value);
-            save(key, e.target.value);
+            if (!unsaved) save(key, e.target.value);
             setCopied("no");
           }}
         />
@@ -62,7 +66,7 @@ export function LetterBox({ id, title, start, sendTo }: { id: string; title: str
             className="underline"
             onClick={() => {
               setText(start);
-              save(key, start);
+              if (!unsaved) save(key, start);
               setCopied("no");
             }}
           >

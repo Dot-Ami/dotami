@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 
 import type { Role } from "../../lib/roles/rules.ts";
 
@@ -144,11 +145,66 @@ export const PAYMENTS: [string, number, string][] = [
   ["SUNDRY, OTHER VENDORS BELOW $10,000", 33000.5, EXAMPLES],
 ];
 
+/** Alberta's non-profit list: a blank line, the headings (one with a stray space), then kind, name, status, date, city, postal code. */
+export const NONPROFITS: string[][] = [
+  ["Alberta Society", "INVENTED LEARNING SOCIETY", "Active", "2001/02/03", "NOWHERE", "T0T0T0"],
+  ["Alberta Society", "INVENTED LEARNING SOCIETY", "Struck", "1980/02/03", "", ""],
+  ["Alberta Society", "NEVER PAID GARDENING SOCIETY", "Start", "1999/12/31", "N/A", "T0T0T0"],
+  // another body: a society isn't the company of the same name
+  ["Alberta Society", "FABRICATED SOFTWARE", "Active", "2010/01/01", "NOWHERE", "T0T0T0"],
+  ["Alberta Society", "ENTERED BY MISTAKE SOCIETY", "Deleted", "2020/01/01", "NOWHERE", "T0T0T0"],
+];
+
+/**
+ * Two years of the federal charity files. Numbers start 0000, which no real charity's does.
+ * The learning society is in the grant files too, a church shares its name with another, and one
+ * charity is known only from what it gave.
+ */
+const LEARNING = "000000001RR0001";
+const FOUNDATION = "000000002RR0001";
+const who = (BN: string, name: string, City: string, Province = "AB", over: Row = {}): Row => ({ BN, Category: "0013", "Sub Category": "0001", Designation: "C", "Legal Name": name, "Account Name": name, "Address Line 1": "1 PRETEND STREET", "Address Line 2": "", City, Province, "Postal Code": "T0T0T0", Country: "CA", ...over });
+const books = (BN: string, FPE: string, lines: Row): Row => ({ BN, FPE, "Form ID": "27", "Section Used": "6", "4200": "", "4350": "", "4500": "", "4510": "", "4540": "", "4550": "", "4560": "", "4570": "", "4700": "", "4880": "", "5000": "", "5010": "", "5020": "", "5050": "", "5100": "", ...lines });
+const gave = (BN: string, FPE: string, donee: string, name: string, total: string, over: Row = {}): Row => ({ BN, FPE, "Form ID": "27", "#": "1", "Donee BN": donee, "Donee Name": name, Associated: "N", City: "", Province: "", "Total Gifts": total, "Gifts in Kind": "", ...over });
+export const CHARITIES: Record<string, Row[]> = {
+  "names-2023": [who(LEARNING, "INVENTED LEARNING SOCIETY", "NOWHERE"), who(FOUNDATION, "THE PRETEND GIVING FOUNDATION", "NOWHERE", "AB", { Designation: "A", Category: "0210" })],
+  "names-2024": [
+    who(LEARNING, "INVENTED LEARNING SOCIETY", "NOWHERE"),
+    who(FOUNDATION, "THE PRETEND GIVING FOUNDATION", "NOWHERE", "AB", { Designation: "A", Category: "0210" }),
+    who("000000003RR0002", "PARISH OF THE INVENTED HILL", "NOWHERE", "AB", { "Legal Name": "INVENTED DIOCESE OF NOWHERE" }),
+    // the same name as a company in the contract list, in another province: not the same body
+    who("000000004RR0001", "GROWING EXAMPLE", "ELSEWHERE", "NS"),
+    who("000000005RR0001", "FARAWAY GIVING OF ELSEWHERE", "ELSEWHERE", "ON"),
+  ],
+  "money-2023": [books(LEARNING, "2023-08-31", { "4700": "900000", "4550": "600000", "4540": "50000", "5100": "880000", "5000": "880000" })],
+  "money-2024": [
+    books(LEARNING, "2024-08-31", { "4700": "1000000", "4550": "700000", "4560": "1000", "4510": "200000", "4500": "99000", "5100": "950000", "5000": "900000", "5010": "50000", "4200": "300000" }),
+    books(FOUNDATION, "2024-12-31", { "Section Used": "D", "4700": "40000", "4570": "30000", "5100": "250000", "5050": "250000", "4200": "5000000" }),
+    books("000000005RR0001", "2024-12-31", { "4700": "1" }),
+    // every total left empty, though it says what governments gave
+    books("000000003RR0002", "2024-12-31", { "4570": "500", "5050": "70" }),
+  ],
+  "gifts-2023": [gave(FOUNDATION, "2023-12-31", LEARNING, "INVENTED LEARNING SOC", "100000")],
+  "gifts-2024": [
+    // a number typed by hand, then the same gift list with the number left out
+    gave(FOUNDATION, "2024-12-31", "000000001 rr 0001", "Invented Learning Society", "150000", { Associated: "Y" }),
+    gave(FOUNDATION, "2024-12-31", "", "INVENTED LEARNING SOCIETY", "50000", { "Gifts in Kind": "50000" }),
+    gave(LEARNING, "2024-08-31", FOUNDATION, "Pretend Giving Foundation", "1000"),
+    gave("000000005RR0001", "2024-12-31", LEARNING, "INVENTED LEARNING SOCIETY", "7000"),
+    gave(FOUNDATION, "2024-12-31", "", PEOPLE[1], "900"),
+    // many gifts on one line
+    gave(FOUNDATION, "2024-12-31", "", "Provided Separately", "3000"),
+    // only one charity has this name, and it is in another province than the form says
+    gave(FOUNDATION, "2024-12-31", "", "FARAWAY GIVING OF ELSEWHERE", "60", { City: "Somewhere", Province: "BC" }),
+    // neither end is in Alberta
+    gave("000000005RR0001", "2024-12-31", "000000004RR0001", "GROWING EXAMPLE", "123"),
+  ],
+};
+
 /** The smallest .xlsx that is still one: a zip, not compressed, holding the text list and one sheet. */
 export function xlsx(rows: (string | number)[][]): Buffer {
   const texts = [...new Set(rows.flat().filter((c): c is string => typeof c === "string"))];
   const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  const cell = (c: string | number, x: number, y: number) => `<c r="${"ABCD"[x]}${y + 1}"${typeof c === "string" ? ` t="s"><v>${texts.indexOf(c)}` : `><v>${c}`}</v></c>`;
+  const cell = (c: string | number, x: number, y: number) => `<c r="${"ABCDEF"[x]}${y + 1}"${typeof c === "string" ? ` t="s"><v>${texts.indexOf(c)}` : `><v>${c}`}</v></c>`;
   const files = {
     "xl/sharedStrings.xml": `<sst>${texts.map((t) => `<si><t>${escape(t)}</t></si>`).join("")}</sst>`,
     "xl/worksheets/sheet1.xml": `<worksheet><sheetData>${rows.map((r, y) => `<row r="${y + 1}">${r.map((c, x) => cell(c, x, y)).join("")}</row>`).join("")}</sheetData></worksheet>`,
@@ -184,8 +240,16 @@ export function writeInventedRecords(dir: string, { before = [] as Row[] } = {})
   write("ca-contracts-alberta.csv", csv(FEDERAL, FEDERAL_ROWS));
   write("ab-mlas.csv", MLAS);
   for (const source of new Set(OFFICES.map((o) => o.source))) write(`${source}.json`, JSON.stringify(OFFICES.filter((o) => o.source === source)));
+  writeFileSync(path.join(dir, "ab-nonprofits.xlsx"), xlsx([["", ""], ["Legal Entity Type Description", "Legal Entity Name", "Status", "Registration Date", " City", "Postal Code"], ...NONPROFITS]));
+  writeFileSync(path.join(dir, "ca-charity-sites.csv.gz"), gzipSync(csv(["BN/NE", "#", "Contact URL"], [{ "BN/NE": LEARNING, "#": "1", "Contact URL": "HTTPS://WWW.Invented-Learning.example/about?x=1" }, { "BN/NE": FOUNDATION, "#": "1", "Contact URL": "someone@pretend.example" }])));
+  writeFileSync(path.join(dir, "ca-listed-SOR-2014-58.xml"), LISTED);
+  for (const [name, rows] of Object.entries(CHARITIES)) writeFileSync(path.join(dir, `ca-charity-${name}.csv.gz`), gzipSync(csv(Object.keys(rows[0]), rows)));
   const period = "For The Year Ended March 31, 2026";
   writeFileSync(path.join(dir, "ab-paid-2025-26.xlsx"), xlsx([["Pretend payments"], ["Reporting Period", "Payee Name", "Amount", "Department"], ...PAYMENTS.map(([payee, amount, department]) => [period, payee, amount, department])]));
 }
+
+/** A regulation in the shape Canada publishes, with a list of people that must never be read in. */
+export const LISTED = `<Regulation><Schedule><ScheduleFormHeading><TitleText>Individuals</TitleText></ScheduleFormHeading><List><Item><Label>1</Label><Text>Zephyrine QUILLFEATHER (born in 1970)</Text></Item></List>
+<ScheduleFormHeading><TitleText>Entities</TitleText></ScheduleFormHeading><List><Item><Label>1</Label><Text>Pretend Weapons Works (also known as Imaginary Arms &amp; Co and PWW)</Text></Item><Item><Label>2</Label><Text><Repealed>[Repealed]</Repealed></Text></Item><Item><Label>3</Label><Text>Fabricated Software Ltd.</Text></Item><Item><Label>4</Label><Text>Fabricated Software</Text></Item></List></Schedule></Regulation>`;
 
 export const inventedContract = sole;

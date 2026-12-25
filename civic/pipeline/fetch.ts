@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { createGzip } from "node:zlib";
 
 import { CsvParser } from "../lib/money/csv.ts";
 import { ROLE_SOURCES, SOURCES, type DataSource } from "../lib/money/sources.ts";
@@ -74,22 +75,30 @@ async function download(source: DataSource): Promise<ManifestEntry> {
   const response = await open(source);
   const target = path.join(RAW, source.file);
   const partial = `${target}.partial`; // renamed only when whole, so a broken download is never read
-  const out = createWriteStream(partial);
+  const saved = createWriteStream(partial);
+  // The charity files run to 40 MB each and there are three dozen, so they are kept compressed.
+  const out = source.file.endsWith(".gz") ? createGzip() : saved;
+  const finished = new Promise<void>((resolve, reject) => saved.on("finish", resolve).on("error", reject));
+  if (out !== saved) out.pipe(saved);
   const hash = createHash("sha256");
   const filter = source.id === "ca-contracts" ? albertaOnly() : null;
   const decoder = new TextDecoder("utf-8");
   let bytes = 0;
+  let first: Buffer | undefined;
   const write = (data: string | Uint8Array) => (out.write(data) ? undefined : new Promise<void>((resolve) => out.once("drain", resolve)));
   for await (const chunk of Readable.fromWeb(response.body as never) as AsyncIterable<Uint8Array>) {
+    first ??= Buffer.from(chunk.subarray(0, 200));
     hash.update(chunk);
     bytes += chunk.length;
     if (!filter) await write(chunk);
     else await write(filter.push(decoder.decode(chunk, { stream: true })));
   }
   if (filter) await write(filter.push(decoder.decode()) + filter.end());
-  await new Promise<void>((resolve, reject) => out.end((error?: Error | null) => (error ? reject(error) : resolve())));
+  out.end();
+  await finished;
   // Alberta's "current year" service can answer 200 with an error page; a disclosure file never starts with "<".
-  if (source.file.endsWith(".csv") && !filter && readFileSync(partial, "utf8").trimStart().startsWith("<")) {
+  const start = first?.toString("utf8").trimStart();
+  if (source.file.includes(".csv") && !filter && (!start || start.startsWith("<"))) {
     throw new Error(`${source.id}: the site sent a web page instead of data`);
   }
   renameSync(partial, target);

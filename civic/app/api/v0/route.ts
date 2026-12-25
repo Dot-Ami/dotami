@@ -17,6 +17,8 @@ export function GET() {
       { name: "search_organisations", method: "GET", path: "/api/v0/money/search?q={text}" },
       { name: "get_organisation", method: "GET", path: "/api/v0/money/organisations/{slug}" },
       { name: "get_supplier_payments", method: "GET", path: "/api/v0/money/paid?year={first year}&department={name}" },
+      { name: "search_charities", method: "GET", path: "/api/v0/charities/search?q={text or charity number}" },
+      { name: "get_charity", method: "GET", path: "/api/v0/charities/{charity number}" },
       { name: "list_questions", method: "GET", path: "/api/v0/money/questions?rule={id}&department={name}" },
       { name: "get_question", method: "GET", path: "/api/v0/money/questions/{id}" },
       { name: "find_public_office", method: "GET", path: "/api/v0/offices?name={first and last name}" },

@@ -23,6 +23,7 @@ export default function MethodPage() {
           <li>Records come from government open data. Private people are dropped while the files are read, before anything is stored.</li>
           <li>Two small models are trained on this computer: one tells organisations from people, the other joins different spellings of one organisation. <Link href="/data">How well they do</Link></li>
           <li>Questions come from seven fixed tests, each shown in full with the ordinary reasons beside it. No model decides what is a question, and nothing is scored or ranked by how bad it looks.</li>
+          <li><Link href="/charities">Charities</Link> are shown in their own words: what each told the tax agency it took in, from which governments, and who it passed money to. Those figures overlap with the province&rsquo;s grants, so they are never added together.</li>
           <li>Small businesses named after a person, and one professional&rsquo;s own corporation, aren&rsquo;t named in a question. A larger firm is, even when it carries its owner&rsquo;s name.</li>
         </ul>
         <p>
@@ -40,7 +41,7 @@ export default function MethodPage() {
 
       <Section title="Tools for Claude" id="claude">
         <p>
-          The same records can be read by Claude, through two small programs that run on your computer. One reads what&rsquo;s here and never goes online. The other can ask Canada&rsquo;s open data site, a worldwide register of companies and the Internet Archive about organisations already in the records. None of its tools takes a person&rsquo;s name, and it refuses a firm whose name looks like a person&rsquo;s first and last name. That test can miss one, and a firm with only a surname is looked up. If you ask about an old web page, its address is sent as you gave it. What you ask Claude, and what the tools answer, goes to Claude. How to turn them on is in <code>mcp/README.md</code>.
+          The same records can be read by Claude, through two small programs that run on your computer. One reads what&rsquo;s here and never goes online. The other can ask six sites about organisations already in the records: Canada&rsquo;s open data site, a worldwide register of companies, the Internet Archive, Alberta&rsquo;s news releases, a collection of court decisions and the journalists&rsquo; offshore leaks database. None of its tools takes a person&rsquo;s name, and it refuses a firm whose name looks like a person&rsquo;s first and last name. That test can miss one, and a firm with only a surname is looked up. If you ask about an old web page, its address is sent as you gave it. What you ask Claude, and what the tools answer, goes to Claude. How to turn them on is in <code>mcp/README.md</code>.
         </p>
       </Section>
 

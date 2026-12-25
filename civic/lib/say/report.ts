@@ -1,5 +1,8 @@
 import type { Citation } from "../money/rules.ts";
-import { CHECKED_ON } from "./routes.ts";
+import { CHECKED_ON as FIRST_READ } from "./routes.ts";
+
+/** Most of this was read with the ways to have a say, and gone over again on this later day. */
+export const LAST_CHECKED = "2026-12-25";
 
 /**
  * Where to take evidence of wrongdoing: to people with the power to investigate, never to a feed.
@@ -22,8 +25,10 @@ export interface Office {
   citations: Citation[];
 }
 
-const read = (title: string, url: string, quote?: string): Citation => ({ title, url, quote, seen: "page", on: CHECKED_ON });
-const searched = (title: string, url: string, quote?: string): Citation => ({ title, url, quote, seen: "search", on: CHECKED_ON });
+const read = (title: string, url: string, quote?: string, on = FIRST_READ): Citation => ({ title, url, quote, seen: "page", on });
+const searched = (title: string, url: string, quote?: string, on = FIRST_READ): Citation => ({ title, url, quote, seen: "search", on });
+const readAgain = (title: string, url: string, quote?: string) => read(title, url, quote, LAST_CHECKED);
+const searchedAgain = (title: string, url: string, quote?: string) => searched(title, url, quote, LAST_CHECKED);
 
 const CHILD = "https://www.alberta.ca/report-child-abuse";
 const POLICE_COMPLAINTS = "https://www.alberta.ca/policing-complaints-appeals-and-compliments";
@@ -33,9 +38,39 @@ export const URGENT: { name: string; when: string; phone?: string; url?: string;
   { name: "Call", when: "Anyone is in danger right now", phone: "911", citations: [read("Report child abuse, neglect or exploitation", CHILD)] },
   { name: "Your local police, or the RCMP at 310-RCMP", when: "A crime has happened, whoever did it", phone: "310-7267", note: "If it is a sexual offence or exploitation, say so and ask for that unit. You can go with someone you trust.", citations: [searched("RCMP in Alberta: how to report", "https://rcmp.ca/en/alberta/reporting-crime")] },
   { name: "Child Intervention, Alberta", when: "You think a child is being hurt or is at risk", phone: "1-800-638-0715", note: "Open day and night. You may wait in a queue, and calls are recorded. You can stay anonymous. In Alberta, reporting this is the law.", citations: [read("Report child abuse, neglect or exploitation", CHILD, "You will be placed in a queue and informed that calls are recorded")] },
-  { name: "Cybertip.ca", when: "Sexual exploitation of a child online", url: "https://cybertip.ca/en/report/", note: "Report the address you saw. Never search for, save or share such material: that is a crime, even to help.", citations: [searched("Cybertip.ca, report", "https://cybertip.ca/en/report/")] },
-  { name: "Canadian Human Trafficking Hotline", when: "Someone may be trafficked, or you are", phone: "1-833-900-1010", note: "Confidential, day and night, in many languages.", citations: [searched("Canadian Human Trafficking Hotline", "https://www.canadianhumantraffickinghotline.ca/")] },
+  { name: "Cybertip.ca", when: "Sexual exploitation of a child online", phone: "1-866-658-9022", url: "https://cybertip.ca/en/report/", note: "Report the address you saw. Never search for, save or share such material: that can be a crime, even if you mean to help. Reports sent after hours are read the next business day, so call 911 if a child is in danger now.", citations: [searchedAgain("Cybertip.ca, report", "https://cybertip.ca/en/report/"), searchedAgain("Criminal Code, section 163.1", "https://laws-lois.justice.gc.ca/eng/acts/C-46/section-163.1.html")] },
+  { name: "Canadian Human Trafficking Hotline", when: "Someone may be trafficked, or you are", phone: "1-833-900-1010", note: "Day and night, in many languages. Confidential, except that it has to report a child being hurt or anyone in immediate danger.", citations: [searchedAgain("Canadian Human Trafficking Hotline, confidentiality", "https://canadianhumantraffickinghotline.ca/our-confidentiality-policy/")] },
 ];
+
+/** Printed on many official pages, the wanted and missing lists among them, so it is said near the top. */
+export const CRIME_STOPPERS = {
+  text: "Many official pages still send you to Crime Stoppers. After a data theft in 2026 it stopped taking tips in Edmonton, northern and southern Alberta, and Calgary and Lethbridge police stopped using it. Old tips were in the stolen data. It may restart by phone, so check first, or call the police yourself.",
+  citations: [
+    searchedAgain("Edmonton and Northern Alberta Crime Stoppers", "https://crimestoppers.ab.ca/", "temporarily suspended tip intake services in our region following a data breach"),
+    searchedAgain("Police services suspend Crime Stoppers use (CJWE)", "https://cjwe.ca/2026/11/12/tsuutina-nation-blood-tribe-police-lethbridge-police-suspend-crime-stoppers-use-after-cyberattack/"),
+  ],
+};
+
+/** Someone police or a family are already looking for. Links only: names and faces go stale, and are shared. */
+export const LOOKED_FOR = {
+  rules: [
+    "Don't approach, follow, photograph or post about them. If you're looking at them now, call 911.",
+    "If it's over, call 310-RCMP (310-7267) or your city's police. Say where and when, what they wore or drove, and how sure you are. Ask for a file number.",
+    "These lists go out of date, and plenty of people share a name or a face.",
+  ],
+  links: [
+    { label: "Wanted by the RCMP", url: "https://rcmp-grc.gc.ca/en/wanted" },
+    { label: "Edmonton Police: most wanted", url: "https://www.edmontonpolice.ca/CrimeFiles/EdmontonsMostWanted/" },
+    { label: "Canada's Missing", url: "https://canadasmissing.ca/index-eng.htm" },
+    { label: "MissingKids.ca: report a sighting", url: "https://www.missingkids.ca/en/help-us-find/tip-or-sighting/" },
+    { label: "Report someone missing in Alberta", url: "https://www.alberta.ca/report-missing-person" },
+  ],
+  note: "You don't have to wait 24 hours to report someone missing.",
+  citations: [
+    searchedAgain("Wanted by the RCMP", "https://rcmp-grc.gc.ca/en/wanted", "Take no action to apprehend these people."),
+    readAgain("Report a missing person", "https://www.alberta.ca/report-missing-person", "You don’t have to wait 24 hours to report someone as missing."),
+  ],
+};
 
 /** What makes a report useful, whoever it goes to. */
 export const HOW_TO_REPORT = [
@@ -43,11 +78,12 @@ export const HOW_TO_REPORT = [
   "Keep originals: messages, emails, receipts. Copy them, and don't edit, crop or rename the originals.",
   "Don't confront the person, go undercover or set traps. It can put you in danger and ruin the case.",
   "Don't post it. A name online can warn someone guilty, wreck someone innocent and change what witnesses remember. In Alberta it can also get you sued.",
-  "Get a file number and the officer's name. If nothing happens, ask for a supervisor. After that, complaints about municipal and First Nations police go to the Police Review Commission. For the RCMP, go to the detachment or the Civilian Review and Complaints Commission. Complain within a year.",
+  "Get a file number and the officer's name. If nothing happens, ask for a supervisor. After that, complain within a year.",
+  "Complaints about municipal and First Nations police go to the Police Review Commission. So does a serious injury or a crime by any officer in Alberta, the RCMP included. Other complaints about the RCMP go to the detachment or the Civilian Review and Complaints Commission. If the RCMP's answer doesn't satisfy you, you have 60 days to ask for a review.",
 ];
 
 /** Where the line on police complaints comes from. */
-export const COMPLAINTS_SOURCE: Citation = read("Policing complaints, appeals and compliments", POLICE_COMPLAINTS, "generally be submitted within one year");
+export const COMPLAINTS_SOURCE: Citation = readAgain("Policing complaints, appeals and compliments", POLICE_COMPLAINTS, "allegations of criminal or statutory offences involving police officers in Alberta, including RCMP members");
 
 export const OFFICES: Office[] = [
   {
@@ -56,9 +92,9 @@ export const OFFICES: Office[] = [
     handles: "Bribery, fraud, theft, breach of trust. For provincial or municipal officials and businesses, start with your local police. For federal ones, the RCMP.",
     anonymous: "Ask an officer how to stay confidential before you give details. A 911 call is recorded.",
     bring: "Documents and dates. Say how you know.",
-    notes: ["Crime Stoppers stopped taking tips in Edmonton and northern Alberta after a data breach in 2026, and Calgary and Lethbridge police paused using it. Many official pages still send people there. Check before you use it."],
+    notes: ["Get a file number, even if nothing seems to happen."],
     contact: [{ label: "RCMP in Alberta: how to report", url: "https://rcmp.ca/en/alberta/reporting-crime" }, { label: "RCMP: reporting corruption", url: "https://rcmp.ca/en/federal-policing/economic-and-financial-crime/corruption" }],
-    citations: [searched("RCMP, corruption", "https://rcmp.ca/en/federal-policing/economic-and-financial-crime/corruption", "Contact your local police if you know about an act of corruption that involves businesses, municipal or provincial government employees, or municipal or provincial government institutions."), searched("Edmonton and Northern Alberta Crime Stoppers", "https://crimestoppers.ab.ca/", "temporarily suspended tip intake services in our region following a data breach")],
+    citations: [searched("RCMP, corruption", "https://rcmp.ca/en/federal-policing/economic-and-financial-crime/corruption", "Contact your local police if you know about an act of corruption that involves businesses, municipal or provincial government employees, or municipal or provincial government institutions.")],
   },
   {
     id: "public-interest",
@@ -97,18 +133,48 @@ export const OFFICES: Office[] = [
     anonymous: "Yes, if you want. Whistleblowers given a promise of confidentiality are protected by law.",
     bring: "Bids, emails or patterns across several tenders.",
     notes: ["Bid-rigging carries up to 14 years in prison.", "For federal contracts there is also a tip line shared with the RCMP: 1-844-365-1616."],
-    contact: [{ label: "Bid-rigging", url: "https://competition-bureau.canada.ca/en/bid-rigging-price-fixing-and-other-agreements-between-competitors" }],
+    contact: [{ label: "Bid-rigging", url: "https://competition-bureau.canada.ca/en/bid-rigging-price-fixing-and-other-agreements-between-competitors" }, { label: "Cheating on federal contracts: online form", url: "https://ised-isde.canada.ca/site/report-cheating-federal-government-contracts/en" }],
     citations: [searched("Competition Bureau, whistleblower protection", "https://competition-bureau.canada.ca/bid-rigging-price-fixing-and-other-agreements-between-competitors/protection-whistleblowers")],
   },
   {
     id: "tax",
     name: "Canada Revenue Agency, Leads Program",
     handles: "A person, business or charity cheating on tax or misusing charity money.",
-    anonymous: "Yes",
+    anonymous: "You don't have to give your name. But the facts can point to you if few people know them, and in rare cases a lead is used in court.",
     bring: "Copies, never originals.",
     notes: ["You won't be told what happens, and a lead can't be withdrawn."],
     contact: [{ label: "Submit a lead", url: "https://www.canada.ca/en/revenue-agency/programs/about-canada-revenue-agency-cra/suspected-tax-cheating-in-canada-overview/submit-lead.html" }],
-    citations: [searched("CRA, submit a lead", "https://www.canada.ca/en/revenue-agency/programs/about-canada-revenue-agency-cra/suspected-tax-cheating-in-canada-overview/submit-lead.html", "Once you submit a lead, you cannot take it back")],
+    citations: [searched("CRA, submit a lead", "https://www.canada.ca/en/revenue-agency/programs/about-canada-revenue-agency-cra/suspected-tax-cheating-in-canada-overview/submit-lead.html", "Once you submit a lead, you cannot take it back"), readAgain("CRA, how a lead is kept private", "https://www.canada.ca/en/revenue-agency/programs/about-canada-revenue-agency-cra/suspected-tax-cheating-in-canada-overview/privacy.html", "the information in a lead could indirectly reveal your identity if you are the only one who knows about it")],
+  },
+  {
+    id: "laundering",
+    name: "FINTRAC, money laundering",
+    handles: "Hiding where money came from, paying for terrorism, or getting round sanctions.",
+    anonymous: "Yes. In rare cases a court can make it hand over what you sent.",
+    bring: "The companies, accounts, dates and amounts, and why they don't add up.",
+    notes: ["By law it can't tell you what happens next. If it's urgent, go to the police."],
+    contact: [{ label: "Give information", url: "https://fintrac-canafe.canada.ca/individuals-individus/vol/1-eng" }],
+    citations: [searchedAgain("FINTRAC, voluntary information", "https://fintrac-canafe.canada.ca/individuals-individus/vol/1-eng", "By law, FINTRAC cannot follow up with you or comment on any information provided.")],
+  },
+  {
+    id: "border",
+    name: "Border Watch Line",
+    handles: "False passports or papers, and people brought in or staying on false statements.",
+    anonymous: "Yes",
+    bring: "What you saw or were shown, where and when.",
+    notes: ["1-888-502-9060, Monday to Friday, 9 to 9 Eastern.", "Officers can compare photos and fingerprints. You can't, and neither can a website. An accent, a new name or no history online is not evidence."],
+    contact: [{ label: "Border Watch Line", url: "https://cbsa-asfc.gc.ca/security-securite/bwl-lsf-eng.html" }],
+    citations: [searchedAgain("Border Watch Line", "https://cbsa-asfc.gc.ca/security-securite/bwl-lsf-eng.html"), readAgain("Reporting immigration fraud", "https://www.canada.ca/en/immigration-refugees-citizenship/services/protect-fraud/report-fraud.html"), readAgain("How passport applications are checked", "https://www.canada.ca/en/immigration-refugees-citizenship/corporate/transparency/digital-transparency-advanced-data-analytics/passport-automation.html", "The program has used facial recognition since 2010.")],
+  },
+  {
+    id: "scams",
+    name: "Canadian Anti-Fraud Centre",
+    handles: "Scams and stolen identity, even if you lost no money.",
+    anonymous: "Yes, if you choose to.",
+    bring: "Messages, numbers, addresses, and how any money was sent.",
+    notes: ["1-888-495-8501, weekdays. Call it yourself: scammers have pretended to be this office.", "It gathers reports and helps police. Tell your local police and your bank too."],
+    contact: [{ label: "Report a scam", url: "https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm" }],
+    citations: [searchedAgain("Canadian Anti-Fraud Centre, report", "https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm", "option to report anonymously if you wish")],
   },
   {
     id: "securities",

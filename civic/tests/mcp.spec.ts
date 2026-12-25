@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import * as money from "../lib/money/queries.ts";
 import { KindModel } from "../lib/money/recipient-kind.ts";
-import { outsideServer } from "../mcp/outside.ts";
+import { lookedUpAs, mayShowParty, namesSomeone, outsideServer } from "../mcp/outside.ts";
 import { SITES, politeAsk, type Tools } from "../mcp/polite.ts";
 import { recordsServer } from "../mcp/records.ts";
 import { build } from "../pipeline/build.ts";
@@ -54,7 +54,7 @@ describe("the records server", () => {
   it("only reads, says so, and takes nothing it doesn't know", async () => {
     const { client, call, close } = await connect(recordsServer);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["search_organisations", "get_organisation", "get_supplier_payments", "list_questions", "get_question", "find_public_office", "who_was_minister", "list_sources"]);
+    expect(tools.map((t) => t.name)).toEqual(["search_organisations", "get_organisation", "search_charities", "get_charity", "check_official_lists", "where_to_look", "get_supplier_payments", "list_questions", "get_question", "find_public_office", "who_was_minister", "list_sources"]);
     for (const t of tools) {
       expect(t.annotations, t.name).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
       expect(t.inputSchema.additionalProperties, t.name).toBe(false);
@@ -75,6 +75,43 @@ describe("the records server", () => {
     expect(question.nextSteps.every((s) => s.ifStuck.length > 0)).toBe(true);
     expect(question.contracts).toHaveLength(1);
     expect((await call("get_organisation", { slug: "no-such-thing" })).data.data).toMatch(/Nothing on record/);
+    await close();
+  });
+
+  it("finds a charity by name or number, and only a charity", async () => {
+    const { call, close } = await connect(recordsServer);
+    const found = (await call("search_charities", { name: "invented learning" })).data.data as { charities: { bn: string }[] };
+    expect(found.charities).toHaveLength(1);
+    const one = (await call("get_charity", { number: found.charities[0].bn })).data.data as Record<string, unknown>;
+    expect(one).toMatchObject({ name: "Invented Learning Society", site: "invented-learning.example", about: expect.stringContaining("Canada Revenue Agency") });
+    expect((await call("get_charity", { number: "999999999RR0001" })).text).toContain("Nothing on record");
+    await close();
+  });
+
+  it("checks a name against Canada's lists without saying it is the same body, and never holds the people on them", async () => {
+    const { call, close } = await connect(recordsServer);
+    const check = async (name: string) => (await call("check_official_lists", { name })).data.data as { read: unknown; sameName: unknown[]; sameButForTheEnding: unknown[]; notChecked: string[]; caution: string };
+    expect(await check("FABRICATED SOFTWARE LIMITED")).toMatchObject({ read: { lists: 1, organisations: 3 }, sameButForTheEnding: [{ name: "Fabricated Software" }], sameName: [{ list: "Sanctions: Russia", name: "Fabricated Software Ltd.", listedAs: null }], caution: expect.stringContaining("isn't shown to be the same body") });
+    expect((await check("Imaginary Arms and Co")).sameName).toMatchObject([{ listedAs: "Pretend Weapons Works" }]);
+    for (const name of ["Zephyrine Quillfeather", "Quillfeather", "Weapons Works"]) expect(await check(name), name).toMatchObject({ sameName: [], sameButForTheEnding: [] });
+    // two endings are two companies, and a name without one could be either
+    expect(await check("Fabricated Software Inc.")).toMatchObject({ sameName: [], sameButForTheEnding: [{ name: "Fabricated Software" }] });
+    expect(await check("Fabricated Software")).toMatchObject({ sameName: [{ name: "Fabricated Software" }], sameButForTheEnding: [{ name: "Fabricated Software Ltd." }] });
+    // a list that isn't on this computer wasn't checked, and that is said
+    expect((await check("Fabricated Software")).notChecked).toContain("Listed terrorist entities");
+    // letters we can't read are said to be unread, never "not on the lists"
+    expect((await call("check_official_lists", { name: "«...»" })).text).toMatch(/wasn't checked/);
+    expect((await call("check_official_lists", { name: "Неизвестно" })).data.data).toMatchObject({ sameName: [], notes: expect.arrayContaining([expect.stringContaining("another alphabet")]) });
+    await close();
+  });
+
+  it("says where to look next, and leaves a name out when it may be a person's", async () => {
+    const { call, close } = await connect(recordsServer);
+    const text = async (name: string) => (await call("where_to_look", { slug: money.searchOrganisations(name)[0].slug })).text;
+    expect(await text("fabricated software")).toContain("offshoreleaks.icij.org/search?q=Fabricated%20Software");
+    const hidden = (await call("where_to_look", { slug: money.searchOrganisations("Pretend Pumps")[0].slug })).data.data as { places: { places: { url: string; filled: boolean }[] }[] };
+    expect(hidden.places.flatMap((g) => g.places).filter((p) => p.filled || /pretend/i.test(p.url))).toEqual([]);
+    expect((await call("where_to_look", { slug: money.searchOrganisations("fabricated software")[0].slug, charity: "000000001RR0001" })).text).toMatch(/either slug or charity/);
     await close();
   });
 
@@ -126,7 +163,7 @@ describe("the records server", () => {
     const client = new Client({ name: "test", version: "0" });
     await server.connect(a);
     await client.connect(b);
-    expect((await client.listTools()).tools).toHaveLength(8);
+    expect((await client.listTools()).tools).toHaveLength(12);
     expect((await client.getPrompt({ name: "follow_the_money", arguments: { about: "Town of Nowhere" } })).messages[0].content).toMatchObject({ type: "text" });
     await client.close();
     await server.close();
@@ -147,7 +184,7 @@ describe("started as a program", () => {
     const [records, outside] = await Promise.all([start("records", { CIVIC_DB: path.join(work, "a.db") }), start("outside", { CIVIC_DB: path.join(work, "a.db") })]);
     const answer = (await records.client.callTool({ name: "find_public_office", arguments: { firstName: "Wilhelmina", lastName: "Fictionworth" } })) as unknown as Result;
     expect(answer.content[0].text).toContain("Minister of Examples and Samples");
-    expect((await outside.client.listTools()).tools.map((t) => t.name)).toEqual(["find_federal_contracts", "find_federal_grants", "find_company", "get_company_family", "find_old_copies"]);
+    expect((await outside.client.listTools()).tools.map((t) => t.name)).toEqual(["find_federal_contracts", "find_federal_grants", "find_company", "get_company_family", "find_offshore_company", "find_court_decisions", "find_alberta_news", "find_old_copies"]);
     expect(records.errors() + outside.errors()).toBe("");
     await Promise.all([records.client.close(), outside.client.close()]);
   }, 20_000);
@@ -266,7 +303,7 @@ describe("the outside server", () => {
   it("no tool takes a person's name, and each says it goes online", async () => {
     const { client, close } = await connect(outsideServer(world(() => json({})).ask));
     const { tools } = await client.listTools();
-    expect(tools.map((t) => Object.keys(t.inputSchema.properties ?? {}).join())).toEqual(["slug", "slug", "slug", "lei", "url"]);
+    expect(tools.map((t) => Object.keys(t.inputSchema.properties ?? {}).join())).toEqual(["slug", "slug", "slug", "lei", "slug", "slug", "slug", "url,charity"]);
     expect(tools.every((t) => t.annotations?.openWorldHint === true && t.annotations.readOnlyHint === true)).toBe(true);
     await close();
   });
@@ -275,7 +312,7 @@ describe("the outside server", () => {
     const { ask, asked } = world(() => json({}));
     const { call, close } = await connect(outsideServer(ask));
     const slugs = [PERSON_FIRM.split(" ")[1], "Pretend Pumps"].map((name) => money.searchOrganisations(name)[0].slug);
-    for (const tool of ["find_federal_contracts", "find_federal_grants", "find_company"]) {
+    for (const tool of ["find_federal_contracts", "find_federal_grants", "find_company", "find_offshore_company", "find_court_decisions", "find_alberta_news"]) {
       for (const slug of slugs) expect((await call(tool, { slug })).text).toMatch(/isn't sent to other sites\. A person can look it up by hand: https:/);
       expect((await call(tool, { slug: "zephyrine-quillfeather" })).text).toMatch(/No organisation in our records/);
     }
@@ -527,6 +564,101 @@ describe("the outside server", () => {
     expect(asked).toHaveLength(1);
     await call("find_old_copies", { url: "https://www.assembly.ab.ca/members/member-information?mid=0123&legl=31" });
     expect(asked).toHaveLength(2);
+    await close();
+  });
+
+  it("looks up the home page a charity gave on its return, and no other site", async () => {
+    const { ask, asked } = world(() => json([["timestamp", "original", "statuscode", "digest"], ["20240102030405", "http://www.invented-learning.example/", "200", "A"]]));
+    const { call, close } = await connect(outsideServer(ask));
+    const number = "000000001RR0001";
+    expect((await call("find_old_copies", { charity: number })).data).toMatchObject({ page: "https://invented-learning.example/", copies: [{ day: "2024-01-02" }] });
+    expect(asked[0].url.searchParams.get("url")).toBe("https://invented-learning.example/");
+    for (const args of [{}, { charity: number, url: "https://www.alberta.ca/pretend" }]) expect((await call("find_old_copies", args)).text).toMatch(/either url or charity/);
+    expect((await call("find_old_copies", { charity: "000000002RR0001" })).text).toMatch(/no website/); // it gave a mailbox
+    expect((await call("find_old_copies", { url: "https://invented-learning.example/" })).text).toMatch(/Only the official sites/);
+    expect(asked).toHaveLength(1);
+    await close();
+  });
+
+  const entity = "https://offshoreleaks.icij.org/schema/oldb/entity";
+  const paper = (id: string, name: string, type = entity) => ({ id, name, description: "Entity node extracted from the Pretend Papers - Invented Firm data.", score: 40, match: false, types: [{ id: type, name: "x" }] });
+  it("asks the offshore papers for companies only, and passes on what the journalists say about being in them", async () => {
+    const { ask, asked } = world(() => json({ q0: { result: [paper("1", "FABRICATED SOFTWARE LIMITED"), paper("2", "Fabricated Software Holdings Pretend Corp"), paper("3", "Unrelated Example Corp"), paper("4", "Zephyrine Quillfeather", entity.replace("entity", "officer"))] } }, { status: 201 }));
+    const { call, close } = await connect(outsideServer(ask));
+    const { data, text } = await call("find_offshore_company", { slug: software });
+    expect(data).toMatchObject({ sameName: [{ name: "FABRICATED SOFTWARE LIMITED", from: "Pretend Papers - Invented Firm", page: "https://offshoreleaks.icij.org/nodes/1" }], itsNameInALongerOne: [{ page: "https://offshoreleaks.icij.org/nodes/2" }], otherNames: 1 });
+    expect(text).toContain("not intended to suggest or imply that they have engaged in illegal or improper conduct");
+    expect(text).not.toMatch(/Unrelated|Quillfeather|score/);
+    expect(asked[0].init.method).toBe("POST");
+    expect(JSON.parse(new URLSearchParams(String(asked[0].init.body)).get("queries")!)).toEqual({ q0: { query: "Fabricated Software", limit: 25, type: entity } });
+    await close();
+  });
+
+  it("lists decisions an organisation is a party to, and hides a party that may be a person", async () => {
+    const decision = (name_en: string, over = {}) => ({ dataset: "FC", name_en, citation_en: "2020 FC 1", document_date_en: "2020-01-02T00:00:00+00:00", url_en: "https://decisions.fct-cf.gc.ca/fc-cf/decisions/en/item/1/index.do", upstream_license: "x", ...over });
+    const { ask, asked } = world(() => json({ results: [decision("Quillfeather v. Fabricated Software Inc."), decision("Fabricated Software Inc. v. Canada (Attorney General)", { url_en: "https://example.com/" }), decision("Wimplethorpe v. Unrelated Example Corp"), decision("Fabricated Software Inc. (Wimplethorpe) v. Alberta Wimplethorpe"), decision("Pretend Services Ltd. and Wimplethorpe v. Fabricated Software Inc.")] }));
+    const { call, close } = await connect(outsideServer(ask));
+    const { data, text } = await call("find_court_decisions", { slug: software });
+    expect(data.decisions).toMatchObject([{ parties: ["a party not shown, since the name may be a person's", "Fabricated Software Inc."], court: "Federal Court", date: "2020-01-02", page: expect.stringContaining("fct-cf.gc.ca") }, { parties: ["Fabricated Software Inc.", "Canada (Attorney General)"], page: null }, { parties: ["Fabricated Software Inc.", expect.stringContaining("not shown")] }, { parties: [expect.stringContaining("not shown"), "Fabricated Software Inc."] }]);
+    expect(data.underOtherNames).toBe(1);
+    expect(text).not.toMatch(/Quillfeather|Wimplethorpe|upstream/);
+    expect(asked[0].url.searchParams.get("query")).toBe('"Fabricated Software"');
+    await close();
+  });
+
+  it("reads the date, title and link of a news release, and leaves the rest of the page behind", async () => {
+    const item = (title: string) => `<li><div class="goa-date">September 25, 2025</div><div class="goa-title"><a href="announcements.cfm?xID=ABC-1"  >${title}</a></div><div class="goa-text">Tobias Pennywhisk said so.</div></li>`;
+    const page = (items: string) => new Response(`<html><div id="news-feed"><ul>${items}</ul></div></html>`, { headers: { "content-type": "text/html" } });
+    const news = async (response: Response) => {
+      rmSync(path.join(work, "outside-times.json"), { force: true });
+      const { ask, asked } = world(() => response);
+      const { call, close } = await connect(outsideServer(ask));
+      const answer = await call("find_alberta_news", { slug: software });
+      await close();
+      return { ...answer, asked };
+    };
+    const found = await news(page(item("Investing in software &amp; people") + item("Thanking Tobias Pennywhisk")));
+    expect(found.data.releases).toEqual([{ date: "2025-09-25", title: "Investing in software & people", page: "https://www.alberta.ca/announcements.cfm?xID=ABC-1" }, { date: "2025-09-25", title: "Title not shown, since it may name a person", page: "https://www.alberta.ca/announcements.cfm?xID=ABC-1" }]);
+    expect(found.text).not.toMatch(/Pennywhisk/);
+    expect(found.asked[0].init.headers).toMatchObject({ accept: "text/html" });
+    expect((await news(page(""))).data.releases).toEqual([]);
+    for (const html of ["<html>something else</html>", `<div id="news-feed"><article><a href="announcements.cfm?xID=ABC-9">Laid out in a new way</a></article></div>`]) expect((await news(new Response(html))).text, html).toMatch(/Nothing was found out either way/);
+  });
+
+  it("shows the other side of a case only when all of it is a government or an organisation", () => {
+    const person = (name: string) => /quillfeather/i.test(name);
+    for (const side of ["Canada", "Canada (Attorney General)", "Canada (Citizenship and Immigration)", "Alberta (Minister of Energy)", "The King", "R.", "M.N.R.", "Her Majesty the Queen in Right of Canada", "City of Pretendville", "Pretend Pipelines Ltd.", "Pretend Services, Inc.", "Pretend Union of Pretenders"]) expect(mayShowParty(side, person), side).toBe(true);
+    for (const side of ["Canada (Attorney General) and Fiction", "Alberta Fiction", "Alberta King", "Pretend Ltd. (Fiction)", "Pretend Ltd. c/o Fiction", "Fiction and Pretend Ltd.", "Fiction, Pretend Ltd.", "City of Pretendville and Fiction", "Fiction", "Quillfeather Services Ltd.", ""]) expect(mayShowParty(side, person), side).toBe(false);
+  });
+
+  it("asks for a name without its branch or its other name", () => {
+    expect(["Pretend Care (Red Deer) Ltd.", "Pretend Care o/a Little Pretenders", "Pretend Care Inc. / Soins Pretend Inc.", "Pretend Care"].map(lookedUpAs)).toEqual(Array(4).fill("Pretend Care"));
+    expect(lookedUpAs("Pretend Care (Canada) Inc.")).toBe("Pretend Care Canada");
+    expect(lookedUpAs("Up/Down Community League")).toBe("Up/Down Community League");
+  });
+
+  it("finds a person's name in a title whatever stands beside it", () => {
+    const person = (name: string) => name === "Tobias Pennywhisk";
+    for (const title of ["Minister Tobias Pennywhisk Opens Clinic", "Statement from Premier Tobias Pennywhisk", "Tobias Pennywhisk"]) expect(namesSomeone(title, person), title).toBe(true);
+    for (const title of ["Investing in software", "Pretend Health Services opens"]) expect(namesSomeone(title, person), title).toBe(false);
+  });
+
+  it("an answer it can't read is asked for again, not kept", async () => {
+    let answers = 0;
+    const { ask, asked } = world(() => json((answers += 1) === 1 ? { rows: "in a new form" } : [["timestamp", "original"], ["20240102030405", "https://www.alberta.ca/pretend"]]));
+    const { call, close } = await connect(outsideServer(ask));
+    const copies = () => call("find_old_copies", { url: "https://www.alberta.ca/pretend" });
+    expect((await copies()).text).toMatch(/Nothing was found out either way/);
+    expect((await copies()).data.copies).toHaveLength(1);
+    await copies();
+    expect(asked).toHaveLength(2);
+    await close();
+  });
+
+  it("columns in a new order aren't read as no copies", async () => {
+    const { ask } = world(() => json([["original", "timestamp"], ["https://www.alberta.ca/pretend", "20240102030405"]]));
+    const { call, close } = await connect(outsideServer(ask));
+    expect((await call("find_old_copies", { url: "https://www.alberta.ca/pretend" })).text).toMatch(/Nothing was found out either way/);
     await close();
   });
 

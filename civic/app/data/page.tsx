@@ -17,6 +17,9 @@ const n = (value: number) => value.toLocaleString("en-CA");
 const YEARLY = [
   { prefix: "ab-grants", title: "Alberta grant payments, one file a year" },
   { prefix: "ab-paid", title: "What Alberta departments paid suppliers (the Blue Book), one file a year" },
+  { prefix: "ca-charity-names", title: "Charities' names and towns, one file a year" },
+  { prefix: "ca-charity-money", title: "What each charity took in and spent, one file a year" },
+  { prefix: "ca-charity-gifts", title: "Gifts from one charity to another, one file a year" },
 ];
 
 export default function DataPage() {
@@ -41,6 +44,12 @@ export default function DataPage() {
           <li>{n(q.rows.paid)} lines on what Alberta departments paid suppliers in a year, from the Blue Book</li>
           <li>{n(q.rows.federal)} lines on federal contracts with suppliers in Alberta</li>
           {q.rows.offices > 0 && <li>{n(q.rows.offices)} public offices, held by MLAs, ministers, MPs, some councils and school trustees</li>}
+          {q.registers.nonprofits > 0 && <li>{n(q.registers.nonprofits)} non-profits on Alberta&rsquo;s own list, {n(q.registers.nonprofitsMatched)} of them with the same name as an organisation in the payment records</li>}
+          {q.registers.charities.returns > 0 && (
+            <li>
+              {n(q.registers.charities.returns)} yearly returns from {n(q.registers.charities.alberta + q.registers.charities.matchedElsewhere)} charities, {q.registers.charities.from} to {q.registers.charities.to}, and {n(q.registers.charities.gifts)} gifts with one of them at either end
+            </li>
+          )}
           {q.rows.unreadable > 0 && <li>{n(q.rows.unreadable)} lines had no readable amount, year or date and were left out</li>}
         </ul>
       </section>
@@ -74,6 +83,21 @@ export default function DataPage() {
             {percent(1 - q.kind.organisationsFound, 0)} of organisations when their name gives no clue, and counts them as people.
           </p>
         )}
+      </section>
+
+      <section>
+        <h2 className="text-xl font-semibold">Charities and non-profits</h2>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          <li>Charity figures are what each one typed on its yearly return to the Canada Revenue Agency. We don&rsquo;t correct them, and some hold typing errors. A total left blank is shown as blank, not as zero. Where a year is about a thousand times smaller than the others, we say it looks as if it was written in thousands of dollars.</li>
+          <li>Whether a charity counts as a public body goes by its name, so a few are on the wrong side.</li>
+          <li>A charity has up to six months after its year ends to file, so the newest year is always short some.</li>
+          <li>The agency also publishes the names of every charity&rsquo;s directors. We don&rsquo;t download that file, and we leave street addresses and postal codes behind.</li>
+          <li>
+            Nothing but a name joins these lists to the payment records. When several Alberta charities share one, we go by the town, and join none if that doesn&rsquo;t settle it. A charity from another province is joined only when no other in Canada has its name and its town or name fits. In {n(q.registers.charities.unsettled)} cases a name matched and we joined nothing.
+          </li>
+          <li>{n(q.registers.nonprofitsWithheld)} non-profits are counted but not listed, because the name may be a private person&rsquo;s, such as a society formed to help one family.</li>
+          <li>Alberta&rsquo;s list shows how a non-profit stands today. It gives no date for a change, so &ldquo;closed&rdquo; doesn&rsquo;t mean it was closed when it was paid.</li>
+        </ul>
       </section>
 
       <section>

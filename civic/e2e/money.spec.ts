@@ -20,7 +20,7 @@ test("every screen opens cleanly, fits a phone, and carries the right label", as
   const question = (await page.locator("main li a").first().getAttribute("href"))!;
   for (const width of [1100, 360]) {
     await page.setViewportSize({ width, height: 800 });
-    for (const path of ["/", "/money", "/money/ministry?name=Examples+and+Samples&year=2025", "/money/paid", "/money/paid?year=2025&department=Testing", "/money/search?q=invented", "/org/fabricated-software", "/questions", question, "/evidence", "/say", "/report", "/learn", "/data", "/method"]) {
+    for (const path of ["/", "/money", "/money/ministry?name=Examples+and+Samples&year=2025", "/money/paid", "/money/paid?year=2025&department=Testing", "/money/search?q=invented", "/charities", "/charities?year=2023&public=1", "/charity/000000001RR0001", "/charity/000000005RR0001", "/further", "/further?org=fabricated-software", "/further?charity=000000001RR0001", "/org/fabricated-software", "/questions", question, "/evidence", "/say", "/report", "/check-yourself", "/learn", "/data", "/method"]) {
       const answer = await page.goto(path);
       expect(answer!.status(), path).toBe(200);
       await expect(page.locator("h1"), path).toHaveCount(1);
@@ -33,13 +33,47 @@ test("every screen opens cleanly, fits a phone, and carries the right label", as
 
 test("no amount is cut off by the edge of a phone", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  for (const path of ["/org/invented-learning-society", "/org/faraway-federal", "/org/fabricated-software", "/money", "/money/paid", "/questions?rule=split"]) {
+  for (const path of ["/org/invented-learning-society", "/charities", "/charity/000000001RR0001", "/org/faraway-federal", "/org/fabricated-software", "/money", "/money/paid", "/questions?rule=split"]) {
     await page.goto(path);
     const cut = await page.locator("main").evaluate((main) =>
       [...main.querySelectorAll("td, dd, span")].filter((e) => /^\$[\d,.]+/.test(e.textContent!.trim()) && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth).map((e) => e.textContent),
     );
     expect(cut, path).toEqual([]);
   }
+});
+
+test("from an organisation to where to look next, without sending anything", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto("/org/fabricated-software");
+  await page.getByRole("link", { name: "Look further" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Look further into Fabricated Software Inc.");
+  // The list has "Fabricated Software" without the "Inc.", so it is shown apart and never as the same name.
+  await expect(page.getByTestId("lists-answer")).toContainText("has exactly this name");
+  await expect(page.getByText(/These differ only by an ending/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Offshore Leaks Database" })).toHaveAttribute("href", /search\?q=Fabricated%20Software/);
+  await page.goto("/further?charity=000000001RR0001");
+  await expect(page.getByTestId("lists-answer")).toContainText("None of the");
+  await expect(page.getByText("invented-learning.example").first()).toBeVisible();
+  expect((await page.goto("/further?org=nobody-here"))!.status()).toBe(404);
+  expect(problems.filter((p) => !/404/.test(p))).toEqual([]);
+});
+
+test("from a charity to who funds it, who it gave to, and its payments", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto("/charities");
+  await page.getByRole("link", { name: "Invented Learning Society" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invented Learning Society");
+  await expect(page.getByText("as the giver reported it").first()).toBeVisible();
+  await expect(page.getByText("money went both ways").first()).toBeVisible();
+  await page.getByRole("link", { name: "Invented Learning Society", exact: true }).click();
+  await expect(page).toHaveURL(/\/org\/invented-learning-society$/);
+  await expect(page.getByRole("heading", { name: "What the registers say" })).toBeVisible();
+
+  // One with no payment on record can still be found.
+  await page.goto("/money/search?q=pretend+giving");
+  await page.getByRole("link", { name: "The Pretend Giving Foundation" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("The Pretend Giving Foundation");
+  expect(problems).toEqual([]);
 });
 
 test("from a name to a view to a letter, and the view stays in this browser", async ({ page }) => {
@@ -182,4 +216,24 @@ test("the API labels real records, sends the ordinary reasons with a question, a
   expect((await request.get("/api/v0/money/paid?year=1066")).status()).toBe(404);
   expect((await request.get("/api/v0/money/paid?department=Nowhere")).status()).toBe(404);
   expect((await (await request.get("/api/v0/say")).json()).data.find((r: { id: string }) => r.id === "recall").availability.state).toBe("closed");
+});
+
+test("check yourself: help comes first, and a letter you type is gone when you leave", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Check yourself" }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Check yourself" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText("Is someone following, watching or threatening you?");
+  // a fold opens when a link points into it
+  await expect(page.getByRole("link", { name: "Your free credit reports", exact: true })).toBeHidden();
+  await page.goto("/check-yourself#identity");
+  await expect(page.getByRole("link", { name: "Your free credit reports", exact: true })).toBeVisible();
+  await page.getByText("Letter 2: tell me what you hold about me").click();
+  const letter = page.getByRole("textbox");
+  await expect(letter).toHaveValue(/Privacy Officer, \[company name\]/);
+  await letter.fill("Dear Invented Shop, what do you hold about me?");
+  const kept = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  expect(kept).not.toContain("Invented Shop");
+  await page.reload();
+  await page.getByText("Letter 2: tell me what you hold about me").click();
+  await expect(page.getByRole("textbox")).toHaveValue(/Privacy Officer, \[company name\]/);
 });

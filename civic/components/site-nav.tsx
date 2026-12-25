@@ -4,12 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const LINKS = [
-  { href: "/money", label: "Follow the money", also: ["/org"] },
+  { href: "/money", label: "Follow the money", also: ["/org", "/charities", "/charity"] },
   { href: "/questions", label: "Questions" },
   { href: "/offices", label: "Who held office" },
   { href: "/evidence", label: "Photos and videos" },
   { href: "/say", label: "Have your say" },
   { href: "/report", label: "Report wrongdoing" },
+  { href: "/check-yourself", label: "Check yourself" },
   { href: "/method", label: "How it works", also: ["/data", "/issues", "/sources"] },
 ];
 

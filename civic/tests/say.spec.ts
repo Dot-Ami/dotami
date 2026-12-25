@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { HOW_TO_REPORT, OFFICES, URGENT } from "../lib/say/report.ts";
+import { HOW_TO_REPORT, LOOKED_FOR, OFFICES, URGENT } from "../lib/say/report.ts";
 import { CHECKED_ON, ROUTES, availability, needsRecheck } from "../lib/say/routes.ts";
 import { STAGES } from "../lib/say/learn.ts";
 
@@ -56,6 +56,16 @@ describe("reporting wrongdoing", () => {
   it("tells people not to confront or post", () => {
     expect(HOW_TO_REPORT.join(" ")).toMatch(/Don't confront/);
     expect(HOW_TO_REPORT.join(" ")).toMatch(/Don't post it/);
+  });
+  it("says near the top that Crime Stoppers may not be taking tips, and doesn't promise more secrecy than there is", () => {
+    expect(page.indexOf("CRIME_STOPPERS.text")).toBeLessThan(page.indexOf("HOW_TO_REPORT.map"));
+    expect(URGENT.find((u) => /Trafficking/.test(u.name))!.note).toMatch(/has to report a child/);
+    expect(OFFICES.find((o) => o.id === "tax")!.anonymous).toMatch(/can point to you/);
+  });
+  it("sends a sighting to the police, and prints no name or face", () => {
+    expect(LOOKED_FOR.rules[0]).toMatch(/^Don't approach, follow, photograph or post/);
+    expect(LOOKED_FOR.links.every((l) => l.url.startsWith("https://"))).toBe(true);
+    expect(page).not.toMatch(/<img|<Image/);
   });
   it("says for every office whether you can stay anonymous, and cites it", () => {
     for (const o of OFFICES) {

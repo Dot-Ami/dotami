@@ -12,9 +12,15 @@ you can do about it. It runs on your own computer.
   before sharing. They stay in your browser.
 - **Have your say.** Your MLA, letters to start from, and fifteen ways in, from an email to running for
   office.
+- **Charities and non-profits.** What each Alberta charity reported since 2014: income from governments,
+  spending, and who it gave to and got from. Alberta's non-profit list says how each stands today.
+- **Look further.** From any organisation: a check of Canada's sanctions lists, then links to company
+  registers, courts, offshore leaks, barred suppliers and more, with what each answer doesn't mean.
+- **Check yourself.** See what others can find about you online, take it down, and make companies tell you
+  what they hold. Links and letters: it asks you nothing and keeps nothing.
 - **Who held office.** Look up a name, or find the minister who answered for a department on a day.
-- **Tools for Claude.** Let Claude search all this, and check federal contracts, company families and old
-  copies of official pages: [mcp/README.md](mcp/README.md).
+- **Tools for Claude.** Let Claude search all this, and check federal contracts, company families,
+  offshore companies, court decisions, news releases and old copies of pages: [mcp/README.md](mcp/README.md).
 - **Example issue.** An invented town and an invented factory, to show how to take one decision apart.
 
 > **A pattern is a question for a department. It is never proof that anyone did wrong.** The only people
@@ -34,7 +40,7 @@ npm run build
 npm start            # http://127.0.0.1:3200
 ```
 
-The download takes about half an hour, because the sites ask for a wait between requests. If it stops,
+The download takes about 45 minutes, because the sites ask for a wait between requests. If it stops,
 run it again the same day and it carries on. Without the
 data, or with a file an older version built, the app still runs and shows how to get it.
 
@@ -65,6 +71,7 @@ that each planted pattern is found, that look-alikes aren't, and that no invente
 1. **Home**: search for a town, charity or company you know.
 2. Its page: what it was paid each year, by whom and for what, and which spellings were joined.
 3. **Money**: pick a year and a department. *Suppliers it paid* shows the other half: who sold to them.
+   *Charities* shows where charities' money comes from.
 4. **Questions**: open one. Read the ordinary reasons first, then work through the steps under it.
 5. **Photos and videos**: add a picture. See what the file says about itself, check its shadows against
    the sun, and save a copy with faces covered.

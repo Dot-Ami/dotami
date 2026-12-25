@@ -77,7 +77,9 @@ one record goes quiet, look for the copy someone else had to make.
 | A contract looks small | Its amendments, added up | Built |
 | The contract amount isn't what was paid | The Blue Book, which lists what departments paid each supplier that got $10,000 or more in all | Built, 2021-22 on |
 | The contract was tendered, so it isn't on the sole-source list | The Blue Book again: it lists the payment either way | Built, 2021-22 on |
-| The money went through a charity | Federal charity returns, which list gifts from both ends with a business number | Next |
+| The money went through a charity | Federal charity returns, which list gifts from both ends with a charity number | Built, 2014 to 2025 |
+| The company may be part of something offshore | The Offshore Leaks Database, by company name. Being in it isn't a sign of wrongdoing | Built, as a tool and a link |
+| The website changed | Old copies of the page, by date | Built, as a tool and a link |
 | A row disappears from the government's file | Our dated copy with its fingerprint, compared with the new one | Next |
 | The same firm in another province | One organisation page across provinces | With each province |
 | A request is refused | The review, then what other people's requests on the same subject got | Review built. Shared answers later |

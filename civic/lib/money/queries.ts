@@ -1,12 +1,15 @@
+import type { CharityCounts } from "../../pipeline/charities.ts";
+import { charitiesOf } from "../charities/queries.ts";
 import { KNOWN_ISSUES, NOT_TAKEN_BACK, SOUND_GRANTS } from "./known-issues.ts";
 import { database } from "./db.ts";
-import { nameParts } from "./names.ts";
+import { nameParts, wordsIn } from "./names.ts";
 import { mayBeAPerson } from "./private.ts";
 import { KindModel } from "./recipient-kind.ts";
 import { hiddenPeople, sameMember } from "../roles/hidden.ts";
 import { albertaDay } from "../today.ts";
 import type { ManifestEntry } from "../../pipeline/fetch.ts";
 import { EVERY_DEPARTMENT, type Lead, type Luck, type RuleId } from "./leads.ts";
+import { nonprofitStatus } from "./registers.ts";
 import { questionFor } from "./rules.ts";
 import { ROLE_SOURCES, SOURCES } from "./sources.ts";
 
@@ -35,6 +38,7 @@ export type PaidKind = "organisations" | "pooled" | "people" | "unsure" | "small
 export interface Quality {
   builtOn: string;
   rows: { grants: number; soleSource: number; federal: number; paid: number; duplicates: number; mayRepeat: number; unreadable: number; offices: number };
+  registers: { nonprofits: number; nonprofitsMatched: number; nonprofitsWithheld: number; charities: CharityCounts; listed: number };
   names: { distinct: number; organisations: number; spellings: number; withheld: number };
   grantCents: Record<GrantKind, number>;
   paidCents: Record<PaidKind, number>;
@@ -175,7 +179,7 @@ const ORG_COLUMNS = "o.name, o.slug, CASE WHEN o.person_named THEN NULL ELSE o.c
  * people, and the answer doesn't say which they are.
  */
 export function searchOrganisations(query: string, limit = 40): (Omit<OrgRow, "id" | "person_named" | "maybe_person"> & { also: string | null })[] {
-  const words = query.toUpperCase().replace(/[^A-Z0-9 ]+/gu, " ").split(/\s+/).filter((w) => w.length > 1).slice(0, 6);
+  const words = wordsIn(query);
   if (words.length === 0) return [];
   const match = words.map(() => "UPPER(a.name) LIKE ?").join(" AND ");
   return all(
@@ -183,6 +187,22 @@ export function searchOrganisations(query: string, limit = 40): (Omit<OrgRow, "i
      GROUP BY o.id ORDER BY o.person_named, CASE WHEN o.person_named THEN 0 ELSE (o.grants_cents + MAX(o.sole_cents, o.paid_cents) + o.federal_cents) END DESC, o.name LIMIT ?`,
     ...words.map((w) => `%${w}%`), limit,
   );
+}
+
+/** Lines on Alberta's non-profit list, those still standing first. The status is put into plain words. */
+function nonprofits(where: string, args: Value[], limit: number) {
+  return all<{ name: string; kind: string; status: string; registered: string | null; city: string | null }>(`SELECT name, kind, status, registered, city FROM nonprofit WHERE ${where} ORDER BY status IN ('Active', 'Start', 'Liquid') DESC, registered DESC LIMIT ?`, ...args, limit).map((n) => ({ ...n, ...nonprofitStatus(n.status) }));
+}
+
+/** Non-profits on Alberta's list by words in the name, those still standing first. `slug` when public money put them in our records too. */
+export function searchNonprofits(query: string, limit = 20) {
+  const words = wordsIn(query);
+  if (words.length === 0) return [];
+  return all<{ name: string; kind: string; status: string; registered: string | null; city: string | null; slug: string | null }>(
+    `SELECT n.name, n.kind, n.status, n.registered, n.city, o.slug FROM nonprofit n LEFT JOIN org o ON o.id = n.org_id WHERE ${words.map(() => "UPPER(n.name) LIKE ?").join(" AND ")}
+     ORDER BY n.status IN ('Active', 'Start', 'Liquid') DESC, n.name, n.registered DESC LIMIT ?`,
+    ...words.map((w) => `%${w}%`), limit,
+  ).map((n) => ({ ...n, ...nonprofitStatus(n.status) }));
 }
 
 export function organisation(slug: string) {
@@ -215,6 +235,9 @@ export function organisation(slug: string) {
       org.id,
     ),
     leads: org.person_named ? [] : leadViews("l.org_id = ?", [org.id], "l.rule"),
+    /** Lines on Alberta's non-profit list with exactly this name, open ones first. */
+    nonprofit: nonprofits("org_id = ?", [org.id], 5),
+    charities: charitiesOf(org.id),
   };
 }
 export type Organisation = NonNullable<ReturnType<typeof organisation>>;

@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { build } from "../pipeline/build.ts";
+import { charity, charityIncome, topGifts } from "../lib/charities/queries.ts";
 import * as q from "../lib/money/queries.ts";
 import { EXAMPLES, PERSON_FIRM, TESTING, writeInventedRecords } from "./helpers/invented-records.ts";
 
@@ -65,5 +66,25 @@ describe("a question about a department", () => {
     const found = q.leads({ rule: "urgent-long", buyer: TESTING })[0];
     expect(found.question).toMatch(/^Why did Testing give 5 suppliers urgent contracts/);
     expect(new Set(q.lead(found.id)!.contracts.map((c) => c.vendor)).size).toBe(5);
+  });
+});
+
+describe("charities", () => {
+  it("says what an empty list of gifts means, and doesn't call an unknown nothing", () => {
+    const parish = charity("000000003RR0002")!;
+    expect(parish.returns[0]).toMatchObject({ revenue: null, government: 500_00, inThousands: false });
+    expect(parish.gaveNothing).toMatch(/add up to \$70 .* don’t list who got them/);
+    expect(charity("000000001RR0001")!.gaveNothing).toBeNull();
+    expect(charity("000000005RR0001")!.gotNothing).toMatch(/from an Alberta charity is in these files/); // not from Alberta, so its other gifts aren't here
+  });
+  it("a list sent separately is shown as one, and is never among the largest gifts", () => {
+    expect(charity("000000002RR0001")!.gave.list.map((g) => g.name)).toContainEqual(expect.stringMatching(/sent separately, which isn’t published/));
+    expect(topGifts(2024).map((g) => g.cents)).not.toContain(3_000_00);
+  });
+  it("leaves a return without a total out of the year's total, and counts it", () => {
+    const income = charityIncome(2024, true)!;
+    expect(income).toMatchObject({ noTotal: 1, revenue: 1_040_000_00 });
+    const { federal, provincial, municipal, unsplit, receipted, charities, other } = income;
+    expect(federal + provincial + municipal + unsplit + receipted + charities + other).toBe(income.revenue);
   });
 });

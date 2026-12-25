@@ -106,6 +106,10 @@ as published with a warning. If the rows can't be trusted one by one, organisati
 | Supplier payments | Year, department, organisation, amount |
 | Not named | What went to people, to lines that name nobody, and to names we weren't sure of, by year and department, as sums |
 | Questions | Rule, department, organisation, amounts, and the rows behind it |
+| Non-profits | Name, legal kind, status, registration date and city, from Alberta's list |
+| Charities | Charity number, name, town, kind and the website it gave. Each year's income, spending and property as it reported them |
+| Gifts between charities | Giver, receiver, year and amount. A receiver with no charity number is named only when the name says it is an organisation |
+| Listed | Organisations on Canada's sanctions and terrorist lists. Never joined to our organisations: a name isn't proof |
 | MLAs | Name, riding and public office contacts |
 | Offices | Name, office, dates, riding or ward, and the official page |
 
@@ -149,7 +153,7 @@ mentions patterns, and each office carries its own source and licence. Only GET 
 Two MCP servers that run on the person's computer. Both only read.
 
 - **Records** is a third door on the same queries, with the same notices. It never goes online.
-- **Outside** asks three public sites about an organisation that is already in the records. The list of
+- **Outside** asks six public sites about an organisation that is already in the records. The list of
   sites, each one's pause and the size limit are in `polite.ts`, so nothing Claude says can widen them.
 
 No outside tool takes a person's name. A firm whose name looks like its owner's first and last name, or
@@ -158,8 +162,37 @@ and a surname alone doesn't count. Rows that come back under another name are co
 proprietors. A company in the register whose name may be a person's shows only as a link.
 `get_company_family` follows only companies an answer has already led to. `find_old_copies` sends the
 address of one official page as it is given, and refuses a search or an office holder's full name. Any
-other name in an address would be sent.
+other name in an address would be sent. It also takes a charity's own home page, by charity number: the
+host only, and only if it shares a word or initials with the charity's name.
+One site, the Offshore Leaks Database, takes its question in a form, so that request is a POST. It stores
+nothing there. A court case shows only when our organisation is a party, and the other side is hidden
+unless its name says it is a government or an organisation.
 [mcp/README.md](mcp/README.md) lists every tool, and what we left out.
+
+## Charities and non-profits (`lib/charities/`, `pipeline/charities.ts`)
+
+Alberta's non-profit list and the federal charity returns are joined to the payment records by exact name,
+and a legal ending must agree too: "Pretend Care Ltd." and a society called "Pretend Care" are two bodies.
+A charity from another province joins only if it is the only one in Canada with that name and the town
+agrees, or the name itself says where it is. When two could match, neither is joined.
+A gift goes to the charity whose number was written. With a wrong number, it goes to the only charity of
+that name if the form's province agrees, and the page says it was matched that way. A total left blank on a
+return stays blank: it's never shown as zero. The file that names directors is never downloaded.
+
+Charity income and the province's grants describe some of the same money, so they are never added.
+
+## Look further (`lib/further/`)
+
+`/further` checks a name against Canada's own lists on this computer, then gives links a person opens.
+`places.ts` holds each link with what it answers, what its answer doesn't mean, and its cost. A firm that
+may carry a person's name gets the links without its name in them.
+
+## Check yourself (`lib/yourself/`)
+
+Links and letters for seeing what is online about you and getting it taken down. `steps.ts` holds every
+link with its catch and whether we opened it. A link belongs there only if it works on the person using
+it: their own sign-in, a code to their own inbox, their own device, or a form that takes something down.
+The page has no box that looks anything up, and its letters aren't saved, not even in the browser.
 
 ## Who held office (`lib/roles/`)
 

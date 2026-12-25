@@ -46,7 +46,7 @@ method, are kept in § 6.*
 | M8 | Show what departments paid each supplier, from the Blue Book, by year, department and organisation | Built, 2021-22 on |
 | M9 | Mark contracts that look entered twice, and leave them out of totals and patterns | Built |
 | M10 | Every headline is its own sum, and lists that stop short say what the rest comes to | Built |
-| M11 | Add the non-profit list and charity returns | Next |
+| M11 | Add the non-profit list and charity returns, with gifts seen from both ends, and leave out every director | Built, 2014 to 2025 |
 
 ### Questions
 
@@ -98,6 +98,7 @@ method, are kept in § 6.*
 | S5 | Tell people where a crime goes, and what not to do | Built |
 | S6 | How government and contractors work, in plain words | Built |
 | S7 | One button clears everything the browser kept | Built |
+| S8 | Help a person see what is online about them and get it removed, without asking them anything or looking anyone up | Built, as links and letters |
 
 ### Access
 
@@ -105,7 +106,9 @@ method, are kept in § 6.*
 | --- | --- | --- |
 | A1 | Read-only API over the same queries as the pages | Built |
 | A2 | MCP server over the same queries | Built, for the real records |
-| A3 | MCP tools for federal contracts and grants, company families and old copies of official pages, by organisation only | Built. Old copies tested on invented answers only |
+| A3 | MCP tools for federal contracts and grants, company families, offshore companies, court decisions, news releases and old copies of pages, by organisation only | Built. Old copies tested on invented answers only |
+| A4 | For any organisation, say where to look next: registers, courts, lists and leaks, each with what its answer doesn't mean | Built, as links |
+| A5 | Check a name against Canada's sanctions and terrorist lists on this computer, and never call a shared name a match | Built |
 
 ## 5. Rules that don't bend
 

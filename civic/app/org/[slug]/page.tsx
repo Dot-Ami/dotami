@@ -7,6 +7,8 @@ import { Caution } from "@/components/caution";
 import { ContractTable } from "@/components/contract-table";
 import { OpinionBox } from "@/components/opinion-box";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
+import { BY_NAME_ONLY, IN_THOUSANDS, WHY_THEY_DIFFER } from "@/lib/charities/words";
+import { formatDate } from "@/lib/dates";
 import { isBuilt, organisation, paidYears, yearLabel } from "@/lib/money/queries";
 import { RULES, dollars } from "@/lib/money/rules";
 import { mlaLetter } from "@/lib/say/letters";
@@ -78,6 +80,15 @@ export default async function OrganisationPage({ params }: Params) {
           </ul>
         </section>
       )}
+
+      {(org.nonprofit.length > 0 || org.charities.length > 0) && <Registers org={org} />}
+
+      <p className="rounded border border-line bg-card p-4">
+        <Link href={`/further?org=${org.slug}`} className="font-semibold">
+          Look further
+        </Link>
+        <span className="block text-sm">Court decisions, company records, offshore leaks, barred suppliers, sanctions and its website: where to check each, and what the answer doesn&rsquo;t mean.</span>
+      </p>
 
       {org.perYear.some((y) => y.grants !== 0) && (
         <section>
@@ -209,6 +220,42 @@ export default async function OrganisationPage({ params }: Params) {
         )}
       </section>
     </div>
+  );
+}
+
+/** What the province's list of non-profits and the federal charity files say about a body with this name. */
+function Registers({ org }: { org: NonNullable<ReturnType<typeof organisation>> }) {
+  const closed = org.nonprofit.length > 0 && org.nonprofit.every((n) => n.stands === false);
+  return (
+    <section>
+      <h2 className="text-xl font-semibold">What the registers say</h2>
+      <ul className="mt-2 list-disc space-y-1 pl-5">
+        {org.nonprofit.map((n, i) => (
+          <li key={i}>
+            {n.name.toUpperCase() !== org.name.toUpperCase() && `${n.name}: `}
+            {n.kind}
+            {n.registered && `, registered ${formatDate(n.registered)}`}
+            {n.city && `, address in ${n.city}`}. Today: {n.says}.
+          </li>
+        ))}
+        {org.charities.map((c) => (
+          <li key={c.bn}>
+            {c.kind}, number {c.bn}.{" "}
+            {c.latest && (
+              <>
+                In its year to {formatDate(c.latest.ended)} {c.latest.revenue === null ? `it left its total blank, and reported ${dollars(c.latest.government)} from governments` : `it said it took in ${dollars(c.latest.revenue)}, of which ${dollars(c.latest.government)} from governments`}.{c.latest.inThousands && ` ${IN_THOUSANDS}`}{" "}
+              </>
+            )}
+            <Link href={`/charity/${c.bn}`}>{c.name === org.name ? "Its years and gifts" : `${c.name}: its years and gifts`}</Link>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-sm text-muted">
+        {BY_NAME_ONLY}
+        {closed && " The list doesn’t say when a body closed, so this doesn’t show it was closed when it was paid. It may also have carried on under another law or name."}
+        {org.charities.length > 0 && ` ${WHY_THEY_DIFFER}`}
+      </p>
+    </section>
   );
 }
 

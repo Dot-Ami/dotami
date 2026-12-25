@@ -52,6 +52,46 @@ open.alberta.ca that is closed to programs, and a few to open.canada.ca less tha
 stopped once the rules were read. The tools keep both rules: they can't ask open.alberta.ca anything, and
 two copies running at once share the 20-second wait.
 
+## Charities, and tools for looking into organisations (checked 2026-12-25)
+
+Five AI researchers looked, and five others tried to prove them wrong.
+
+| Finding | What we do |
+| --- | --- |
+| Alberta's non-profit list and the charity returns are under open licences | Loaded, without the file of directors |
+| Charities often type the wrong number, or none, for who they gave to | Matched to the only charity with that name, if the form's province agrees, and the page says so. Otherwise the typed name shows only when it says it is an organisation |
+| Canada's sanctions regulations are open files, but they mix people and organisations | Only lists headed "Entities", and the terrorist list. On 25 December 2026 none had the same name as an organisation in our records. One agreed but for "Ltd.", which can mean two separate companies |
+| The Offshore Leaks Database lets programs look up names. Another project found many near matches wrong | Companies only, exact names only, with its own disclaimer. The rest are counted, not shown |
+| A2AJ gives federal court decisions. Some Federal Court cases name refugees, and the courts ask that decisions not be put where search engines list them | Six courts, only cases our organisation is in, other parties hidden unless they are organisations. In the tool for Claude, not on a page |
+| Alberta's news search stops at 100, and mostly searches titles and summaries | Said with every answer |
+| The .ca registry, CanLII, SEDAR+ and Canada's Business Registries bar programs, or seem to | Links a person opens |
+| canada.ca never answered our program, so the list of barred suppliers can't be read by one | A link |
+| A federal page says its list of barred suppliers takes names off when the time is up | Said beside the link |
+| 17 packages and 5 projects by other people read and scanned | None connected: [mcp/README.md](mcp/README.md) |
+
+**Not read by us:** the terms of CanLII, SEDAR+, the World Bank, the Competition Bureau and the other
+linked sites. What we say about them comes from search results. Open each before relying on it.
+
+**A ruling to have a lawyer read before launch:** on December 4, 2026 Alberta's Court of Appeal is reported
+to have dismissed Clearview AI's appeal (2026 ABCA 400). If so, finding a face or a name online doesn't
+make it free to collect. We saw this in search results only.
+
+## Checking yourself (checked 2026-12-25)
+
+Four AI researchers looked, and four others tried to prove them wrong.
+
+| Finding | What we do |
+| --- | --- |
+| Alberta's privacy law and the federal one let you ask a company what it holds, and take back consent. Neither gives a general right to be deleted | Three letters that claim only what the acts say. No lawyer has read them |
+| Closing an account or taking a page down can warn a stalker and destroy proof | Said first on the page, with the number for help |
+| We found no reliable source saying a username, email or face search shows up a false passport. The passport office compares photos, and border officers and police check fingerprints | Not offered as a way to find anyone |
+| The Epstein network was documented by victims, reporters reading old files, and courts and regulators who could demand bank, company and flight records | The part a citizen can copy is following organisations, which is what this tool does |
+| Google's dark web report and Mozilla's paid removal service have closed | Left out |
+
+**Not opened by us:** most of the linked pages, because this computer's network blocks them. The page says
+how many we opened. Someone has to open every link, and each number, before anyone else uses it. The two
+privacy acts were read in the A2AJ law database, because Alberta's own law site was down.
+
 ## Problems in the government's files
 
 | File | Problem | What we do |
@@ -94,11 +134,10 @@ two copies running at once share the 20-second wait.
 | Data | What it adds | Watch for |
 | --- | --- | --- |
 | Blue Book, 2016-17 to 2020-21 | Five more years of supplier payments. 2021-22 on is loaded | The 2020-21 files overlap |
-| Alberta Non-Profit Listing | Legal type, status and city for about 70,500 bodies | "Struck" today doesn't mean struck when it was paid |
-| Federal charity returns | Business numbers, and gifts seen from both ends | One file names directors. Don't load it |
 | Lobbyist registry | Who talks to which department | We found no open licence. Link only |
-| Federal corporations list | Status and number of federal companies | It doesn't say who owns them, and we couldn't confirm its columns |
-| OpenSanctions | Sanctions and ownership | Its data licence hasn't been read, and it covers people. Companies only, if ever |
+| Federal corporations files | Status, number and business number of about 1.6 million federal companies, updated daily, under the federal open licence | They don't say who owns a company or name its directors. The host isn't allowed here yet. Join on the business number first |
+| CCAA list | Companies given protection from creditors since 2009 | We read only the page about it. Linked for now |
+| OpenSanctions | Sanctions and barred companies from many countries | Non-commercial licence (CC BY-NC 4.0), and it covers people. Companies only, if ever |
 | Elections Alberta donations | Organisations' donations, allowed until 2015 and again since July 4, 2025 | Non-commercial terms, and the lists name people. Link only |
 | Voter lists | Nothing we need | Never. Misuse can mean a fine of up to $1 million or prison |
 

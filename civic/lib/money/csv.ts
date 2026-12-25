@@ -1,4 +1,5 @@
-import { createReadStream, openSync, readSync, closeSync } from "node:fs";
+import { createReadStream, openSync, readFileSync, readSync, closeSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 
 /**
  * Reads a CSV file one record at a time, so a 30 MB disclosure file never sits in memory whole.
@@ -44,6 +45,26 @@ export async function* readCsv(path: string): AsyncGenerator<Row> {
   for await (const chunk of createReadStream(path)) yield* emit(parser.push(decoder.decode(chunk as Buffer, { stream: true })));
   yield* emit(parser.push(decoder.decode()));
   yield* emit(parser.end());
+}
+
+/** The same for a file kept compressed. The charity files are 40 MB at most, so each is read whole. */
+export function* readCsvGz(path: string): Generator<Row> {
+  const bytes = gunzipSync(readFileSync(path));
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    text = new TextDecoder("windows-1252").decode(bytes);
+  }
+  const parser = new CsvParser();
+  let header: string[] | null = null;
+  for (let at = 0; at <= text.length; at += 1 << 16) {
+    const records = at + (1 << 16) > text.length ? [...parser.push(text.slice(at)), ...parser.end()] : parser.push(text.slice(at, at + (1 << 16)));
+    for (const record of records) {
+      if (!header) header = record.map((name) => name.trim());
+      else if (record.length > 1) yield Object.fromEntries(header.map((name, i) => [name, record[i] ?? ""]));
+    }
+  }
 }
 
 /** The state machine behind readCsv, fed in pieces of any size (a quote or line break may straddle two). */

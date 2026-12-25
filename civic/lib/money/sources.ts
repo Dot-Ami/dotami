@@ -1,3 +1,6 @@
+import { CHARITY_SOURCES } from "../charities/files.ts";
+import { LIST_SOURCES } from "../further/lists.ts";
+
 /**
  * Every file the Alberta data is built from: where it comes from, under what licence, and what it
  * leaves out. The data page and every number on screen point back here. `wait` is the pause asked
@@ -122,6 +125,20 @@ export const SOURCES: DataSource[] = [
     covers: "Federal contracts where the record gives the vendor an Alberta postal code.",
     leavesOut: "Records with no postal code: about two thirds of the federal file, mostly older ones. An Alberta vendor's early federal contracts are often missing.",
     wait: 20,
+  },
+  ...CHARITY_SOURCES,
+  ...LIST_SOURCES,
+  {
+    id: "ab-nonprofits",
+    title: "Alberta Non-Profit Listing",
+    publisher: "Government of Alberta, Service Alberta and Red Tape Reduction",
+    page: "https://open.alberta.ca/opendata/alberta-non-profit-listing",
+    url: "https://open.alberta.ca/dataset/bcc15e72-fe46-4215-8de0-33951662465e/resource/48fee3cc-6a25-452e-be65-11bd05cc00ab/download/non_profit_name_list_for_open_data_portal.xlsx",
+    file: "ab-nonprofits.xlsx",
+    ...OGL_AB,
+    covers: "Societies, non-profit companies, and religious and agricultural societies registered in Alberta, open and closed: the kind, the status and the day each was registered.",
+    leavesOut: "Money, directors, a registration number, and the day a status changed. Many older lines have lost their town, and the province says some have typing errors.",
+    wait: 11,
   },
   {
     id: "ab-mlas",
