@@ -137,8 +137,12 @@ The browser policy lets pages show `blob:` pictures and video. It still blocks s
 ## API (read-only, v0)
 
 `GET /api/v0` lists every operation. The real-record ones search organisations, open one, show
-what departments paid suppliers, list the questions, open one, and list the ways to have a say. Each answer says it holds real records, gives the
-licence, and repeats that a pattern isn't a finding. Only GET exists.
+what departments paid suppliers, list the questions, open one, and list the ways to have a say. Each
+answer says it holds real records, gives the licence, and repeats that a pattern isn't a finding.
+
+Two more answer who held an office: by name, and by department and day. Their notice is a different
+one: holding an office isn't a sign of anything wrong, and two people can share a name. It never
+mentions patterns, and each office carries its own source and licence. Only GET exists.
 
 ## Tools for Claude (`mcp/`)
 
@@ -148,19 +152,33 @@ Two MCP servers that run on the person's computer. Both only read.
 - **Outside** asks three public sites about an organisation that is already in the records. The list of
   sites, each one's pause and the size limit are in `polite.ts`, so nothing Claude says can widen them.
 
-No outside tool takes a person's name. Rows that come back under another name are counted and dropped,
-and so are sole proprietors. [mcp/README.md](mcp/README.md) lists every tool, and what we left out.
+No outside tool takes a person's name. A firm whose name looks like its owner's first and last name, or
+that is one professional's own corporation, isn't looked up, whatever its size. The test can miss one,
+and a surname alone doesn't count. Rows that come back under another name are counted and dropped, and so are sole
+proprietors. A company in the register whose name may be a person's shows only as a link.
+`get_company_family` follows only companies an answer has already led to. `find_old_copies` sends the
+address of one official page as it is given, and refuses a search or an office holder's full name. Any
+other name in an address would be sent.
+[mcp/README.md](mcp/README.md) lists every tool, and what we left out.
 
 ## Who held office (`lib/roles/`)
 
-The one place people are named. `rules.ts` decides who belongs: MLAs, ministers and Assembly officers
+Apart from the MLA list on *Have your say*, the one place people are named. `rules.ts` decides who belongs: MLAs, ministers and Assembly officers
 who held the office since April 2014, and current MPs, trustees and members of some councils. The reader
 (`read.ts`) takes the name, office, dates, riding and link from the Assembly's pages, and stops if a
-page's tables aren't the ones it knows. Everything else on the page is dropped before it is saved.
+page's tables aren't the ones it knows or a list names nobody. The list already here is then kept.
+Everything else on the page is dropped before it is saved.
 
-- Both a first and a last name are needed, and ten people at most come back.
+- A last name and at least the first letter of a first name are needed, and ten people at most come back.
+- *Who was the minister?* answers only for days the list covers. A post that merely sounds like the
+  department is marked as similar, and an associate minister never counts as the department's own. When
+  the post stood empty that day, for a few weeks between two ministers, it says that instead.
 - Lists aren't joined, because two people can share a name.
-- Someone can be taken off by adding their record's code to `data/hidden-people.txt`. It works at once.
+- Someone can be taken off by adding their record's code to `data/hidden-people.txt`. It works at once,
+  on the page, the API, the tools and the MLA list. The next build keeps their posts without the name,
+  so the tool can say a post was held without offering the next best match in their place. It also keeps
+  a one-way check of the name, so an address that holds it still isn't sent anywhere. The page says when
+  a line hides nobody.
 - A list that didn't download is named as missing wherever the search says what it covers.
 
 ## Safety
@@ -169,7 +187,7 @@ page's tables aren't the ones it knows. Everything else on the page is dropped b
 | --- | --- |
 | A web page on another site reads this app | Host check in `middleware.ts`: only this computer's own name is answered |
 | Text in a government file carries code | React escapes it. A content policy with a fresh key per page blocks any other script |
-| The app sends something out | The content policy allows connections only to itself. A test reads the code and fails on anything that sends, even a `mailto:` link. Only the download and the outside MCP server go online, to fixed lists of sites |
+| The app sends something out | The content policy allows connections only to itself. A test reads the app's code and fails on a request to anywhere but its own API, a library that opens a connection, a package not on its short list, or a `mailto:` link. It reads text, so it can miss something hidden on purpose. Only the download and the outside MCP server go online, to fixed lists of sites |
 | Notes leak | They live only in browser storage, never in a request |
 | Someone writes an accusation or an address in a real letter or case note | A content check warns and links the reporting page. It doesn't block: they are the person's own words, and nothing is sent. In the invented example's shared workspace it refuses. It is a pattern check, so it can miss things |
 | Someone uses the office search to go after a person | Offices only: no address, phone, family or photo. No search by part of a name, no list to browse, and no person's name beside a question |

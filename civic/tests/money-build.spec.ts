@@ -76,7 +76,7 @@ describe("the money adds up", () => {
     for (const { a, b } of pairs) expect(all("SELECT 1 FROM maybe_same WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", a, b, b, a).length, `${a} and ${b}`).toBe(1);
   });
   it("a federal contract counts once at its latest value, however the supplier is spelled, and a price list not at all", () => {
-    expect(all("SELECT cents, original_cents o, amendments a FROM federal ORDER BY cents DESC")).toMatchObject([{ cents: 150_000_00, o: 100_000_00, a: 1 }, { cents: 35_000_00, o: 20_000_00, a: 1 }]);
+    expect(all("SELECT cents, original_cents o, amendments a FROM federal ORDER BY cents DESC")).toMatchObject([{ cents: 150_000_00, o: 100_000_00, a: 1 }, { cents: 35_000_00, o: 20_000_00, a: 1 }, { cents: 20_000_00, a: 0 }, { cents: 20_000_00, a: 0 }]); // the last two were paid by card in two quarters
   });
   it("every dollar paid to suppliers is kept, once, whoever got it", () => {
     const file = PAYMENTS.reduce((sum, [, amount]) => sum + Math.round(amount * 100), 0);
@@ -141,7 +141,7 @@ describe("patterns", () => {
 it("keeps public contacts for each riding, reading past the lines above the heading", () => {
   // The second phone column is the office in the riding. When it is blank, the Legislature office stands in.
   expect(all("SELECT riding, name, email, phone FROM mla ORDER BY riding")).toEqual([
-    { riding: "Nowhere-East (invented)", name: "Imaginary Member", email: "nowhere.east@example.invalid", phone: "555-0199" },
+    { riding: "Nowhere-East (invented)", name: "Wilhelmina Fictionworth", email: "nowhere.east@example.invalid", phone: "555-0199" },
     { riding: "Nowhere-West (invented)", name: "Fictional Member", email: "nowhere.west@example.invalid", phone: "555-0101" },
   ]);
 });

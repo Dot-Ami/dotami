@@ -12,7 +12,8 @@ import { KindModel, PEOPLE_PROGRAM, hasLegalForm, saysOrganisation, seeded, shuf
 import { byChance, findLeads, type Contract } from "../lib/money/leads.ts";
 import { ROLE_SOURCES, SOURCES } from "../lib/money/sources.ts";
 import { readXlsx } from "../lib/money/xlsx.ts";
-import { hiddenPeople } from "../lib/roles/queries.ts";
+import { hiddenPeople, nameChecks, sameMember } from "../lib/roles/hidden.ts";
+import { albertaDay } from "../lib/today.ts";
 import { mayShow, type Role } from "../lib/roles/rules.ts";
 
 /**
@@ -149,7 +150,7 @@ export function followsOn(number: string, others: ReadonlySet<string>): boolean 
   return parent !== undefined && /\d{3}/.test(parent) && others.has(parent);
 }
 
-export async function build({ raw, out, today = new Date().toISOString().slice(0, 10), log = console.log as (line: string) => void }: { raw: string; out: string; today?: string; log?: (line: string) => void }) {
+export async function build({ raw, out, today = albertaDay(new Date()), log = console.log as (line: string) => void }: { raw: string; out: string; today?: string; log?: (line: string) => void }) {
   const file = (id: string) => path.join(raw, SOURCES.find((s) => s.id === id)!.file);
   const grantFiles = SOURCES.filter((s) => s.id.startsWith("ab-grants")).map((s) => ({ id: s.id, path: path.join(raw, s.file) })).filter((f) => existsSync(f.path));
   const soleFile = file("ab-sole-source");
@@ -277,7 +278,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   db.exec("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;");
   db.exec(SCHEMA);
   db.exec("BEGIN");
-  const insertOrg = db.prepare("INSERT INTO org (id, name, slug, city, public_body, person_named) VALUES (?, ?, ?, ?, ?, ?)");
+  const insertOrg = db.prepare("INSERT INTO org (id, name, slug, city, public_body, person_named, maybe_person) VALUES (?, ?, ?, ?, ?, ?, ?)");
   const insertAlias = db.prepare("INSERT INTO alias (org_id, name, score, records) VALUES (?, ?, ?, ?)");
   const slugs = new Set<string>();
   ranked.forEach(([leader, members], position) => {
@@ -296,9 +297,11 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     let slug = nameParts(name).key.toLowerCase().replace(/ /g, "-").slice(0, 70) || "organisation";
     if (slugs.has(slug)) slug = `${slug}-${id}`;
     slugs.add(slug);
-    const personNamed = members.some((i) => oneProfessional(spellings[i].raw)) || (size(members) < SMALL_BUSINESS && members.some((i) => carriesPersonsName(spellings[i].raw, judge)));
+    const publicBody = members.some((i) => GOVERNMENT.test(spellings[i].raw.toUpperCase())) ? 2 : Number(members.some((i) => isPublicBody(spellings[i].raw)));
+    const carriesName = members.some((i) => carriesPersonsName(spellings[i].raw, judge));
+    const personNamed = members.some((i) => oneProfessional(spellings[i].raw)) || (size(members) < SMALL_BUSINESS && carriesName);
     if (!personNamed && size(members) < SMALL_BUSINESS) smallAndNamed.set(id, name);
-    insertOrg.run(id, name, slug, city ? ministryName(city) : null, members.some((i) => GOVERNMENT.test(spellings[i].raw.toUpperCase())) ? 2 : Number(members.some((i) => isPublicBody(spellings[i].raw))), Number(personNamed));
+    insertOrg.run(id, name, slug, city ? ministryName(city) : null, publicBody, Number(personNamed), Number(personNamed || (carriesName && !publicBody)));
     const written = new Map<string, { score: number; records: number }>();
     for (const i of members) {
       orgOf.set(spellingKeys[i], id);
@@ -448,7 +451,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   // Now that spellings are joined, one contract reported under two of them is still one contract.
   const federalOnce = new Map<string, ReturnType<typeof latestFederal>[number]>();
   latestFederal(federal).forEach((contract, i) => {
-    const id = contract.row.procurement_id ? `${contract.row.owner_org}|${contract.row.procurement_id}|${orgOf.get(nameKey(contract.row.vendor_name)) ?? nameKey(contract.row.vendor_name)}` : `row${i}`;
+    const id = federalId(contract.row, String(orgOf.get(nameKey(contract.row.vendor_name)) ?? nameKey(contract.row.vendor_name))) ?? `row${i}`;
     const before = federalOnce.get(id);
     if (!before || replaces(contract.row, before.row)) federalOnce.set(id, { ...contract, amendments: Math.max(contract.amendments, before?.amendments ?? 0) });
   });
@@ -456,6 +459,14 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     const orgId = orgOf.get(nameKey(row.vendor_name)) ?? null;
     insertFederal.run(i + 1, orgId, clean(row.procurement_id) || null, clean(row.owner_org_title).split("|")[0].trim(), isoDate(row.contract_date), value, cents(row.original_value ?? ""), amendments, orgId ? storedDescription(clean(row.description_en), "", judge) : null, clean(row.solicitation_procedure) || null, /^\d+$/.test(row.number_of_bids ?? "") ? Number(row.number_of_bids) : null);
   });
+
+  // Someone hidden keeps their posts here without their name, so "who was the minister?" can say that
+  // a post existed without offering the next closest person. Their place in the MLA list is blank too.
+  const hiddenCodes = hiddenPeople();
+  const officeFiles = ROLE_SOURCES.map((source) => ({ source, from: path.join(raw, source.file) })).filter(({ from }) => existsSync(from)).map(({ source, from }) => ({ source, roles: JSON.parse(readFileSync(from, "utf8")) as Role[] }));
+  const hiddenRoles = officeFiles.flatMap(({ roles }) => roles.filter((r) => hiddenCodes.has(r.person)));
+  const strays = [...hiddenCodes].filter((code) => !hiddenRoles.some((r) => r.person === code));
+  if (strays.length) log(`data/hidden-people.txt: these codes match nobody now. A list may have changed how it spells a name, so look the person up again: ${strays.join(", ")}`);
 
   const mlaFile = file("ab-mlas");
   if (existsSync(mlaFile)) {
@@ -469,7 +480,10 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
       // The first is the Legislature office, blank for nearly everyone; the second is the office in the riding.
       const phone = clean(r[records[heading].lastIndexOf("Phone Number")]) || clean(r[at("Phone Number")]) || null;
       const field = (name: string) => clean(r[at(name)]) || null;
-      if (field("Constituency Name") && field("MLA Last Name")) insert.run(field("Constituency Name"), `${field("MLA First Name")} ${field("MLA Last Name")}`, field("MLA Title"), field("Caucus"), field("Email"), phone);
+      const [riding, name] = [field("Constituency Name"), `${field("MLA First Name")} ${field("MLA Last Name")}`];
+      if (!riding || !field("MLA Last Name")) continue;
+      if (hiddenRoles.some((h) => sameMember(h, { name, riding }))) insert.run(riding, "", null, null, null, null);
+      else insert.run(riding, name, field("MLA Title"), field("Caucus"), field("Email"), phone);
     }
   }
 
@@ -477,14 +491,13 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
   const manifestFile = path.join(raw, "..", "manifest.json");
   const manifest = existsSync(manifestFile) ? (JSON.parse(readFileSync(manifestFile, "utf8")) as Record<string, { fetchedAt: string }>) : {};
   const insertRole = db.prepare("INSERT INTO role VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  const hidden = hiddenPeople();
-  for (const source of ROLE_SOURCES) {
-    const from = path.join(raw, source.file);
-    if (!existsSync(from)) continue;
-    const readOn = manifest[source.id]?.fetchedAt.slice(0, 10) ?? today;
-    for (const r of JSON.parse(readFileSync(from, "utf8")) as Role[]) {
-      if (hidden.has(r.person) || !mayShow(r, readOn, today)) continue;
-      insertRole.run(r.person, r.source, r.given, r.surname, r.office, r.body, r.place, r.kind, r.start, r.startIs, r.end, r.endIs, r.url, readOn);
+  const hiddenNames = new Set(officeFiles.flatMap(({ roles }) => roles.filter((r) => hiddenCodes.has(r.person)).flatMap(nameChecks)));
+  db.prepare("INSERT INTO meta VALUES ('hidden-names', ?)").run(JSON.stringify([...hiddenNames])); // so an address that holds one still isn't sent anywhere
+  for (const { source, roles } of officeFiles) {
+    const readOn = manifest[source.id] ? albertaDay(new Date(manifest[source.id].fetchedAt)) : today;
+    for (const r of roles) {
+      if (hiddenCodes.has(r.person)) insertRole.run(r.person, r.source, "", "", r.office, r.body, null, r.kind, r.start, r.startIs, r.end, r.endIs, "", readOn);
+      else if (mayShow(r, readOn, today)) insertRole.run(r.person, r.source, r.given, r.surname, r.office, r.body, r.place, r.kind, r.start, r.startIs, r.end, r.endIs, r.url, readOn);
     }
   }
 
@@ -523,6 +536,7 @@ export async function build({ raw, out, today = new Date().toISOString().slice(0
     leads: Object.fromEntries([...new Set(leads.map((l) => l.rule))].map((rule) => [rule, leads.filter((l) => l.rule === rule).length])),
   };
   db.prepare("INSERT INTO meta VALUES ('quality', ?)").run(JSON.stringify(quality));
+  if (model) db.prepare("INSERT INTO meta VALUES ('kind-model', ?)").run(model.toText()); // for names in other registers: mayBeAPerson in lib/money/private.ts
   if (existsSync(manifestFile)) db.prepare("INSERT INTO meta VALUES ('manifest', ?)").run(readFileSync(manifestFile, "utf8"));
   db.exec("COMMIT");
   db.exec("ANALYZE; VACUUM;");
@@ -579,6 +593,11 @@ function replaces(next: Row, before: Row): boolean {
   return a === b ? !(before.instrument_type === "A" && next.instrument_type === "C") : a > b;
 }
 
+/** One contract paid by purchase card is reported each quarter with that quarter's money, and nothing but this note says so. Seen in 19 rows under one number, checked 2026-12-25. */
+const BY_CARD = /\bacquisition card transaction/i;
+/** What makes two rows reports of one contract: the department, its number for it and the supplier. Null when the file gives no number. */
+const federalId = (row: Row, supplier: string): string | null => (row.procurement_id ? [row.owner_org, row.procurement_id, supplier, ...(BY_CARD.test(row.comments_en ?? "") ? [row.contract_date] : [])].join("|") : null);
+
 /**
  * One line per federal contract. The government reports a contract again each time it is amended,
  * with the new running total, so adding the lines up would count the same money several times.
@@ -589,7 +608,7 @@ export function latestFederal(rows: Row[]): { row: Row; cents: number; amendment
     if (row.instrument_type === "SOSA") return; // a standing offer is a price list, not money spent
     const value = cents(row.contract_value ?? "");
     if (value === null) return;
-    const key = row.procurement_id ? `${row.owner_org}|${row.procurement_id}|${nameKey(row.vendor_name)}` : `row${i}`;
+    const key = federalId(row, nameKey(row.vendor_name)) ?? `row${i}`;
     const amendment = row.instrument_type === "A" ? 1 : 0;
     const before = contracts.get(key);
     if (!before) contracts.set(key, { row, cents: value, amendments: amendment });

@@ -6,6 +6,7 @@ import { formatDate } from "@/lib/dates";
 import { KNOWN_ISSUES } from "@/lib/money/known-issues";
 import { isBuilt, quality, sources, yearLabel } from "@/lib/money/queries";
 import { dollars } from "@/lib/money/rules";
+import { albertaDay } from "@/lib/today";
 
 export const metadata: Metadata = { title: "Where the numbers come from" };
 
@@ -62,7 +63,7 @@ export default function DataPage() {
           names were dropped. Their payments still count in the totals: {dollars(q.grantCents.people)} in grants and {dollars(q.paidCents.people)} to suppliers. A name paid $100,000 or more that we couldn&rsquo;t place isn&rsquo;t shown either, but it is counted apart, as &ldquo;couldn&rsquo;t place&rdquo;: {dollars(q.grantCents.unsure)} in grants and {dollars(q.paidCents.unsure)} to suppliers.
         </p>
         <p className="mt-1">
-          The one place people are named is <Link href="/offices">Who held office</Link>: those who hold, or held since April 2014, an office on an official list. From those pages we keep the name, office, dates, riding or ward, and link. Everything else on them is dropped before anything is saved.
+          People are named in two places: your MLA on <Link href="/say">Have your say</Link>, and <Link href="/offices">Who held office</Link>, for those who hold, or held since April 2014, an office on an official list. For your MLA we also keep the party, public email and office phone, and the Assembly&rsquo;s contact file is saved as it came. From the pages behind Who held office we keep only the name, office, dates, riding or ward, and link. Everything else on those is dropped before anything is saved.
         </p>
         <p className="mt-1">
           A firm that carries its owner&rsquo;s name is still a firm, so you can look it up. But we leave its name out of questions and ranked lists when it is small, or one professional&rsquo;s own corporation. That test can also catch a firm nobody&rsquo;s name is in.
@@ -107,7 +108,7 @@ export default function DataPage() {
               <span className="block text-sm">Leaves out: {s.leavesOut}</span>
               <span className="block break-all text-sm text-muted">
                 <a href={s.licenceUrl}>{s.licence}</a>
-                {s.fetched ? ` · Downloaded ${formatDate(s.fetched.fetchedAt.slice(0, 10))} · SHA-256 ${s.fetched.sha256.slice(0, 16)}…` : " · Not on this computer"}
+                {s.fetched ? ` · Downloaded ${formatDate(albertaDay(new Date(s.fetched.fetchedAt)))} · SHA-256 ${s.fetched.sha256.slice(0, 16)}…` : " · Not on this computer"}
               </span>
             </li>
           ))}
@@ -127,7 +128,7 @@ export default function DataPage() {
                 <ul className="mt-1 list-disc break-all pl-5">
                   {yearly.map((s) => (
                     <li key={s.id}>
-                      <a href={s.page}>{s.title}</a> <span className="text-muted">{s.fetched ? `downloaded ${formatDate(s.fetched.fetchedAt.slice(0, 10))}, SHA-256 ${s.fetched.sha256}` : "not on this computer"}</span>
+                      <a href={s.page}>{s.title}</a> <span className="text-muted">{s.fetched ? `downloaded ${formatDate(albertaDay(new Date(s.fetched.fetchedAt)))}, SHA-256 ${s.fetched.sha256}` : "not on this computer"}</span>
                     </li>
                   ))}
                 </ul>

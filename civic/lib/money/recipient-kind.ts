@@ -53,7 +53,9 @@ export function saysOrganisation(raw: string): boolean {
 }
 
 const JOINERS = new Set(["AND", "THE", "OF", "ASSOCIATE", "ASSOCIATES", "DR", "MR", "MRS", "MS", "SON", "SONS", "DAUGHTERS", "PROFESSIONAL", "PROF", "PC", "CO", "COMPANY",
-  "COMMUNICATIONS", "COMMUNICATION", "DESIGN", "DESIGNS", "PUBLIC", "RELATIONS", "PHOTOGRAPHY", "ELECTRIC", "ELECTRICAL", "PSYCHOLOGY", "PSYCHOLOGICAL", "PSYCHOLOGIST", "THERAPY", "COACHING", "TRAINING", "RESEARCH", "WRITING", "EDITING", "INTERIORS", "LANDSCAPING", "WELDING", "PAINTING", "MUSIC", "ART", "ARTS"]);
+  "COMMUNICATIONS", "COMMUNICATION", "DESIGN", "DESIGNS", "PUBLIC", "RELATIONS", "PHOTOGRAPHY", "ELECTRIC", "ELECTRICAL", "PSYCHOLOGY", "PSYCHOLOGICAL", "PSYCHOLOGIST", "THERAPY", "COACHING", "TRAINING", "RESEARCH", "WRITING", "EDITING", "INTERIORS", "LANDSCAPING", "WELDING", "PAINTING", "MUSIC", "ART", "ARTS",
+  "ARCHITECT", "ARCHITECTURE", "BARRISTER", "SOLICITOR", "PODIATRY", "PHYSIOTHERAPY", "PHOTOGRAPHIC", "ECONOMICS", "SAFETY",
+  "WATER", "WEB", "TEXT", "PIPELINE", "DOMINION"]); // the last five only so that "Pretend Pipeline Corporation" isn't read as someone's name
 
 /**
  * "Jane Smith Consulting Ltd." is a business in the public record, and also plainly one person.
@@ -62,7 +64,7 @@ const JOINERS = new Set(["AND", "THE", "OF", "ASSOCIATE", "ASSOCIATES", "DR", "M
  */
 export function namedAfterPerson(raw: string, model: KindModel | null): boolean {
   const rest = tokens(raw).filter((w) => !ORG_WORDS.has(w) && !JOINERS.has(w) && !/\d/.test(w));
-  return model !== null && rest.length >= 2 && rest.length <= 3 && model.probability(rest.join(" ")) < 0.5;
+  return model !== null && rest.length >= 2 && rest.length <= 3 && rest.some((w) => w.length > 1) && model.probability(rest.join(" ")) < 0.5; // "S.I. Systems" is initials and nobody's name
 }
 
 /** What joins a business to the person behind it: "Smith, Jane o/a Tiny Tots", "Tiny Tots Trade Name of Jane Smith". */
@@ -72,6 +74,8 @@ export const sidesOf = (name: string) => name.split(/\s*(?:\bo\/a\b|\bd\/?b\/?a\
 /** "PRETEND FARMS LTD QUILLFEATHER ZEPHYRINE": a business, and its owner's name run on after it with nothing between. */
 const RUN_ON =
   /^(.*\b(?:LTD|LIMITED|INC|INCORPORATED|CORP|CORPORATION|LLP|LLC|ULC|AGENCY|CENTRES?|CENTER|SERVICES|CONSULTING|STUDIO|FARMS|CLINIC|ACADEMY)\b\.?),?\s+(?:and\s+|&\s*)?(?!(?:of|for|the|in|at|by|on|de|du|la|le|des)\b)((?:dr\.?\s+)?[a-z.'’-]+,?\s+[a-z.'’-]+(?:\s+[a-z.'’-]+)?)$/i;
+/** "TOBIAS WIMPLETHORPE UNIVERSITY OF NOWHERE": whoever does the work there, written in front of it. Only universities: "Pretend Falls College of Art" is one name. */
+const PERSON_AT = /^((?:dr\.?\s+)?[a-z.'’-]+,?\s+(?:[a-z.'’-]+\s+)?[a-z.'’-]+),?\s+((?:the\s+)?university of\b.+)$/i;
 const TRADES_AS = /\bo\/a\b|\bd\/?b\/?a\b|\b(?:operating|trading|(?:doing|carrying on) business) as\b|\btrade name of\b/i;
 /** "c/o someone". Not the "care of" in "Pretend Day Care of Nowhere". */
 const CARE_OF = /\s*(?:\bc\/o\b|(?<!\b(?:day|child|health|home|family|medical|dental|foot|skin|eye|senior|elder)\s)\bcare of\b|\battn?:?\b).*$/i;
@@ -105,10 +109,12 @@ export function withoutPerson(raw: string, model: KindModel | null): string {
 }
 
 function withoutRunOn(name: string, model: KindModel | null): string {
-  const [, business, tail] = RUN_ON.exec(name) ?? [];
+  const [, business, after] = RUN_ON.exec(name) ?? [];
+  const [, before, university] = PERSON_AT.exec(name) ?? [];
+  const [kept, tail] = after ? [business, after] : [university, before];
   if (!tail || model === null) return name;
   const person = tail.replace(/^dr\.?\s+/i, "");
-  return !saysOrganisation(person) && model.probability(person) < 0.5 ? business : name;
+  return !saysOrganisation(person) && model.probability(person) < 0.5 ? kept : name;
 }
 
 // --- the model ---------------------------------------------------------------------------------
@@ -183,6 +189,19 @@ export class KindModel {
   /** How likely the name belongs to an organisation, 0 to 1. */
   probability(name: string): number {
     return sigmoid(this.score(features(name)));
+  }
+
+  /** The numbers it learned, to keep with the built records. They hold no names. */
+  toText(): string {
+    return Buffer.from(Float32Array.from([this.bias, ...this.weights]).buffer).toString("base64");
+  }
+  static fromText(text: string): KindModel {
+    const bytes = Buffer.from(text, "base64");
+    const [bias, ...weights] = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    const model = new KindModel();
+    model.bias = bias;
+    model.weights.set(weights);
+    return model;
   }
 }
 

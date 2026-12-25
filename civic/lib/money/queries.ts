@@ -1,5 +1,10 @@
 import { KNOWN_ISSUES, NOT_TAKEN_BACK, SOUND_GRANTS } from "./known-issues.ts";
 import { database } from "./db.ts";
+import { nameParts } from "./names.ts";
+import { mayBeAPerson } from "./private.ts";
+import { KindModel } from "./recipient-kind.ts";
+import { hiddenPeople, sameMember } from "../roles/hidden.ts";
+import { albertaDay } from "../today.ts";
 import type { ManifestEntry } from "../../pipeline/fetch.ts";
 import { EVERY_DEPARTMENT, type Lead, type Luck, type RuleId } from "./leads.ts";
 import { questionFor } from "./rules.ts";
@@ -52,7 +57,7 @@ export function sources() {
 
 /** The day the oldest of the files here was downloaded: the records can't be fresher than that. */
 export function downloadedOn(): string | null {
-  const days = sources().flatMap((s) => (s.fetched ? [s.fetched.fetchedAt.slice(0, 10)] : []));
+  const days = sources().flatMap((s) => (s.fetched ? [albertaDay(new Date(s.fetched.fetchedAt))] : []));
   return days.sort()[0] ?? null;
 }
 
@@ -114,6 +119,7 @@ export interface OrgRow {
   city: string | null;
   public_body: number;
   person_named: number;
+  maybe_person: number;
   grants_cents: number;
   sole_cents: number;
   federal_cents: number;
@@ -160,14 +166,15 @@ export function topSuppliers({ year, buyer, publicBodies = true, limit = 25 }: {
   ).map((o) => (o.person_named ? { ...o, name: UNNAMED_FIRM, slug: null } : o));
 }
 
-const ORG_COLUMNS = "o.name, o.slug, o.city, o.public_body, o.grants_cents, o.sole_cents, o.federal_cents, o.paid_cents, o.sole_count, o.first_year, o.last_year";
+/** A firm that carries its owner's name is listed without its town: together they say where one person works. */
+const ORG_COLUMNS = "o.name, o.slug, CASE WHEN o.person_named THEN NULL ELSE o.city END city, o.public_body, o.grants_cents, o.sole_cents, o.federal_cents, o.paid_cents, o.sole_count, o.first_year, o.last_year";
 
 /**
  * Finds organisations by any spelling the records use. Every word typed must appear. Firms named
  * after a person come last and in order of name, so a search can't be used as a league table of
  * people, and the answer doesn't say which they are.
  */
-export function searchOrganisations(query: string, limit = 40): (Omit<OrgRow, "id" | "person_named"> & { also: string | null })[] {
+export function searchOrganisations(query: string, limit = 40): (Omit<OrgRow, "id" | "person_named" | "maybe_person"> & { also: string | null })[] {
   const words = query.toUpperCase().replace(/[^A-Z0-9 ]+/gu, " ").split(/\s+/).filter((w) => w.length > 1).slice(0, 6);
   if (words.length === 0) return [];
   const match = words.map(() => "UPPER(a.name) LIKE ?").join(" AND ");
@@ -181,8 +188,12 @@ export function searchOrganisations(query: string, limit = 40): (Omit<OrgRow, "i
 export function organisation(slug: string) {
   const org = one<OrgRow>("SELECT * FROM org WHERE slug = ?", slug);
   if (!org) return null;
+  const count = (table: string, what = "*") => one<{ n: number }>(`SELECT COUNT(${what}) n FROM ${table} WHERE org_id = ?`, org.id)!.n;
   return {
     ...org,
+    city: org.person_named ? null : org.city,
+    /** How many of each there are. The lists below stop at the newest or the largest. */
+    onRecord: { spellings: count("alias"), contracts: count("contract"), federal: count("federal"), grants: one<{ n: number }>(`SELECT COUNT(*) n FROM (SELECT 1 FROM grant_total WHERE org_id = ? AND ${SOUND_GRANTS} GROUP BY ministry, program)`, org.id)!.n },
     spellings: all<{ name: string; score: number; records: number }>("SELECT name, score, records FROM alias WHERE org_id = ? ORDER BY records DESC", org.id),
     maybe: all<{ name: string; slug: string; score: number; cents: number }>(
       `SELECT o.name, o.slug, m.score, (o.grants_cents + MAX(o.sole_cents, o.paid_cents) + o.federal_cents) cents FROM maybe_same m JOIN org o ON o.id = CASE WHEN m.a = ? THEN m.b ELSE m.a END WHERE m.a = ? OR m.b = ? ORDER BY m.score DESC LIMIT 12`,
@@ -272,7 +283,7 @@ export const departments = (): string[] => all<{ buyer: string }>("SELECT DISTIN
 
 export function leads({ rule, buyer }: { rule?: RuleId; buyer?: string } = {}): LeadView[] {
   const where = ["1 = 1", rule ? "l.rule = ?" : "", buyer ? "l.buyer = ?" : ""].filter(Boolean).join(" AND ");
-  return leadViews(where, [rule, buyer].filter((v): v is string => Boolean(v)), "l.year_to DESC, l.cents DESC");
+  return leadViews(where, [rule, buyer].filter((v): v is string => Boolean(v)), "l.year_to DESC, l.cents DESC", -1); // -1: all of them
 }
 
 export function lead(id: string) {
@@ -293,7 +304,29 @@ export function contractSizes() {
   ).map((r) => ({ from: r.step * 5000, count: r.count }));
 }
 
+/** Who sits for each riding. The name is "" for someone data/hidden-people.txt hides, whether or not the records were rebuilt since. */
 export function mlas() {
-  return all<{ riding: string; name: string; title: string | null; party: string | null; email: string | null; phone: string | null }>("SELECT * FROM mla ORDER BY riding");
+  const codes = [...hiddenPeople()];
+  const hidden = all<{ given: string; surname: string; place: string | null }>(`SELECT given, surname, place FROM role WHERE person IN (${codes.map(() => "?").join(", ")})`, ...codes);
+  return all<{ riding: string; name: string; title: string | null; party: string | null; email: string | null; phone: string | null }>("SELECT * FROM mla ORDER BY riding").map((m) =>
+    hidden.some((h) => sameMember(h, m)) ? { riding: m.riding, name: "", title: null, party: null, email: null, phone: null } : m,
+  );
 }
 export type Mla = ReturnType<typeof mlas>[number];
+
+/** Other organisations whose name is the same but for its legal ending or a note in brackets: "Pretend Paving Ltd." and "Pretend Paving ULC". */
+export function namesakes(slug: string): { name: string; slug: string }[] {
+  const org = one<{ id: number; name: string }>("SELECT id, name FROM org WHERE slug = ?", slug);
+  if (!org) return [];
+  const { key } = nameParts(org.name);
+  const base = key.toLowerCase().replace(/ /g, "-").slice(0, 70);
+  return all<{ name: string; slug: string }>("SELECT name, slug FROM org WHERE id <> ? AND (slug = ? OR slug GLOB ?) ORDER BY name", org.id, base, `${base}-[0-9]*`).filter((o) => nameParts(o.name).key === key);
+}
+
+let judged: { text: string; model: KindModel } | null = null;
+/** Could a name in another register be a person's or a family's? The model is the one the records were built with. */
+export function readsAsPerson(name: string): boolean {
+  const text = one<{ value: string }>("SELECT value FROM meta WHERE key = 'kind-model'")?.value;
+  if (text && judged?.text !== text) judged = { text, model: KindModel.fromText(text) };
+  return mayBeAPerson(name, text ? judged!.model : null);
+}

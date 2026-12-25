@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -16,12 +16,14 @@ import { DatabaseSync } from "node:sqlite";
 export const DB_FILE = process.env.CIVIC_DB ?? path.join(process.cwd(), "data", "alberta.db");
 
 /** Raised whenever a table changes, so a file from an older version asks to be rebuilt instead of breaking a page. */
-const VERSION = 4;
+const VERSION = 5;
 
 export const SCHEMA = `
 PRAGMA user_version = ${VERSION};
 CREATE TABLE org (
-  id INTEGER PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, city TEXT, public_body INTEGER NOT NULL, person_named INTEGER NOT NULL,
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, city TEXT, public_body INTEGER NOT NULL,
+  person_named INTEGER NOT NULL /* a small firm that may be one person's own: left out of rankings, and nameless beside a question */,
+  maybe_person INTEGER NOT NULL /* its name may hold a person's, whatever its size: never sent to another site */,
   grants_cents INTEGER NOT NULL DEFAULT 0, sole_cents INTEGER NOT NULL DEFAULT 0, federal_cents INTEGER NOT NULL DEFAULT 0, paid_cents INTEGER NOT NULL DEFAULT 0,
   sole_count INTEGER NOT NULL DEFAULT 0, first_year INTEGER, last_year INTEGER);
 CREATE TABLE alias (org_id INTEGER NOT NULL REFERENCES org(id), name TEXT NOT NULL, score REAL NOT NULL, records INTEGER NOT NULL);
@@ -58,17 +60,22 @@ CREATE INDEX federal_org ON federal(org_id); CREATE INDEX alias_org ON alias(org
 CREATE INDEX maybe_a ON maybe_same(a); CREATE INDEX maybe_b ON maybe_same(b);
 `;
 
-let open: DatabaseSync | null = null;
+let open: { db: DatabaseSync; file: string } | null = null;
 
 /** The database, or null when nobody has built it with this version yet (the screens then say how). */
 export function database(): DatabaseSync | null {
-  if (open) return open;
-  if (!existsSync(DB_FILE)) return null;
+  // A rebuild puts a new file in the old one's place. A program left running must not go on answering from the old one.
+  const stat = statSync(DB_FILE, { throwIfNoEntry: false });
+  const file = stat ? `${stat.ino} ${stat.mtimeMs}` : "";
+  if (open?.file === file) return open.db;
+  open?.db.close();
+  open = null;
+  if (!stat) return null;
   const db = new DatabaseSync(DB_FILE, { readOnly: true });
   if ((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version !== VERSION) {
     db.close();
     return null;
   }
-  open = db;
-  return open;
+  open = { db, file };
+  return db;
 }

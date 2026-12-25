@@ -20,6 +20,6 @@ export function records(data: unknown, status = 200) {
 /** Answers about who holds a public office. Never cached: the address holds the name someone typed. */
 export function officeRecords(data: unknown) {
   if (!hasOffices()) return NextResponse.json({ error: "The list of public offices isn't on this computer yet. Run: npm run data" }, { status: 503 });
-  const { covers, leavesOut } = coverage();
+  const { covers, leavesOut } = coverage(); // each office carries its own source and licence
   return NextResponse.json({ realRecords: true, notice: `${HOLDING_OFFICE} ${SAME_NAME}`, covers, leavesOut, data }, { headers: { "cache-control": "no-store" } });
 }

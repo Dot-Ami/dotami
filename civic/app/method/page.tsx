@@ -23,7 +23,7 @@ export default function MethodPage() {
           <li>Records come from government open data. Private people are dropped while the files are read, before anything is stored.</li>
           <li>Two small models are trained on this computer: one tells organisations from people, the other joins different spellings of one organisation. <Link href="/data">How well they do</Link></li>
           <li>Questions come from seven fixed tests, each shown in full with the ordinary reasons beside it. No model decides what is a question, and nothing is scored or ranked by how bad it looks.</li>
-          <li>Small businesses named after a person, and one professional&rsquo;s own corporation, aren&rsquo;t named in a question.</li>
+          <li>Small businesses named after a person, and one professional&rsquo;s own corporation, aren&rsquo;t named in a question. A larger firm is, even when it carries its owner&rsquo;s name.</li>
         </ul>
         <p>
           Everything below was worked out on an invented case first: <Link href="/issues">see the worked example</Link>.
@@ -32,7 +32,7 @@ export default function MethodPage() {
 
       <Section title="Who held office" id="offices">
         <ul className="list-disc pl-5">
-          <li><Link href="/offices">Look up a first and last name</Link>, or find the minister who answered for a department on a day. The list comes from official pages, and says who it leaves out.</li>
+          <li><Link href="/offices">Look up a first and last name</Link>, or find the minister who answered for a department on a day. The names come from the Assembly, the province and, for MPs and councils, Represent, where a non-profit copies them from official sites. The page says who it leaves out.</li>
           <li>It holds public offices only: no donors, grant recipients, lobbyists or ordinary staff.</li>
           <li>Holding an office is ordinary. Two people can share a name, so entries from different lists are never joined. A person&rsquo;s name is never put beside a question.</li>
         </ul>
@@ -40,7 +40,7 @@ export default function MethodPage() {
 
       <Section title="Tools for Claude" id="claude">
         <p>
-          The same records can be read by Claude, through two small programs that run on your computer. One reads what&rsquo;s here and never goes online. The other can ask Canada&rsquo;s open data site, a worldwide register of companies and the Internet Archive about organisations already in the records. It never sends them a person&rsquo;s name. What you ask Claude, and what the tools answer, goes to Claude. How to turn them on is in <code>mcp/README.md</code>.
+          The same records can be read by Claude, through two small programs that run on your computer. One reads what&rsquo;s here and never goes online. The other can ask Canada&rsquo;s open data site, a worldwide register of companies and the Internet Archive about organisations already in the records. None of its tools takes a person&rsquo;s name, and it refuses a firm whose name looks like a person&rsquo;s first and last name. That test can miss one, and a firm with only a surname is looked up. If you ask about an old web page, its address is sent as you gave it. What you ask Claude, and what the tools answer, goes to Claude. How to turn them on is in <code>mcp/README.md</code>.
         </p>
       </Section>
 
@@ -138,7 +138,7 @@ export default function MethodPage() {
             Send, file, submit, publish, join or contact anything or anyone. It drafts; you approve
             this exact text; you send it yourself.
           </li>
-          <li>Name private individuals. The only people named are those who hold or held a public office.</li>
+          <li>Name private individuals on purpose. The only people named are those who hold or held a public office. A firm can carry its owner&rsquo;s name, and <Link href="/data">a name can slip through</Link>.</li>
           <li>
             Rank people, or tell anyone what to think. Where there is no verified way to act, it
             says so.

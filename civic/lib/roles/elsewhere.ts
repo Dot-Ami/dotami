@@ -23,6 +23,6 @@ export const ELSEWHERE = [
   {
     title: "Ethics Commissioner’s investigation reports",
     url: "https://www.ethicscommissioner.ab.ca/publications/investigation-reports/",
-    how: "The office can’t confirm whether it is looking into someone, so finding no report doesn’t mean nobody complained.",
+    how: "The reports the office has published. It doesn’t comment on anything else, so finding none tells you nothing either way.",
   },
 ] as const;

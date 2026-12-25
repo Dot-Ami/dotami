@@ -5,6 +5,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   const found = organisation((await params).slug);
   if (!found) return records(null);
   // Whether a firm carries its owner's name is ours to act on, not a label to hand out.
-  const { person_named: _, ...shown } = found;
+  const { person_named: _, maybe_person: __, ...shown } = found;
   return records(shown);
 }

@@ -4,7 +4,7 @@
  *
  *  - Only people an official list names as holding office. Never donors, grant recipients, staff,
  *    candidates who lost, or anyone's family, and never an address, phone number, photo or birth date.
- *  - A name is compared with that list and nothing else. It isn't saved or sent anywhere, and "not
+ *  - A name is compared with that list and nothing else. It isn't saved or sent to any site, and "not
  *    found" is one fixed sentence that says nothing more about the person.
  *  - Two sources are never joined on a name: they may be two people.
  *  - Nothing here sits beside a pattern or a question. Those are about departments and suppliers.
@@ -65,11 +65,12 @@ export function heldOn(role: Pick<Role, "start" | "end" | "endIs">, day: string,
   return day >= lastDay(role.start) && (role.endIs !== "ended" || day <= firstDay(role.end!)) ? "yes" : "maybe";
 }
 
+/** The words of a name or a title, plain letters only. "R.J." is two initials, however it is spaced. */
 export const nameWords = (text: string): string[] =>
   text
     .normalize("NFD")
-    .replace(/[\u0300-\u036f'’`".]/g, "")
     .toLowerCase()
+    .replace(/[\u0300-\u036f'’`"]/g, "")
     .replace(/[^a-z]+/g, " ")
     .trim()
     .split(" ")
@@ -77,25 +78,48 @@ export const nameWords = (text: string): string[] =>
 
 const SURNAME_LINKS = new Set(["de", "la", "le", "du", "van", "von", "der", "den", "di", "da", "st", "al", "el"]);
 
+const TITLES = new Set(["the", "hon", "honourable", "honorable", "minister", "premier", "mayor", "councillor", "mla", "mp", "dr", "mr", "mrs", "ms"]);
+const PREFIXES = new Set(["o", "d", "mc", "mac"]);
+/** Written after a name. "Mayor" isn't here: it is a surname too. */
+const AFTER_NAME = new Set(["mla", "mp"]);
+
+/** The ways to read what was typed: without a title, and with "O Dreamy" also as one name. "Minister Fictionworth" leaves one name, which isn't enough to look up. */
+export function typedNames(typed: string): string[][] {
+  let words = nameWords(typed.slice(0, 100));
+  while (words.length > 1 && TITLES.has(words[0])) words = words.slice(1);
+  while (words.length > 1 && AFTER_NAME.has(words[words.length - 1])) words = words.slice(0, -1);
+  const at = words.length > 2 ? words.findIndex((w, i) => PREFIXES.has(w) && i + 1 < words.length) : -1;
+  return at < 0 ? [words] : [words, [...words.slice(0, at), words[at] + words[at + 1], ...words.slice(at + 2)]];
+}
+
 /**
  * Does what was typed name this person? The whole surname (or, for a double one, either part) must be
  * there, and at least one more word that starts a given name, or that a given name starts ("Rob" and
  * "Robert"). A surname alone doesn't match, so the list can't be read out one surname at a time.
+ * "partly": the names agree, but something typed isn't on the record, such as a middle name.
  */
-export function namesPerson(typed: string[], person: Pick<Role, "given" | "surname">): boolean {
+export function namesPerson(typed: string[], person: Pick<Role, "given" | "surname">): "yes" | "partly" | "no" {
   const given = nameWords(person.given);
+  const initials = given.filter((w) => w.length === 1).join("");
+  const forms = initials.length > 1 ? [...given, initials] : given;
   const surname = nameWords(person.surname);
   const surnames = [surname, ...(surname.length > 1 ? surname.filter((w) => w.length > 2 && !SURNAME_LINKS.has(w)).map((w) => [w]) : [])];
-  return surnames.some((parts) => {
-    const rest = [...typed];
-    for (const part of parts) {
-      const at = rest.indexOf(part);
-      if (at < 0) return false;
-      rest.splice(at, 1);
-    }
-    const others = rest.filter((w) => !surname.includes(w));
-    return others.length > 0 && others.every((w) => given.some((g) => g.startsWith(w) || (g.length > 1 && w.startsWith(g))));
-  });
+  let best: "yes" | "partly" | "no" = "no";
+  for (const parts of surnames) {
+    const others = [...typed];
+    const take = (word: string) => {
+      const at = others.indexOf(word);
+      if (at >= 0) others.splice(at, 1);
+      return at >= 0;
+    };
+    if (!parts.every(take)) continue;
+    if (parts !== surname) surname.filter((w) => !parts.includes(w)).forEach(take); // the other half may be typed too
+    const fits = others.map((w) => (forms.some((g) => g.startsWith(w) || (g.length > 1 && w.startsWith(g))) ? "yes" : forms.some((g) => w.startsWith(g)) ? "initial" : "no"));
+    if (fits.includes("yes") && !fits.includes("no")) return "yes";
+    // "W. Q. Fictionworth" for a record that says only "Wilhelmina"
+    if (others.some((w, i) => w.length > 1 && fits[i] !== "no") || (fits[0] === "yes" && others.every((w) => w.length === 1))) best = "partly";
+  }
+  return best;
 }
 
 export const NEED_BOTH_NAMES = "Type a first name (or its first letter) and a last name.";
@@ -103,11 +127,19 @@ export const NO_ROLE = "No public office in our records.";
 export const SAME_NAME = "Records from different sources that share a name may be about different people. Check each source.";
 export const HOLDING_OFFICE = "Holding an office is not a sign of anything wrong.";
 
-/** What a search can't find, said every time, so "none" never reads as "never held office". */
+/** Said on a record that lacks one of the names typed. */
+export const PARTLY = "Not every name typed is on this record, so it may be someone else.";
 /** Said above ministers whose title only resembles the department's. */
 export const SIMILAR_TITLE = "No cabinet post had exactly that title that day, perhaps because the department was renamed. These share a word with it. The work may have been under one of them or none, so check before you name anyone.";
 export const NO_MINISTER = "No cabinet post on record that day has a title like that. Departments change names, so try a related one.";
+export const HIDDEN_MINISTER = "A post with a title like that is on record, but the person isn't shown here.";
+/** Said beside the ministers who are shown, when someone else fits too. */
+export const ALSO_HIDDEN = "Another post with a title like that is on record too, but the person isn't shown here.";
+export const NOBODY_THAT_DAY = "The list has nobody in this post on that day, though it names someone shortly before and shortly after. Someone may have been acting.";
+/** A title that was empty longer than this had probably been dropped, and the work moved to another post. */
+export const GAP_DAYS = 60;
 
+/** What a search can and can't find, said every time, so "none" never reads as "never held office". */
 export const COVERED: { who: string; sources: string[] }[] = [
   { who: "Alberta MLAs, ministers and Assembly officers who held the role at any time since April 2014", sources: ["ab-offices"] },
   { who: "Alberta’s current federal MPs", sources: ["represent-house-of-commons"] },
@@ -119,7 +151,7 @@ export const COVERED: { who: string; sources: string[] }[] = [
 ];
 export const NOT_COVERED = [
   "senators, past MPs and federal ministers",
-  "every other town, village and county",
+  "every other city, town, village and county",
   "past councillors and trustees, and trustees who were appointed",
   "people appointed to agencies, boards and commissions",
   "deputy ministers and other senior staff",

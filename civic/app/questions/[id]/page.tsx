@@ -12,6 +12,7 @@ import { contractSizes, isBuilt, lead, quality } from "@/lib/money/queries";
 import { nextSteps, pointTo, requestDraft, whichContracts } from "@/lib/money/next-steps";
 import { COORDINATORS, FORMER, LIST_KEEPER, RULES, contextFor, dollars, isFormer, luckLine, ordinaryFor } from "@/lib/money/rules";
 import { EVERY_DEPARTMENT } from "@/lib/money/leads";
+import { MONEY_STARTS } from "@/lib/roles/rules";
 import { departmentLetter } from "@/lib/say/letters";
 
 type Params = { params: Promise<{ id: string }> };
@@ -28,6 +29,7 @@ export default async function QuestionPage({ params }: Params) {
   const rule = RULES[found.rule];
   // With no one supplier behind it, the question is about how the department (or all of them) buys.
   const everyone = found.buyer === EVERY_DEPARTMENT;
+  const first = found.contracts.map((c) => c.start).sort()[0] ?? "";
   const about = everyone ? ("everyone" as const) : found.vendor ? ("vendor" as const) : ("department" as const);
   const former = isFormer(found.buyer);
   const ordinary = ordinaryFor(found.rule, found.contracts);
@@ -96,9 +98,9 @@ export default async function QuestionPage({ params }: Params) {
         ) : (
           <ContractTable rows={found.contracts} suppliers={about === "department"} />
         )}
-        {!everyone && (
+        {!everyone && first >= MONEY_STARTS && (
           <p className="mt-3 text-sm">
-            <Link href={`/offices?department=${encodeURIComponent(found.buyer)}&day=${found.contracts.map((c) => c.start).sort()[0]}#minister`}>Who was the minister when the first of these started?</Link>
+            <Link href={`/offices?department=${encodeURIComponent(found.buyer)}&day=${first}#minister`}>Who was the minister when the first of these started?</Link>
           </p>
         )}
         <details className="mt-3 max-w-3xl text-sm">

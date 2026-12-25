@@ -9,6 +9,8 @@
     "start": "node scripts/next.mjs start -H 127.0.0.1 -p 3200",
     "data": "npm run data:fetch && npm run data:build",
     "data:fetch": "node --no-warnings pipeline/fetch.ts",
+    "data:refresh": "node --no-warnings pipeline/fetch.ts --refresh && npm run data:build",
+    "data:offices": "node --no-warnings pipeline/fetch.ts --offices && npm run data:build",
     "data:build": "node --no-warnings pipeline/build.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

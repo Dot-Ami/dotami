@@ -28,7 +28,8 @@ places. Then quit Claude completely and open it again.
 ```
 
 On Windows, write the path with forward slashes or double backslashes. Behind a proxy, add
-`"env": { "NODE_USE_ENV_PROXY": "1" }` to the second one.
+`"env": { "NODE_USE_ENV_PROXY": "1", "HTTPS_PROXY": "http://your-proxy:port" }` to the second one. After
+you rebuild the records, the tools read the new ones without a restart.
 
 What you ask, and what the tools answer, goes to Claude. It leaves your computer the same way anything
 you type to Claude does. The app itself has no Claude in it.
@@ -71,19 +72,27 @@ A large supplier can take several calls to read in full. Until then the answer s
 | `web.archive.org` | 5 seconds | Links only: nothing is copied |
 
 The list is in the code ([polite.ts](polite.ts)), so a request to any other site is refused whatever
-Claude asks for. It doesn't follow redirects, stops for ten minutes when a site says to slow down, and
-tells each site only "civic-trace-prototype".
+Claude asks for. It doesn't follow redirects, stops for at least ten minutes when a site says to slow
+down, and tells each site only "civic-trace-prototype". Two copies running at once share the waits.
 
 `find_old_copies` has been tested only against invented answers, because the Internet Archive couldn't
 be reached where this was built. The other four were tried on the real sites on 24 December 2026.
 
 ## What it won't do
 
-- **No person's name goes to any site.** Only `find_public_office` takes one, and it looks in a file on
+- **No outside tool takes a person's name.** Only `find_public_office` does, and it looks in a file on
   this computer. The outside tools take an organisation from our records, a company number, or the
-  address of an official page. A firm that may carry its owner's name is refused.
+  address of an official page.
+- **A firm that looks named after its owner isn't looked up,** whatever its size: one with a first and a
+  last name in it, or one professional's own corporation. The test can miss one, and a firm with only a
+  surname, such as "Quillfeather Farms Ltd.", is looked up. It also stops some well-known companies.
+  Those can be looked up by hand, on the page the answer gives.
+- **The address given to `find_old_copies` is sent as it is.** It is refused if it is a search, or if it
+  holds the first and last name of someone in our list of offices. Any other name in it would be sent.
 - **Other names stay behind.** When a federal search brings back a name we can't match to the
-  organisation, the answer says how many rows there were and not whose.
+  organisation, the answer says how many rows there were and not whose. A company whose name may be a
+  person's shows only as a link to its public register page. The test for that is a small model, so it
+  can miss one.
 - **It can't find where someone lives or is,** their family, phone, email, accounts or face. There is no
   tool for it, and none should be added.
 

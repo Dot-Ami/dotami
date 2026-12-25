@@ -159,4 +159,4 @@ tested:
 | A private person slips through | The filter leans toward dropping names, and stricter rules were added after the December 2026 review found some. Nobody has read the finished file yet. A business run under a person's name can still be found by searching |
 | The rules change | Dates on every rule, a warning when they get old |
 | The government's file is wrong | Known faults listed, amounts shown as published |
-| The tool is used to harass | No pages about people, content check, report page |
+| The tool is used to harass | The only people named on purpose hold or held a public office. They are found by first and last name, and never shown beside a question. Someone can be hidden at once. Content check, report page |

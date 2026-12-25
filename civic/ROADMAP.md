@@ -32,6 +32,8 @@ Nothing goes online until all of these are true:
 - [ ] A privacy lawyer has read the private-people filter, the data page and the list of who held office.
 - [ ] The Assembly has agreed to its records being shown, or a lawyer says its terms allow it. They cover
       personal and public non-commercial use.
+- [ ] Open North has agreed to its lists of MPs and councils being shown, or they are read from each body's
+      own site.
 - [ ] A new name (see CONCEPT.md).
 - [ ] A corrections address, a promised reply time, and "disputed, under review" shown at once.
 - [ ] Someone answers for it by name, and who pays for it is published.

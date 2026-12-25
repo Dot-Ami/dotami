@@ -122,7 +122,7 @@ export default async function OrganisationPage({ params }: Params) {
               </tbody>
             </table>
           </div>
-          {org.grants.length === 40 && <p className="text-sm text-muted">The 40 largest. There are more.</p>}
+          {org.onRecord.grants > org.grants.length && <p className="text-sm text-muted">The {org.grants.length} largest of {org.onRecord.grants}.</p>}
         </section>
       )}
 
@@ -174,7 +174,7 @@ export default async function OrganisationPage({ params }: Params) {
               </tbody>
             </table>
           </div>
-          {org.federal.length === 40 && <p className="text-sm text-muted">The 40 largest. There may be more.</p>}
+          {org.onRecord.federal > org.federal.length && <p className="text-sm text-muted">The {org.federal.length} largest of {org.onRecord.federal}.</p>}
         </section>
       )}
 

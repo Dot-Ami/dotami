@@ -8,10 +8,11 @@ import { ROLE_SOURCES, SOURCES, type DataSource } from "../lib/money/sources.ts"
 import { readXlsx } from "../lib/money/xlsx.ts";
 import { legislatures, listUrl, memberIds, memberNames, memberRoles, memberUrl, representRoles, trusteeRoles } from "../lib/roles/read.ts";
 import type { Role } from "../lib/roles/rules.ts";
+import { albertaDay } from "../lib/today.ts";
 
 /**
  * Downloads the public files into data/raw/, one request each, with the pause each site asks for.
- * A file already there is kept (`--refresh` fetches again). data/manifest.json records when each
+ * A file already there is kept (`--refresh` fetches again what wasn't fetched today). data/manifest.json records when each
  * was fetched, its size and its SHA-256, so anyone can check they built from the same bytes.
  *
  * Behind a proxy, run with NODE_USE_ENV_PROXY=1.
@@ -121,7 +122,7 @@ async function downloadRoles(source: DataSource): Promise<ManifestEntry> {
     const names = memberNames(everyone);
     const ids = new Set<string>();
     for (const n of legislatures(everyone)) for (const id of memberIds(await page(listUrl(n)))) ids.add(id);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = albertaDay(new Date());
     const kept = existsSync(partial) ? (JSON.parse(readFileSync(partial, "utf8")) as { day: string; done: Record<string, Role[]> }) : null;
     const done = kept?.day === today ? kept.done : {};
     for (const id of ids) {
@@ -135,23 +136,28 @@ async function downloadRoles(source: DataSource): Promise<ManifestEntry> {
     rmSync(partial, { force: true });
   } else {
     const body = Buffer.from(await (await open(source)).arrayBuffer());
-    roles = source.id.startsWith("ab-trustees") ? trusteeRoles(readXlsx(body), { source: source.id, elected: "2025-10", page: source.page }) : representRoles(body.toString("utf8"), source.id);
+    roles = source.id.startsWith("ab-trustees") ? trusteeRoles(readXlsx(body), { source: source.id, elected: "2025-10", page: source.page }) : representRoles(body.toString("utf8"), source.id, source.page);
   }
+  if (roles.length === 0) throw new Error(`${source.id}: nobody was read from it, so the list already here is kept`);
   const text = `${JSON.stringify(roles, null, 1)}\n`;
   writeFileSync(target, text);
   return { id: source.id, url: source.url, fetchedAt: new Date().toISOString(), bytes: Buffer.byteLength(text), sha256: createHash("sha256").update(text).digest("hex"), keptRows: roles.length };
 }
 
-const refresh = process.argv.includes("--refresh");
+const offices = process.argv.includes("--offices"); // only who holds office, read again: about 25 minutes, with the Assembly's pauses
+const refresh = offices || process.argv.includes("--refresh");
 mkdirSync(RAW, { recursive: true });
 const manifest: Record<string, ManifestEntry> = existsSync(MANIFEST) ? JSON.parse(readFileSync(MANIFEST, "utf8")) : {};
 const byHost = new Map<string, DataSource[]>();
 for (const source of [...SOURCES, ...ROLE_SOURCES]) {
-  if (!refresh && manifest[source.id] && existsSync(path.join(RAW, source.file))) continue;
+  if (offices && source.id !== "ab-mlas" && !ROLE_SOURCES.includes(source)) continue;
+  // What was fetched today is kept even on a refresh, so running it again after a failure asks only for what is missing.
+  const have = manifest[source.id] && existsSync(path.join(RAW, source.file));
+  if (have && (!refresh || albertaDay(new Date(manifest[source.id].fetchedAt)) === albertaDay(new Date()))) continue;
   const host = new URL(source.url).host;
   byHost.set(host, [...(byHost.get(host) ?? []), source]);
 }
-if (byHost.size === 0) console.log("Every file is already here. Use --refresh to fetch them again.");
+if (byHost.size === 0) console.log(refresh ? "Every file was already fetched today." : "Every file is already here. To fetch them again: npm run data:refresh. For only the lists of who holds office: npm run data:offices.");
 
 const failures: string[] = [];
 // Different sites at the same time; files from one site one after another, with its pause between.
@@ -170,6 +176,6 @@ await Promise.all(
   }),
 );
 if (failures.length) {
-  console.error(`Not downloaded:\n  ${failures.join("\n  ")}\nRun it again to retry only these.`);
+  console.error(`Not downloaded:\n  ${failures.join("\n  ")}\nThe rest is saved. Run the same command again today to retry only these, or npm run data:build to go on without them.`);
   process.exit(1);
 }

@@ -13,7 +13,7 @@ export const answer = (value: Record<string, unknown>): CallToolResult => {
 };
 
 /** Runs a tool. A string is something the person can put right; anything unexpected is reported without quoting it, since it could hold what was typed. */
-export async function tool(run: () => CallToolResult | string | Promise<CallToolResult | string>): Promise<CallToolResult> {
+export async function tool(run: () => CallToolResult | string | Promise<CallToolResult | string>, failed = "The tool failed. Run it again, and if it keeps failing, rebuild the records with: npm run data:build"): Promise<CallToolResult> {
   const problem = (text: string): CallToolResult => ({ isError: true, content: [{ type: "text", text }] });
   try {
     const result = await run();
@@ -21,7 +21,7 @@ export async function tool(run: () => CallToolResult | string | Promise<CallTool
   } catch (error) {
     if (error instanceof Trouble) return problem(error.message);
     console.error("civic-trace: a tool failed:", error instanceof Error ? error.name : "unknown");
-    return problem("The tool failed. Run it again, and if it keeps failing, rebuild the records with: npm run data:build");
+    return problem(failed);
   }
 }
 

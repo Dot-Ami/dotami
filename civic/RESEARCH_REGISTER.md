@@ -44,11 +44,13 @@ Six AI researchers looked for sources and tools, and others then tried to prove 
 | Edmonton's lobbyist and gift lists: we haven't read their licence | Left out |
 | Alberta's lobbyist registry, agency appointees and MLA disclosures: no clear permission to copy | Links, with steps |
 | GLEIF, the company register, is free to use, but most small Alberta firms aren't in it | "Not found" says so |
+| Represent (Open North) gives out MPs and councils freely and allows 60 requests a minute. We found no licence for the data itself | One request for each council. Ask Open North, or read each council's own page, before going online |
 | About thirty other MCP servers read, none connected | Reasons in [mcp/README.md](mcp/README.md) |
 
 **Our own mistake.** While looking, some researchers sent about twenty small searches to the part of
 open.alberta.ca that is closed to programs, and a few to open.canada.ca less than 20 seconds apart. They
-stopped once the rules were read. Both rules are now in the code, so the tools can't do it.
+stopped once the rules were read. The tools keep both rules: they can't ask open.alberta.ca anything, and
+two copies running at once share the 20-second wait.
 
 ## Problems in the government's files
 

@@ -74,6 +74,7 @@ export function OfficeSearch() {
               {answer.found.map((person) => (
                 <li key={person.code} className="rounded border border-line bg-card p-4">
                   <h3 className="text-lg font-semibold">{person.name}</h3>
+                  {person.note && <p className="text-sm font-semibold">{person.note}</p>}
                   <ul className="mt-2 space-y-2">
                     {person.offices.map((o, i) => (
                       <li key={i}>

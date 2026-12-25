@@ -14,7 +14,7 @@ const csv = (columns: string[], rows: Row[]) => [columns, ...rows.map((r) => col
 
 const GRANT = ["Ministry", "BUName", "Recipient", "Program", "Amount", "Lottery", "PaymentDate", "FiscalYear", "DisplayFiscalYear"];
 const SOLE = ["department", "vendor", "vendorStreet", "vendorCity", "vendorPostalCode", "startDate", "endDate", "contractAmount", "contractNumber", "contractServices", "permittedSituations", "fiscalYear", "special"];
-const FEDERAL = ["reference_number", "procurement_id", "vendor_name", "contract_date", "description_en", "original_value", "amendment_value", "contract_value", "instrument_type", "solicitation_procedure", "number_of_bids", "owner_org", "owner_org_title", "reporting_period"];
+const FEDERAL = ["reference_number", "procurement_id", "vendor_name", "contract_date", "description_en", "original_value", "amendment_value", "contract_value", "instrument_type", "solicitation_procedure", "number_of_bids", "owner_org", "owner_org_title", "reporting_period", "comments_en"];
 
 /** Private people in the invented files. None of these may ever reach a database. */
 export const PEOPLE = ["ZEPHYRINE QUILLFEATHER", "TOBIAS WIMPLETHORPE", "MARGOLOTTA PENNYWHISK", "OSWIN BRACKLETHWAITE"];
@@ -107,12 +107,14 @@ const FEDERAL_ROWS: Row[] = [
   { procurement_id: "FED-1", vendor_name: "Fabricated Software Inc.", contract_date: "2024-05-01", description_en: "Pretend licences", original_value: "100000", amendment_value: "50000", contract_value: "150000", instrument_type: "A", solicitation_procedure: "OB", number_of_bids: "3", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period: "2024-2025-Q3" },
   // the same contract, reported again under another spelling of the supplier
   { procurement_id: "FED-1", vendor_name: "FABRICATED SOFTWARE INC", contract_date: "2024-05-01", description_en: "Pretend licences", original_value: "100000", amendment_value: "50000", contract_value: "150000", instrument_type: "A", solicitation_procedure: "OB", number_of_bids: "3", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period: "2024-2025-Q2" },
+  // paid by card: each quarter is its own money under one number
+  ...[["2024-04-04", "2024-2025-Q1"], ["2024-07-05", "2024-2025-Q2"]].map(([contract_date, reporting_period]) => ({ procurement_id: "FED-4", vendor_name: "Quarterly Cards Ltd.", contract_date, original_value: "20000", contract_value: "20000", instrument_type: "C", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period, comments_en: "Acquisition card transaction(s) against a contractual arrangement." })),
   { procurement_id: "FED-2", vendor_name: "Fabricated Software Inc.", contract_date: "2024-05-01", contract_value: "9000000", instrument_type: "SOSA", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period: "2024-2025-Q1" },
   // a company only Ottawa has paid, with the amendment listed before the contract it amends
   ...["A", "C"].map((instrument_type) => ({ procurement_id: "FED-3", vendor_name: "Faraway Federal Ltd.", contract_date: "2024-05-01", description_en: "Pretend survey", original_value: "20000", contract_value: instrument_type === "A" ? "35000" : "20000", instrument_type, solicitation_procedure: "OB", number_of_bids: "2", owner_org: "ex", owner_org_title: "Pretend Canada | Canada imaginaire", reporting_period: "2024-2025-Q1" })),
 ];
 
-const MLAS = ["Date file created", '"2030-Jan-01 00:00:00 -07:00"', "", '"Constituency Number","Constituency Name","MLA Title","MLA First Name","MLA Middle Names","MLA Last Name","Caucus","Phone Number","Phone Number","Email"', '"01","Nowhere-East (invented)","","Imaginary","","Member","Example Party","555-0100","555-0199","nowhere.east@example.invalid"', '"02","Nowhere-West (invented)","","Fictional","","Member","Example Party","555-0101","","nowhere.west@example.invalid"'].join("\r\n");
+const MLAS = ["Date file created", '"2030-Jan-01 00:00:00 -07:00"', "", '"Constituency Number","Constituency Name","MLA Title","MLA First Name","MLA Middle Names","MLA Last Name","Caucus","Phone Number","Phone Number","Email"', '"01","Nowhere-East (invented)","","Wilhelmina","","Fictionworth","Example Party","555-0100","555-0199","nowhere.east@example.invalid"', '"02","Nowhere-West (invented)","","Fictional","","Member","Example Party","555-0101","","nowhere.west@example.invalid"'].join("\r\n");
 
 /** Invented office holders, as pipeline/fetch.ts leaves them. The first held office around the planted contracts. */
 const office = (person: string, given: string, surname: string, over: Partial<Role>): Role => ({

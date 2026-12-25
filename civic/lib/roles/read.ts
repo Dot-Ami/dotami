@@ -32,11 +32,19 @@ export const listUrl = (legislature: number) => `${MEMBERS}?legl=${legislature}`
 export const memberUrl = (id: string) => `${MEMBERS}/member-information?mid=${id}&legl=31&from=mla_home`;
 const MEMBER_LINK = /member-information\?mid=(\d{4})[^"]*">([^<]*)<\/a>/g;
 
-/** The legislatures since the money records start: the 28th sat until May 2015. */
-export const legislatures = (html: string): number[] => [...new Set([...html.matchAll(/\?legl=(\d+)#m/g)].map((m) => Number(m[1])))].filter((n) => n >= 28).sort((a, b) => a - b);
+/** The legislatures since the money records start: the 28th sat until May 2015. One missing would quietly drop everyone who served only then. */
+export function legislatures(html: string): number[] {
+  const found = [...new Set([...html.matchAll(/\?legl=(\d+)#m/g)].map((m) => Number(m[1])))].filter((n) => n >= 28).sort((a, b) => a - b);
+  if (found.length < 4 || found.some((n, i) => n !== 28 + i)) throw new Error("the Assembly's list of legislatures has changed");
+  return found;
+}
 
-/** Member ids on one legislature's page. */
-export const memberIds = (html: string): string[] => [...new Set([...html.matchAll(MEMBER_LINK)].map((m) => m[1]))];
+/** Member ids on one legislature's page. A page with nobody on it is a notice or a changed page, not an empty legislature. */
+export function memberIds(html: string): string[] {
+  const ids = [...new Set([...html.matchAll(MEMBER_LINK)].map((m) => m[1]))];
+  if (ids.length === 0) throw new Error("a page of the Assembly's members names nobody");
+  return ids;
+}
 
 /** Names by member id, from the page that lists everyone, where surname and given names have a column each. */
 export function memberNames(html: string): Map<string, { surname: string; given: string }> {
@@ -61,7 +69,10 @@ function table<T extends keyof typeof TABLES>(html: string, name: T): Record<(ty
   const at = html.indexOf(`<div id="${name}">`);
   if (at < 0) throw new Error(`the page has no ${name} table`);
   const cell = /\s*<div class="col\d+"><span class="label">([^<]*)<\/span><span class="data">((?:(?!<\/span>)[\s\S])*)<\/span><\/div>/y;
-  return [...html.matchAll(new RegExp(`<div class="${name} mla_table">`, "g"))].map((m) => {
+  const rows = [...html.matchAll(new RegExp(`<div class="${name} mla_table">`, "g"))];
+  const inAll = [...html.matchAll(/class="([^"]*)"/g)].map(([, names]) => names.split(/\s+/)).filter((names) => names.includes(name) && names.includes("mla_table") && !names.includes("th")).length; // "th" is the headings
+  if (inAll !== rows.length) throw new Error(`the ${name} table has ${inAll} rows and only ${rows.length} look the way they did`);
+  return rows.map((m) => {
     const cells: [string, string][] = [];
     cell.lastIndex = m.index + m[0].length;
     for (let c = cell.exec(html); c; c = cell.exec(html)) cells.push([text(c[1]), text(c[2])]);
@@ -88,7 +99,12 @@ export function memberRoles(html: string, id: string, name: { surname: string; g
     const ridings = won.filter((e) => e.date >= when.start && (!when.end || e.date <= when.end)).map((e) => e.riding);
     return { ...base, ...when, office: "Member of the Legislative Assembly (MLA)", body: "Legislative Assembly of Alberta", place: [...new Set(ridings)].join("; ") || null, kind: "assembly" };
   });
-  const offices = table(html, "mla_or").map((row): Role => ({ ...base, ...dates(row), office: row.Position, body: row.Type === "Executive Council" ? "Alberta cabinet (Executive Council)" : "Legislative Assembly of Alberta", place: null, kind: KINDS[row.Type] ?? "assembly" }));
+  const offices = table(html, "mla_or").map((row): Role => {
+    const kind = KINDS[row.Type] ?? "assembly";
+    // A renamed heading would file a minister where "who was the minister?" doesn't look.
+    if (kind === "assembly" && /^(?:associate )?minister (?:of|without|responsible)\b|^president of (?:the executive council|treasury board)\b|^premier\b/i.test(row.Position)) throw new Error(`member ${id}: a cabinet post is under a heading this reader doesn't know (${row.Type})`);
+    return { ...base, ...dates(row), office: row.Position, body: kind === "cabinet" ? "Alberta cabinet (Executive Council)" : "Legislative Assembly of Alberta", place: null, kind };
+  });
   return [...seats, ...offices].filter((r) => r.office && (r.endIs === "current" || lastDay(r.end!) >= MONEY_STARTS));
 }
 
@@ -110,8 +126,8 @@ export function trusteeRoles(rows: string[][], { source, elected, page }: { sour
 
 const OFFICES: Record<string, string> = { MP: "Member of Parliament (MP)", Mayor: "Mayor", Councillor: "Councillor", Reeve: "Reeve", "Deputy Mayor": "Deputy Mayor" };
 
-/** Alberta's MPs, or one council, from Represent. It gives no dates, only who it lists now. */
-export function representRoles(json: string, source: string): Role[] {
+/** Alberta's MPs, or one council, from Represent. It gives no dates, only who it lists now. `page` is the link for someone it gives no secure page for. */
+export function representRoles(json: string, source: string, page: string): Role[] {
   const { objects, meta } = JSON.parse(json) as { objects: Record<string, unknown>[]; meta?: { next?: string | null } };
   if (!Array.isArray(objects) || objects.length === 0 || meta?.next) throw new Error(`${source}: Represent's answer isn't the whole list`);
   return objects.flatMap((o) => {
@@ -120,8 +136,8 @@ export function representRoles(json: string, source: string): Role[] {
     if (!office) throw new Error(`${source}: an office this reader doesn't know`);
     if (s("elected_office") === "MP" && !/\/boundaries\/[^/]+\/48\d+\/?$/.test(String((o.related as { boundary_url?: string } | undefined)?.boundary_url ?? ""))) return [];
     // The person's own official page when the list gives one, otherwise the list it was read from. Never a personal site.
-    const url = [s("url"), s("source_url")].find((u) => /^https:\/\//.test(u));
-    if (!s("last_name") || !s("first_name") || !url) return [];
+    const url = [s("url"), s("source_url")].find((u) => /^https:\/\//.test(u)) ?? page;
+    if (!s("last_name") || !s("first_name")) throw new Error(`${source}: someone is listed without a first or a last name`);
     const mp = office.startsWith("Member of Parliament");
     const body = s("representative_set_name").replace(/ No 1\b/, " No. 1");
     // "Lethbridge" as a ward of Lethbridge says nothing.

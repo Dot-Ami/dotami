@@ -50,7 +50,9 @@ say someone did wrong.** That limit protects the work:
   contract splits, one was confirmed.
 - Someone wrongly named can lose a business or be harassed, and whoever named them can be sued.
 
-So the tool never researches a person someone names. It runs the same tests on every organisation
+So the tool never builds a file on a person someone names. A person can be looked up only in the list of
+who held a public office, and that answer never says anything about money. A firm that carries its owner's
+name can still be found in the money search. The tool runs the same tests on every organisation
 and every department, and shows whatever comes out. If a person has done something wrong with public
 money, it shows up as payments and contracts, and that is where this tool looks.
 

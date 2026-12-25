@@ -11,7 +11,7 @@ import { MatchModel, WordWeights, join, named, neverSame, separateBodies } from 
 import { displayName, nameParts, schoolBoard, tokens } from "../lib/money/names.ts";
 import { nextSteps, pointTo, requestDraft, whichContracts, type CaseFacts } from "../lib/money/next-steps.ts";
 import { KindModel, namedAfterPerson, saysOrganisation, withoutPerson } from "../lib/money/recipient-kind.ts";
-import { PersonWords, carriesPersonsName, mayName, oneProfessional, storedDescription, storedName, storedNumber, withoutAddress } from "../lib/money/private.ts";
+import { PersonWords, carriesPersonsName, mayBeAPerson, mayName, oneProfessional, storedDescription, storedName, storedNumber, withoutAddress } from "../lib/money/private.ts";
 import { RULES, contextFor, dollars, isFormer, luckLine, ordinaryFor, questionFor } from "../lib/money/rules.ts";
 import { checkText } from "../lib/rules/moderation.ts";
 import { departmentLetter, mlaLetter } from "../lib/say/letters.ts";
@@ -189,7 +189,17 @@ describe("names", () => {
     const model = KindModel.train(Array.from({ length: 40 }, () => [...first.flatMap((f) => last.map((l) => ({ name: `${f} ${l}`, organisation: false }))), ...things.flatMap((t) => kinds.map((k) => ({ name: `${t} ${k}`, organisation: true })))]).flat());
     expect(namedAfterPerson("Tobias Quillfeather Consulting Ltd.", model)).toBe(true);
     expect(namedAfterPerson("Prairie Paving Ltd.", model)).toBe(false);
+    expect(namedAfterPerson("S.I. Systems Ltd.", model)).toBe(false); // initials alone aren't a name
+    // written into the database and read back, it judges the same way
+    const again = KindModel.fromText(model.toText());
+    expect(["Tobias Quillfeather Consulting Ltd.", "Prairie Paving Ltd.", "The Quillfeather Family Trust", "Dr. Oswin Pennywhisk", "Summit Software Corp."].map((name) => mayBeAPerson(name, again))).toEqual([true, false, true, true, false]);
     expect(saysOrganisation("ZEPHYRINE QUILLFEATHER")).toBe(false);
+    // a trade the lists didn't know, two owners, four names, a trust with more words
+    for (const name of ["Tobias Quillfeather Architect Ltd.", "Tobias Quillfeather Physiotherapy Inc.", "Tobias Quillfeather and Oswin Pennywhisk Holdings Inc.", "Zephyrine Tobias Oswin Quillfeather", "Oswin Pennywhisk Revocable Living Trust"]) expect(mayBeAPerson(name, model), name).toBe(true);
+    // whoever does the work, written in front of the university that is paid
+    expect(withoutPerson("TOBIAS QUILLFEATHER UNIVERSITY OF NOWHERE", model)).toBe("UNIVERSITY OF NOWHERE");
+    expect(withoutPerson("DR. TOBIAS QUILLFEATHER, THE UNIVERSITY OF NOWHERE", model)).toBe("THE UNIVERSITY OF NOWHERE");
+    expect(withoutPerson("PRAIRIE HARVEST UNIVERSITY OF NOWHERE", model)).toBe("PRAIRIE HARVEST UNIVERSITY OF NOWHERE");
   });
 });
 
@@ -253,7 +263,16 @@ describe("what may be stored", () => {
   it("a society or a village called after someone isn't one person", () => {
     expect(carriesPersonsName("Tobias Wimplethorpe Consulting Ltd.", judge)).toBe(true);
     expect(carriesPersonsName("Tobias Wimplethorpe Memorial Society", judge)).toBe(false);
+    expect(carriesPersonsName("Tobias Wimplethorpe Counselling Centre Ltd.", judge)).toBe(true); // a company can call itself a centre
     expect(carriesPersonsName("Summer Village of Tobias Wimplethorpe", judge)).toBe(false);
+    for (const name of ["Government of Tobias Wimplethorpe", "RCMP Tobias Wimplethorpe Division", "MD of Tobias Wimplethorpe No 1", "Conseil Tobias Wimplethorpe"]) expect(carriesPersonsName(name, judge), name).toBe(false);
+  });
+  it("a common given name and then a word companies don't use reads as an owner's name, whatever the trade", () => {
+    for (const name of ["Tobias Vanderquill Sound Inc.", "Tobias Q. Vanderquill Whittling Ltd.", "Dr. Zephyrine Vanderquill Inc."]) expect(carriesPersonsName(name, judge), name).toBe(true);
+    for (const name of ["Widgetco Sound Inc.", "Tobias 2000 Ltd.", "Tobias Ltd."]) expect(carriesPersonsName(name, judge), name).toBe(false);
+    // a rarer given name counts only when companies hardly use it
+    const rarer = { model: null, words: new PersonWords(Array.from({ length: 12 }, (_, i) => `${i % 2 ? "MARGOLOTTA" : "BUFFLE"} NAME${"ABCDEFGHIJKL"[i]}`).flatMap((n) => [n, n]), ["BUFFLE FEEDS LTD", "BUFFLE TOYS LTD", "BUFFLE INC"]) };
+    expect(["Margolotta Vanderquill Whittling Ltd.", "Buffle Vanderquill Whittling Ltd."].map((name) => carriesPersonsName(name, rarer))).toEqual([true, false]);
   });
 });
 
@@ -268,6 +287,9 @@ it("a federal amendment beats the original it amends, even when the file lists t
   const report = (instrument_type: string, contract_value: string, reporting_period = "2024-2025-Q1") => ({ procurement_id: "FED-9", vendor_name: "Pretend Ltd.", contract_date: "2024-05-01", owner_org: "ex", original_value: "100", contract_value, instrument_type, reporting_period });
   expect(latestFederal([report("A", "150"), report("C", "100")])).toMatchObject([{ cents: 150_00 }]);
   expect(latestFederal([report("C", "100"), report("A", "150")])).toMatchObject([{ cents: 150_00 }]);
+  // paid by card: each quarter is its own money, and a quarter reported again is still one
+  const card = (contract_date: string, value: string, period: string) => ({ ...report("C", value, period), contract_date, comments_en: "Acquisition card transaction(s) against a contractual arrangement." });
+  expect(latestFederal([card("2024-04-04", "100", "2024-2025-Q1"), card("2024-07-05", "30", "2024-2025-Q2"), card("2024-07-05", "40", "2024-2025-Q3")]).map((c) => c.cents)).toEqual([100_00, 40_00]);
   expect(latestFederal([report("A", "175", "2024-2025-Q2"), report("A", "150")])).toMatchObject([{ cents: 175_00 }]);
 });
 

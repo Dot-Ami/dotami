@@ -109,7 +109,7 @@ test("closed routes say closed, open ones say open, and a link opens its card", 
   await expect(page.getByTestId("route-recall")).toContainText("Closed for now");
   await expect(page.getByTestId("route-budget-survey")).toContainText("Open");
   await page.getByLabel("Your riding").selectOption("Nowhere-East (invented)");
-  await expect(page.getByTestId("mla")).toContainText("Imaginary Member");
+  await expect(page.getByTestId("mla")).toContainText("Wilhelmina Fictionworth");
 });
 
 test("supplier payments: who was paid, by which department, and what the list doesn't name", async ({ page }) => {

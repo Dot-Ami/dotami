@@ -40,7 +40,12 @@ export function MlaFinder({ list }: { list: Mla[] }) {
           <p className="mt-1 text-sm">
             Not sure? <a href="https://www.elections.ab.ca/resources/maps/">Look at the riding maps</a>. If yours isn&rsquo;t in the list, the seat was empty when this was downloaded: write to the minister, or to a neighbouring MLA.
           </p>
-          {mine && (
+          {mine && !mine.name && (
+            <p className="mt-3" data-testid="mla">
+              This MLA isn&rsquo;t shown here. The Assembly&rsquo;s own list says how to reach them: <a href="https://www.assembly.ab.ca/members/members-of-the-legislative-assembly">Members of the Legislative Assembly</a>.
+            </p>
+          )}
+          {mine?.name && (
             <p className="mt-3" data-testid="mla">
               <strong>
                 {mine.title ? `${mine.title} ` : ""}

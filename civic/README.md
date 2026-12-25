@@ -18,7 +18,7 @@ you can do about it. It runs on your own computer.
 - **Example issue.** An invented town and an invented factory, to show how to take one decision apart.
 
 > **A pattern is a question for a department. It is never proof that anyone did wrong.** The only people
-> named hold or held a public office. The app sends nothing. It isn't legal advice.
+> named on purpose hold or held a public office. The app sends nothing. It isn't legal advice.
 
 *Working name. It needs a new one before anyone else sees it: [CONCEPT.md](CONCEPT.md#the-name).*
 
@@ -35,8 +35,16 @@ npm start            # http://127.0.0.1:3200
 ```
 
 The download takes about half an hour, because the sites ask for a wait between requests. If it stops,
-run it again the same day and it carries on. To rebuild without downloading again: `npm run data:build` (about a minute and a half). Without the
+run it again the same day and it carries on. Without the
 data, or with a file an older version built, the app still runs and shows how to get it.
+
+Later on:
+
+| Command | What it does |
+| --- | --- |
+| `npm run data:offices` | Reads who holds office again, about half an hour. Worth doing after an election or a cabinet change |
+| `npm run data:refresh` | Downloads everything again, except what was already downloaded today |
+| `npm run data:build` | Builds the database again without downloading, about a minute and a half. Needed after an update to this code |
 
 ## Check it
 
@@ -104,4 +112,6 @@ so it can move out as it is.
 Contains information licensed under the
 [Open Government Licence – Alberta](https://open.alberta.ca/licence) and the
 [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada).
-MLA records © Legislative Assembly of Alberta. Neither government nor the Assembly endorses this.
+MLA records © Legislative Assembly of Alberta. Members of Parliament and council members come from
+[Represent](https://represent.opennorth.ca/), run by the non-profit Open North, which copies them from each
+body's own site. We found no licence for that data on Represent. None of these bodies endorses this.

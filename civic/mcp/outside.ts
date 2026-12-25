@@ -1,48 +1,85 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 
+import { cents } from "../lib/money/csv.ts";
 import { nameParts } from "../lib/money/names.ts";
-import { isBuilt, organisation, type Organisation } from "../lib/money/queries.ts";
+import { isBuilt, namesakes, organisation, readsAsPerson, type Organisation } from "../lib/money/queries.ts";
+import { namesOfficeHolder } from "../lib/roles/queries.ts";
 import { latestFederal } from "../pipeline/build.ts";
-import type { Ask } from "./polite.ts";
+import { Missing, type Ask } from "./polite.ts";
 import { LIMITS, Trouble, answer, tool } from "./shared.ts";
 
 /**
  * Public registers beyond this computer, asked about organisations only. No tool here takes a
- * person's name. What goes out is the name of an organisation already in our records, a company's
- * registered number, or the address of an official page. A firm that may carry its owner's name is
- * never looked up. What comes back is cut to the fields named here before a model sees it.
+ * person's name. What goes out is the name of an organisation already in our records, a company
+ * number those answers led to, or the address of an official page as it was given. A firm whose name
+ * looks like a person's first and last name isn't looked up, whatever its size, though the test can
+ * miss one. What comes back is cut to the fields named here
+ * before a model sees it, and a name that may be a person's is left out.
  */
 const INSTRUCTIONS = `Public registers on other sites, about organisations in this computer's records: federal contracts and grants, company registration and parent companies, and old copies of official pages. Read only.
 
 - Find the organisation with the civic-trace-records tools first, and pass its slug.
 - Each call sends that organisation's name, or the address asked about, to the site named in the tool. Nothing else goes.
-- A federal answer with complete: false is part of the picture. Call the tool again until it's complete before giving a total.
+- Give a total only when complete is true. When callAgain is true, call the tool again with the same slug to read on.
 - The sites ask for pauses, up to 20 seconds between requests, so a call can take a while. Don't run several at once.
-- A name match isn't proof that it's the same organisation. Compare the city, province and registered number, and say what matched.
+- These tools match on name alone. That isn't proof of the same organisation. Compare the city, province and registered number where the answer gives them, and say what matched and what couldn't be checked.
 - "Nothing found" and "no parent on file" mean only that. Say so, and never read them as hiding something.
 
 ${LIMITS}`;
 
 const outside = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } as const;
 const slugField = z.string().trim().min(2).max(120).describe("The organisation's slug from search_organisations");
+const FAILED = "The tool failed. Nothing was found out either way. Try once more, and if it keeps failing, close Claude and open it again.";
 
-const keyOf = (name: string) => nameParts(name).key;
-/** Federal names often hold both languages: "Name|Nom" or "Name / Nom". */
-const halves = (name: string) => [name, ...name.split(/\s*\|\s*|\s+\/\s+/)].filter(Boolean);
+const CONTRACTS = { id: "fac950c0-00d5-4ec1-a4d3-9cbebf98a305", page: "https://search.open.canada.ca/contracts/" };
+const GRANTS = { id: "1d15a62f-5656-49ad-8c88-f40ce689d831", page: "https://search.open.canada.ca/grants/" };
+const REGISTER = "https://search.gleif.org/";
 
-function known(slug: string): Organisation {
+function known(slug: string, byHand: string): Organisation {
   if (!isBuilt()) throw new Trouble("The records aren't on this computer yet. In the civic folder, run: npm run data");
   const org = organisation(slug);
   if (!org) throw new Trouble("No organisation in our records has that slug. Use search_organisations first.");
-  if (org.person_named) throw new Trouble("This firm may carry its owner's name, so it isn't looked up on other sites.");
+  if (org.maybe_person) throw new Trouble(`This firm's name may hold a person's name, so it isn't sent to other sites. A person can look it up by hand: ${byHand}`);
   return org;
 }
-/** Is this name one that our records already join to the organisation? */
-function sameName(org: Organisation) {
-  const keys = new Set([org.name, ...org.spellings.map((s) => s.name)].map(keyOf));
-  return (name: string) => halves(name).some((half) => keys.has(keyOf(half)));
+
+const formOf = (name: string) => [...new Set(nameParts(name).legal)].sort().join(" ");
+/** A note in brackets that puts the name somewhere else: "Pretend Services (Ontario)", "Pretend Services (BC) Ltd." */
+const ELSEWHERE_IN_CANADA = /\([^()]*\b(?:british columbia|b\.?c|saskatchewan|manitoba|ontario|qu[eé]bec|new brunswick|nova scotia|prince edward island|newfoundland|labrador|yukon|northwest territories|nunavut|atlantic|u\.?s\.?a?)\b[^()]*\)[\s,]*(?:(?:ltd|limited|lt[eé]e|inc|incorporated|corp|corporation|company|co|llp|llc|ulc|lp)\.?[\s,]*)*$/i;
+
+/**
+ * A name's key with the words inside its brackets, and without them. The same name is written in
+ * capitals in one file and not in another, so neither may depend on capitals. "(Canada)" is part of a
+ * company's name. Any other short bracket may be left out by one of the two: "Pretend Daycare (PDC) Ltd."
+ */
+function shape(name: string) {
+  const plain = name.replace(/\(\s*(?:canada|cda)\s*\)/gi, " Canada ").toUpperCase();
+  const [open, bare] = [nameParts(plain.replace(/\(([^()]*)\)(?=[\s.,;]*[^\s.,;])/g, " $1 ")).key, nameParts(plain).key];
+  return { open, bare, bracket: open !== bare };
 }
+
+/**
+ * Which rows are this organisation's. A federal name often holds both languages, "Name|Nom" or
+ * "Name / Nom", and either half will do, but " / " can also join two firms: "both" says so. When our
+ * records keep two organisations apart by their legal ending alone, a row must have the right one.
+ */
+function matcher(org: Organisation, others: { name: string }[]) {
+  const ours = [org.name, ...org.spellings.map((s) => s.name)];
+  const [shapes, forms, places] = [ours.map(shape), new Set(ours.map(formOf)), ours.some((n) => ELSEWHERE_IN_CANADA.test(n))];
+  const [open, bare, noBracket] = [new Set(shapes.map((s) => s.open)), new Set(shapes.map((s) => s.bare)), new Set(shapes.filter((s) => !s.bracket).map((s) => s.bare))];
+  const named = (name: string) => {
+    const s = shape(name);
+    return open.has(s.open) || (s.bracket ? noBracket : bare).has(s.bare); // "(East)" is never "(West)"
+  };
+  const is = (name: string) => named(name) && (others.length === 0 || forms.has(formOf(name))) && (places || !ELSEWHERE_IN_CANADA.test(name));
+  return (name: string): "ours" | "both" | "no" => {
+    if (is(name)) return "ours";
+    if (name.split(/\s*\|\s*/).some(is)) return "ours";
+    return name.split(/\s+\/\s+/).some(is) ? "both" : "no";
+  };
+}
+
 /** A name as written, without "Ltd." and the like at the end, so other ways of ending it come up too. */
 const bareName = (name: string) => {
   let bare = name.replace(/["'’\\|&!:*()<>]+/g, " ").replace(/\s+/g, " ").trim();
@@ -54,13 +91,17 @@ const bareName = (name: string) => {
 };
 /**
  * The spellings to ask the federal files for, each as a phrase, any one of which will do. The search
- * drops single letters, so "S I Systems" would bring back every company called "systems": a
- * spelling like that is asked for only when there is no other.
+ * drops single letters, so "S I Systems" would bring back every company called "systems": a spelling
+ * that leaves one word is asked for only when there is no other. Whatever isn't asked for is said.
  */
-function spellings(org: Organisation): string {
-  const all = [...new Map([org.name, ...org.spellings.map((s) => s.name)].map((name) => [bareName(name).toLowerCase(), bareName(name)])).values()].filter((name) => /[\p{L}\d]{2}|\p{L}\.\p{L}/u.test(name));
-  const whole = all.filter((name) => !/(?:^|\s)\p{L}\.?(?=\s|$)/u.test(name));
-  return (whole.length ? whole : all).slice(0, 12).map((name) => `'${name}'`).join(" | ");
+function spellings(org: Organisation, byHand: string): { phrase: string; asked: string[]; notAsked: string[] } {
+  const all = [...new Map([org.name, ...org.spellings.map((s) => s.name)].map((name) => [bareName(name).toLowerCase(), bareName(name.replace(/['’](?=s\b)/gi, ""))])).entries()].map(([sent, plain]) => ({ sent, plain }));
+  const wordsLeft = ({ plain }: { plain: string }) => plain.split(/\s+/).filter((w) => /[\p{L}\d]{2}|\p{L}\.\p{L}/u.test(w)).length;
+  const lone = ({ plain }: { plain: string }) => /(?:^|\s)\p{L}\.?(?=\s|$)/u.test(plain);
+  const good = all.filter((n) => wordsLeft(n) > 0 && (!lone(n) || wordsLeft(n) > 1));
+  const asked = (good.length ? good : all.filter((n) => wordsLeft(n) > 0)).slice(0, 12).map((n) => n.sent);
+  if (asked.length === 0) throw new Trouble(`The site's search ignores single letters, and this name has nothing else, so a program can't look it up. A person can: ${byHand}`);
+  return { phrase: asked.map((name) => `'${name}'`).join(" | "), asked, notAsked: all.map((n) => n.sent).filter((n) => !asked.includes(n)) };
 }
 
 const DATASTORE = "https://open.canada.ca/data/api/3/action/datastore_search";
@@ -75,37 +116,89 @@ type FederalRow = Record<string, string>;
  * Rows of one federal table whose `column` names this organisation. A long answer is read over
  * several calls: pages already read are kept by `ask`, so each call picks up where the last stopped.
  */
-async function federalRows(ask: Ask, org: Organisation, resource: string, column: string, fields: string[], signal?: AbortSignal) {
+async function federalRows(ask: Ask, org: Organisation, table: { id: string; page: string }, column: string, fields: string[], signal?: AbortSignal) {
   const started = Date.now();
+  const names = spellings(org, table.page);
   const found = new Map<string, FederalRow>(); // by the site's own row number, in case two pages overlap
-  let [total, readAt] = [0, ""];
-  let offset = 0;
-  for (; offset === 0 || (offset < total && Date.now() - started < LONG_ENOUGH); offset += PAGE) {
+  let [total, readAt, offset, ranDry] = [0, "", 0, false];
+  while (offset === 0 || (offset < total && !ranDry && Date.now() - started < LONG_ENOUGH)) {
     const address = new URL(DATASTORE);
-    address.search = new URLSearchParams({ resource_id: resource, q: JSON.stringify({ [column]: spellings(org) }), plain: "false", fields: ["_id", column, ...fields].join(","), limit: String(PAGE), offset: String(offset) }).toString();
+    address.search = new URLSearchParams({ resource_id: table.id, q: JSON.stringify({ [column]: names.phrase }), plain: "false", fields: ["_id", column, ...fields].join(","), limit: String(PAGE), offset: String(offset) }).toString();
     const page = await ask(address, signal);
     const read = rowsAnswer.safeParse(page.data);
     if (!read.success) throw new Trouble("Canada's open data site has changed its answer. The tool needs updating.");
+    const { records } = read.data.result;
     total = read.data.result.total;
     readAt ||= page.readAt;
-    for (const r of read.data.result.records) found.set(String(r._id), Object.fromEntries(Object.entries(r).map(([k, v]) => [k, String(v ?? "")])));
+    for (const r of records) found.set(String(r._id), Object.fromEntries(Object.entries(r).map(([k, v]) => [k, String(v ?? "")])));
+    offset += records.length;
+    ranDry = records.length === 0;
+    if (total === 0) break;
   }
-  const same = sameName(org);
-  const rows = [...found.values()];
-  const kept = rows.filter((r) => same(r[column]));
-  // Names we can't match stay behind: one of them could be a person's.
-  const missing = Math.max(0, total - rows.length);
-  const complete = offset >= total;
-  const progress = !complete
+  const others = namesakes(org.slug);
+  const match = matcher(org, others);
+  // In the file's own order, so two changes in one quarter always give the same answer.
+  const rows = [...found.values()].sort((a, b) => Number(a._id) - Number(b._id)).map((row) => ({ row, match: match(row[column]) }));
+  const kept = rows.filter((r) => r.match !== "no");
+  const missing = Math.max(0, total - found.size);
+  const callAgain = offset < total && !ranDry;
+  // The site has no fixed order, so a few rows can fall between two pages. More than that isn't a total.
+  const complete = !callAgain && missing <= Math.max(5, total * 0.01);
+  const progress = callAgain
     ? `NOT COMPLETE: ${missing} of ${total} rows are still to be read, so don't give these totals. Call this again with the same slug to read on.`
-    : missing === 0
-      ? "Every row was read."
-      : `Every page was read, but the site skipped ${missing} of ${total} rows between pages, so totals may be slightly low.`;
-  return { kept, readAt, leftOut: rows.length - kept.length, complete, progress };
+    : !complete
+      ? `NOT COMPLETE: the site gave only ${found.size} of ${total} rows, and asking again won't help. Don't give these totals. A person can check the page by hand.`
+      : missing === 0
+        ? "Every row under the names in searchedFor was read."
+        : `Every page was read, but the site skipped ${missing} of ${total} rows between pages, so totals may be low.`;
+  return {
+    kept: kept.map((r) => r.row),
+    joint: new Set(kept.filter((r) => r.match === "both").map((r) => r.row._id)),
+    readAt,
+    state: { complete, callAgain, progress, searchedFor: names.asked, ...(names.notAsked.length ? { notSearchedFor: names.notAsked.slice(0, 20) } : {}) },
+    // Names we can't match stay behind: one of them could be a person's.
+    matching: { rowsUnderOtherNames: rows.length - kept.length, ...(others.length ? { otherOrganisationsWithThisName: others.map((o) => o.name) } : {}) },
+  };
 }
+const BY_NAME = "Matched by name only. A different organisation with the same name elsewhere in Canada may be in here.";
+const JOINT = "andAnotherName counts what was recorded under two names, such as a joint venture or the same name in French. It is already in the total.";
+const MISSED = "Rows under other names, and spellings in notSearchedFor, may be the same organisation written another way. A person can search the page by hand to check.";
+
 const english = (text: string) => text.split("|")[0].trim();
-const inCents = (value: string) => (/^-?\d+(\.\d+)?$/.test(value) ? Math.round(Number(value) * 100) : null);
 const sum = (rows: { cents: number }[]) => rows.reduce((total, r) => total + r.cents, 0);
+const totalOf = (rows: { cents: number }[]) => ({ count: rows.length, cents: sum(rows) });
+
+/** What a file writes when an agreement has no number. */
+const NO_NUMBER = /^(?:n\/?a|none|nil|null|unknown|tbd|[-–.0\s]*)$/i;
+/**
+ * An agreement is listed again each time it changes, often under a new reference, and sometimes by a
+ * department that has since been renamed. Its own number stays the same when the file gives one, but
+ * two agreements can share a number, even in one department, so more than the number must agree.
+ */
+function agreementsIn(rows: FederalRow[]): FederalRow[][] {
+  const byNumber = new Map<string, FederalRow[][]>();
+  const change = (row: FederalRow) => Number(row.amendment_number) || 0;
+  /** How surely two rows under one number are one agreement. 0: they aren't, or nothing says so. */
+  const agree = (a: FederalRow, b: FederalRow): number => {
+    const [department, start, program] = [english(a.owner_org_title) === english(b.owner_org_title), ...["agreement_start_date", "prog_name_en"].map((k) => a[k] !== "" && a[k] === b[k])];
+    if ((department || start) && a.ref_number === b.ref_number) return 4;
+    // Two first entries are two agreements, unless the rest says one was entered twice, or again under a department's new name.
+    if (change(a) === 0 && change(b) === 0) return start && program ? 2 + Number(department) : 0;
+    return department ? 1 + Number(start) + Number(program) : start && program ? 1 : 0; // the federal year starts on one day for everyone, so a shared start says little
+  };
+  // First entries go first, then each change joins the one it fits best. When it fits several equally
+  // well it covers them all: one real agreement was entered in two parts, then changed to their sum.
+  for (const row of [...rows].sort((a, b) => change(a) - change(b))) {
+    const number = row.agreement_number.trim();
+    const id = NO_NUMBER.test(number) ? `reference ${row.ref_number}` : `number ${number.toUpperCase()}`;
+    const groups = byNumber.get(id) ?? [];
+    const fits = groups.map((group) => Math.max(...group.map((other) => agree(other, row))));
+    const best = Math.max(1, ...fits); // 1 is the least that counts as a fit
+    byNumber.set(id, [...groups.filter((_, i) => fits[i] !== best), [...groups.filter((_, i) => fits[i] === best).flat(), row]]);
+  }
+  return [...byNumber.values()].flat();
+}
+
 function byDepartment(rows: { department: string; cents: number }[]) {
   const totals = new Map<string, { department: string; count: number; cents: number }>();
   for (const r of rows) {
@@ -115,9 +208,8 @@ function byDepartment(rows: { department: string; cents: number }[]) {
   return [...totals.values()].sort((a, b) => b.cents - a.cents);
 }
 
-const CONTRACTS = { id: "fac950c0-00d5-4ec1-a4d3-9cbebf98a305", page: "https://search.open.canada.ca/contracts/" };
-const GRANTS = { id: "1d15a62f-5656-49ad-8c88-f40ce689d831", page: "https://search.open.canada.ca/grants/" };
-
+/** Pages of 100 read when looking for a company, with two seconds between them. */
+const GLEIF_PAGES = 5;
 const LEI = /^[0-9A-Z]{18}[0-9]{2}$/;
 const place = z.object({ city: z.string().nullish(), region: z.string().nullish(), country: z.string().nullish() }).nullish();
 const link = z.object({ links: z.record(z.string(), z.string()).optional() }).optional();
@@ -157,12 +249,42 @@ const companyFacts = ({ attributes: { lei, entity, registration } }: Company) =>
 });
 /** One person trading under their own name can have an entry. We don't show those. */
 const notAPerson = (c: Company) => c.attributes.entity.category !== "SOLE_PROPRIETOR";
+/** What is shown for a company whose name may be its owner's or a family's: a link for a person to follow, and nothing else. */
+const nameless = (c: Company) => ({ name: "A company whose name may be a person's (not shown)", page: `https://search.gleif.org/#/record/${c.attributes.lei}` });
 
-/** Official pages an old copy may be looked up for: the publishers in our own source list, and the registers we link to. */
-const OFFICIAL = new Set(["www.alberta.ca", "open.alberta.ca", "purchasing.alberta.ca", "www.assembly.ab.ca", "www.oag.ab.ca", "www.ethicscommissioner.ab.ca", "www.elections.ab.ca", "albertalobbyistregistry.ca", "kings-printer.alberta.ca", "open.canada.ca", "search.open.canada.ca", "lobbycanada.gc.ca", "www.calgary.ca", "data.calgary.ca", "www.edmonton.ca", "data.edmonton.ca"]);
+/** Official pages an old copy may be looked up for: the publishers in our own source list. Sites that are only a search page are left out, because the address would hold what was searched for. */
+const OFFICIAL = new Set(["www.alberta.ca", "open.alberta.ca", "purchasing.alberta.ca", "www.assembly.ab.ca", "www.oag.ab.ca", "www.ethicscommissioner.ab.ca", "www.elections.ab.ca", "kings-printer.alberta.ca", "open.canada.ca", "www.calgary.ca", "data.calgary.ca", "www.edmonton.ca", "data.edmonton.ca"]);
+/** The only parts allowed after a "?": they pick a page by number. */
+const PAGE_NUMBERS: Record<string, RegExp> = { mid: /^\d{1,6}$/, legl: /^\d{1,3}$/, from: /^mla_home$/, id: /^\d{1,9}$/, page: /^\d{1,5}$/, year: /^\d{4}$/ };
+
+/** Why this address may not be sent, or null. What a person types into an address can be anything, a name included. */
+function whyNot(page: URL): string | null {
+  if (page.protocol !== "https:" || !OFFICIAL.has(page.hostname) || page.username || page.password || page.port) return "Only the official sites named in this tool's description can be looked up.";
+  if (page.hash || [...page.searchParams].some(([key, value]) => !(Object.hasOwn(PAGE_NUMBERS, key) && PAGE_NUMBERS[key].test(value)))) return "Only a page's own address can be looked up. Leave out any search words and anything after a #.";
+  let words: string;
+  try {
+    words = decodeURIComponent(page.pathname);
+  } catch {
+    return "That address can't be read.";
+  }
+  if (/\/search(?:\/|$)/i.test(words)) return "Only a page's own address can be looked up, not a search.";
+  if (words.includes("*")) return "One page at a time: an address with a * in it asks for many.";
+  const plain = words.replace(/[^\p{L}'’]+/gu, " ");
+  const apart = plain.replace(/(?<=\p{Ll})(?<!Ma?c)(?=\p{Lu})/gu, " "); // "WilhelminaFictionworth"
+  if (namesOfficeHolder(plain) || namesOfficeHolder(apart)) return "That address holds the name of someone in office, so it isn't sent to another site. A person can look it up by hand: https://web.archive.org/";
+  return null;
+}
+/** One address however it is written: http or https, with or without "www." and a slash at the end. */
+const samePage = (address: string) => address.toLowerCase().replace(/^https?:\/\/(?:www\.)?/, "").replace(/^([^/]+):\d+/, "$1").replace(/\/(?=$|\?)/, "");
 
 /** `ask` is shared by every connection to one process, so they wait in one line for each site. */
-export const outsideServer = (ask: Ask) => (): McpServer => {
+export const outsideServer = (ask: Ask) => {
+  /** Companies an answer has led to, so a family is only ever followed from an organisation in our records. True: its name is our own organisation's. */
+  const led = new Map<string, boolean>();
+  return (): McpServer => build(ask, led);
+};
+
+function build(ask: Ask, led: Map<string, boolean>): McpServer {
   const server = new McpServer({ name: "civic-trace-outside", title: "Civic Trace: outside registers", version: "0.1.0" }, { instructions: INSTRUCTIONS });
 
   server.registerTool(
@@ -175,78 +297,101 @@ export const outsideServer = (ask: Ask) => (): McpServer => {
     },
     ({ slug }, ctx) =>
       tool(async () => {
-        const org = known(slug);
-        const found = await federalRows(ask, org, CONTRACTS.id, "vendor_name", ["reference_number", "procurement_id", "owner_org", "owner_org_title", "contract_date", "contract_value", "original_value", "solicitation_procedure", "number_of_bids", "reporting_period", "instrument_type"], ctx.mcpReq.signal);
-        const contracts = latestFederal(found.kept)
-          .map(({ row, cents, amendments }) => ({ reference: row.reference_number, department: english(row.owner_org_title), date: row.contract_date, cents, firstCents: inCents(row.original_value), amendments, competition: row.solicitation_procedure || null, bids: row.number_of_bids || null }))
+        const org = known(slug, CONTRACTS.page);
+        const found = await federalRows(ask, org, CONTRACTS, "vendor_name", ["reference_number", "procurement_id", "owner_org", "owner_org_title", "contract_date", "contract_value", "original_value", "solicitation_procedure", "number_of_bids", "reporting_period", "instrument_type", "comments_en"], ctx.mcpReq.signal);
+        // Every row kept is this organisation's, so one contract reported under two spellings is one contract.
+        const contracts = latestFederal(found.kept.map((row) => ({ ...row, vendor_name: org.name })))
+          .map(({ row, cents: value, amendments }) => ({ joint: found.joint.has(row._id), reference: row.reference_number, department: english(row.owner_org_title), date: row.contract_date, cents: value, firstCents: cents(row.original_value), amendments, competition: row.solicitation_procedure || null, bids: row.number_of_bids || null }))
           .sort((a, b) => b.cents - a.cents);
         return answer({
           organisation: org.name,
-          complete: found.complete,
-          progress: found.progress,
+          ...found.state,
           contracts: contracts.length,
           cents: sum(contracts),
+          andAnotherName: totalOf(contracts.filter((c) => c.joint)),
           byDepartment: byDepartment(contracts),
-          largest: contracts.slice(0, 20),
+          largest: contracts.slice(0, 20).map(({ joint, ...c }) => ({ ...c, ...(joint ? { andAnotherName: true } : {}) })),
           centsOnThisComputer: org.federal_cents,
-          rowsUnderOtherNames: found.leftOut,
-          notes: ["centsOnThisComputer is only what was billed from Alberta. If it is higher than cents, this search missed some spellings, so use the higher figure.", "Each contract is counted once, at its latest value. Standing offers are left out: they are price lists.", "competition: OB bids were invited on the government's tendering site, TC bids were invited another way, such as by email, ST bids came from a list of qualified suppliers, AC notice was given that one supplier was about to be picked and nobody else qualified, TN no bids were asked for. Blank means the file doesn't say.", "Rows under other names may be the same firm written another way. Search the page by hand to check."],
+          ...found.matching,
+          notes: [BY_NAME, JOINT, MISSED, "centsOnThisComputer is only what was billed from Alberta, on the day the records here were downloaded. If it is higher than cents, either this search missed some spellings or a contract has been cut since. Give both figures and say so.", "Each contract is counted once, at its latest value. One paid by government card is counted quarter by quarter. Standing offers are left out: they are price lists.", "competition: OB bids were invited on the government's tendering site, TC bids were invited another way, such as by email, ST bids came from a list of qualified suppliers, AC notice was given that one supplier was about to be picked and nobody else qualified, TN no bids were asked for. Blank means the file doesn't say."],
           source: { title: "Proactive publication: contracts over $10,000", publisher: "Government of Canada", page: CONTRACTS.page, licence: "Open Government Licence – Canada", readOn: found.readAt },
         });
-      }),
+      }, FAILED),
   );
 
   server.registerTool(
     "find_federal_grants",
     {
       title: "Federal grants and contributions",
-      description: "Asks open.canada.ca for federal grants and contributions to an organisation. Rows marked as private people are dropped. Amounts are in cents.",
+      description: "Asks open.canada.ca for federal grants and contributions to an organisation, with the province each went to. Rows marked as private people are dropped. Amounts are in cents.",
       inputSchema: z.object({ slug: slugField }).strict(),
       annotations: outside,
     },
     ({ slug }, ctx) =>
       tool(async () => {
-        const org = known(slug);
-        const found = await federalRows(ask, org, GRANTS.id, "recipient_legal_name", ["ref_number", "amendment_number", "amendment_date", "agreement_number", "recipient_type", "owner_org_title", "prog_name_en", "agreement_value", "agreement_start_date", "agreement_end_date"], ctx.mcpReq.signal);
-        // An agreement is listed again each time it changes, often under a new reference and sometimes by
-        // a department that has since been renamed. Its own number stays the same, when the file gives one.
-        const latest = new Map<string, FederalRow>();
-        const newer = (a: FederalRow, b: FederalRow) => Number(a.amendment_number || 0) - Number(b.amendment_number || 0) || a.amendment_date.localeCompare(b.amendment_date) || Number(a.agreement_value) - Number(b.agreement_value);
-        for (const row of found.kept.filter((r) => r.recipient_type !== "P")) {
-          const id = row.agreement_number || row.ref_number;
-          const before = latest.get(id);
-          if (!before || newer(row, before) > 0) latest.set(id, row);
-        }
-        const grants = [...latest.values()]
-          .flatMap((r) => {
-            const cents = inCents(r.agreement_value);
-            return cents === null ? [] : [{ reference: r.ref_number, department: english(r.owner_org_title), program: r.prog_name_en || null, start: r.agreement_start_date || null, end: r.agreement_end_date || null, cents, amendments: Number(r.amendment_number || 0) }];
+        const org = known(slug, GRANTS.page);
+        const found = await federalRows(ask, org, GRANTS, "recipient_legal_name", ["ref_number", "amendment_number", "amendment_date", "agreement_number", "recipient_type", "recipient_province", "recipient_city", "owner_org_title", "prog_name_en", "agreement_value", "agreement_start_date", "agreement_end_date"], ctx.mcpReq.signal);
+        const newer = (a: FederalRow, b: FederalRow) => Number(b.amendment_number || 0) - Number(a.amendment_number || 0) || b.amendment_date.localeCompare(a.amendment_date) || Number(b._id) - Number(a._id);
+        const agreements = agreementsIn(found.kept.filter((r) => r.recipient_type !== "P"));
+        const grants = agreements
+          .flatMap((rows) => {
+            // The latest amount that can be read: a later change can leave it blank.
+            const r = rows.filter((row) => cents(row.agreement_value) !== null).sort(newer)[0];
+            return r ? [{ joint: found.joint.has(r._id), reference: r.ref_number, department: english(r.owner_org_title), program: r.prog_name_en || null, city: english(r.recipient_city) || null, province: r.recipient_province || null, start: r.agreement_start_date || null, end: r.agreement_end_date || null, cents: cents(r.agreement_value)!, amendments: Math.max(...rows.map((row) => Number(row.amendment_number) || 0)) }] : [];
           })
           .sort((a, b) => b.cents - a.cents);
+        const provinces = [...new Set(grants.map((g) => g.province))];
         return answer({
           organisation: org.name,
-          complete: found.complete,
-          progress: found.progress,
+          city: org.city,
+          ...found.state,
           agreements: grants.length,
           cents: sum(grants),
+          byProvince: provinces.map((province) => ({ province: province ?? "not given", ...totalOf(grants.filter((g) => g.province === province)) })).sort((a, b) => b.cents - a.cents),
+          andAnotherName: totalOf(grants.filter((g) => g.joint)),
+          withNoReadableAmount: agreements.length - grants.length,
           byDepartment: byDepartment(grants),
-          largest: grants.slice(0, 20),
-          rowsUnderOtherNames: found.leftOut,
-          notes: ["What was agreed, not what was paid.", "Each agreement is counted once, at the value on its latest amendment. Where the file gives an agreement no number of its own, an amendment to it could be counted again."],
+          largest: grants.slice(0, 20).map(({ joint, ...g }) => ({ ...g, ...(joint ? { andAnotherName: true } : {}) })),
+          ...found.matching,
+          notes: [BY_NAME, "Money to another province may have gone to another organisation. Compare the city and province with our record.", JOINT, MISSED, "What was agreed, not what was paid.", "Each agreement is counted once, at its latest amount. Rows are taken as one agreement when they share its number, and the department or both the start date and the program. Two first entries under one number are counted as two agreements. An agreement the file gives no number could be counted again when it changed."],
           source: { title: "Proactive disclosure: grants and contributions", publisher: "Government of Canada", page: GRANTS.page, licence: "Open Government Licence – Canada", readOn: found.readAt },
         });
-      }),
+      }, FAILED),
   );
 
+  const changed = () => new Trouble("GLEIF has changed its answer. Nothing was found out either way, and the tool needs updating.");
   const gleif = async (route: string, signal?: AbortSignal) => {
     const { data, readAt } = await ask(new URL(`https://api.gleif.org/api/v1/lei-records${route}`), signal);
-    const answer = data as { data?: unknown; meta?: { pagination?: { total?: number } } } | null;
-    return { data: answer?.data ?? null, total: answer?.meta?.pagination?.total ?? 0, readAt };
+    const read = z.object({ data: z.unknown(), meta: z.object({ pagination: z.object({ total: z.number() }).optional() }).optional() }).safeParse(data);
+    if (!read.success || !read.data.data) throw changed();
+    return { data: read.data.data, total: read.data.meta?.pagination?.total, readAt };
   };
-  const readCompanies = (data: unknown) => {
-    const read = z.array(company).safeParse(data ?? []);
-    if (!read.success) throw new Trouble("GLEIF has changed its answer. The tool needs updating.");
-    return read.data.filter(notAPerson);
+  const companies = async (route: string, signal?: AbortSignal) => {
+    const { data, total, readAt } = await gleif(route, signal);
+    const read = z.array(company).safeParse(data);
+    if (!read.success) throw changed();
+    return { list: read.data, total: Math.max(total ?? 0, read.data.length), readAt };
+  };
+  /** One company's record, or null when GLEIF has none there. */
+  const oneCompany = async (route: string, signal?: AbortSignal) => {
+    try {
+      const { data, readAt } = await gleif(route, signal);
+      const read = company.safeParse(data);
+      if (!read.success) throw changed();
+      return { company: read.data, readAt };
+    } catch (error) {
+      if (error instanceof Missing) return null;
+      throw error;
+    }
+  };
+  /** A company as shown. Being shown is what lets get_company_family follow it. `own`: its name is one our records already show. */
+  const show = (c: Company, own = false, ours: (name: string) => boolean = () => false) => {
+    const { lei, entity } = c.attributes;
+    if (!own && readsAsPerson(entity.legalName.name)) return nameless(c);
+    led.set(lei, own || led.get(lei) === true);
+    const facts = companyFacts(c);
+    for (const s of entity.successorEntities ?? []) if (s.lei && LEI.test(s.lei) && !led.has(s.lei)) led.set(s.lei, false);
+    return { ...facts, otherNames: facts.otherNames.filter((o) => ours(o.name) || !readsAsPerson(o.name)), replacedBy: facts.replacedBy.filter((r) => LEI.test(r) || !readsAsPerson(r)) };
   };
 
   server.registerTool(
@@ -259,84 +404,102 @@ export const outsideServer = (ask: Ask) => (): McpServer => {
     },
     ({ slug }, ctx) =>
       tool(async () => {
-        const org = known(slug);
-        const { data, total, readAt } = await gleif(`?${new URLSearchParams({ "filter[entity.names]": bareName(org.name), "page[size]": "50" })}`, ctx.mcpReq.signal);
-        const same = sameName(org);
-        const all = readCompanies(data);
-        const matches = all.filter(({ attributes: { entity } }) => [entity.legalName, ...(entity.otherNames ?? [])].some((n) => same(n.name)));
+        const org = known(slug, REGISTER);
+        const match = matcher(org, []);
+        const ours = (name: string) => match(name) === "ours";
+        const read: Company[] = [];
+        let [total, readAt] = [0, ""];
+        for (let page = 1; page <= GLEIF_PAGES; page++) {
+          const next = await companies(`?${new URLSearchParams({ "filter[entity.names]": bareName(org.name), "page[size]": "100", "page[number]": String(page) })}`, ctx.mcpReq.signal);
+          read.push(...next.list);
+          total = next.total;
+          readAt ||= next.readAt;
+          if (read.length >= total || next.list.length === 0) break;
+        }
+        const matches = read.filter(notAPerson).filter(({ attributes: { entity } }) => [entity.legalName, ...(entity.otherNames ?? [])].some((n) => ours(n.name)));
+        const notRead = Math.max(0, total - read.length);
         return answer({
           organisation: org.name,
           city: org.city,
-          sameName: matches.slice(0, 10).map(companyFacts),
-          underOtherNames: Math.max(total, all.length) - matches.length,
-          notes: ["The same name isn't proof of the same company. Compare the province, the city and the registered number.", "Not being here is ordinary: a company needs this number only for some financial dealings.", "replacedBy means it was merged or taken over.", "For parent companies and subsidiaries, pass the lei to get_company_family."],
-          source: { title: "Global LEI index", publisher: "GLEIF", page: "https://search.gleif.org/", licence: "CC0", readOn: readAt },
+          complete: notRead === 0,
+          sameName: matches.slice(0, 10).map((c) => show(c, ours(c.attributes.entity.legalName.name), ours)),
+          sameNameInAll: matches.length,
+          underOtherNames: read.length - matches.length,
+          notRead,
+          notes: [...(notRead ? [`Only the first ${read.length} of ${total} companies with these words in their name were read, so this company may be among the rest. A person can search the register by hand.`] : []), "The same name isn't proof of the same company. Compare the province, the city and the registered number.", "Not being here is ordinary: a company needs this number only for some financial dealings.", "replacedBy means it was merged or taken over.", "For parent companies and subsidiaries, pass the lei to get_company_family."],
+          source: { title: "Global LEI index", publisher: "GLEIF", page: REGISTER, licence: "CC0", readOn: readAt },
         });
-      }),
+      }, FAILED),
   );
 
   server.registerTool(
     "get_company_family",
     {
       title: "A company's parents and subsidiaries",
-      description: "Asks GLEIF which company puts this one in its accounts, directly and at the top, and which companies this one puts in its own. That is accounting, not a list of shareholders.",
+      description: "Asks GLEIF which company puts this one in its accounts, directly and at the top, and which companies this one puts in its own. That is accounting, not a list of shareholders. Only for a company that find_company or this tool has already shown.",
       inputSchema: z.object({ lei: z.string().trim().toUpperCase().regex(LEI).describe("The 20-character lei from find_company") }).strict(),
       annotations: outside,
     },
     ({ lei }, ctx) =>
       tool(async () => {
-        const { data, readAt } = await gleif(`/${lei}`, ctx.mcpReq.signal);
-        const [found] = readCompanies(data ? [data] : []);
+        if (!led.has(lei)) return "Use find_company first. This tool only follows companies found from an organisation in our records since it was started.";
+        const { signal } = ctx.mcpReq;
+        const found = await oneCompany(`/${lei}`, signal);
         if (!found) return "GLEIF has no company under that lei.";
         const parent = async (which: "direct-parent" | "ultimate-parent") => {
-          const links = found.relationships?.[which]?.links ?? {};
+          const links = found.company.relationships?.[which]?.links ?? {};
           if (links["reporting-exception"]) {
-            const { data: why } = await gleif(`/${lei}/${which}-reporting-exception`, ctx.mcpReq.signal);
-            const reason = (why as { attributes?: { reason?: string } } | null)?.attributes?.reason ?? "";
+            const reason = await gleif(`/${lei}/${which}-reporting-exception`, signal).then(({ data }) => (data as { attributes?: { reason?: string } }).attributes?.reason ?? "", (error) => (error instanceof Missing ? "" : Promise.reject(error as Error)));
             return { company: null, why: NO_PARENT[reason] ?? "It gives no parent." };
           }
           if (!links["lei-record"]) return { company: null, why: "Nothing on file." };
-          const [above] = readCompanies([(await gleif(`/${lei}/${which}`, ctx.mcpReq.signal)).data].filter(Boolean));
-          return above ? { company: companyFacts(above), why: null } : { company: null, why: "Nothing on file." };
+          const above = await oneCompany(`/${lei}/${which}`, signal);
+          return above && notAPerson(above.company) ? { company: show(above.company), why: null } : { company: null, why: "The register names a parent, but its record can't be shown here. A person can open the page." };
         };
         const [directParent, topParent] = [await parent("direct-parent"), await parent("ultimate-parent")];
-        const under = readCompanies((await gleif(`/${lei}/direct-children?${new URLSearchParams({ "page[size]": "50" })}`, ctx.mcpReq.signal)).data);
+        const under = await companies(`/${lei}/direct-children?${new URLSearchParams({ "page[size]": "100" })}`, signal);
+        const subsidiaries = under.list.filter(notAPerson).map((c) => show(c));
         return answer({
-          company: companyFacts(found),
+          company: show(found.company, led.get(lei)),
           directParent,
           topParent,
-          subsidiaries: under.map((c) => ({ lei: c.attributes.lei, name: c.attributes.entity.legalName.name, jurisdiction: c.attributes.entity.jurisdiction ?? null, status: c.attributes.entity.status ?? null })),
-          notes: ["A parent here is the company that puts this one in its accounts. It isn't a list of owners or shareholders.", "Having no parent on file is ordinary, and isn't proof that nobody owns it.", "Subsidiaries are only those with such a number, up to 50.", "The companies report this themselves."],
-          source: { title: "Global LEI index", publisher: "GLEIF", page: "https://search.gleif.org/", licence: "CC0", readOn: readAt },
+          subsidiaries: subsidiaries.map((s) => ("lei" in s ? { lei: s.lei, name: s.name, jurisdiction: s.jurisdiction, status: s.status } : s)),
+          subsidiariesInAll: under.total,
+          notes: ["A parent here is the company that puts this one in its accounts. It isn't a list of owners or shareholders.", "Having no parent on file is ordinary, and isn't proof that nobody owns it.", "Subsidiaries are only those with such a number, up to 100. subsidiariesInAll says how many the register has.", "The companies report this themselves."],
+          source: { title: "Global LEI index", publisher: "GLEIF", page: REGISTER, licence: "CC0", readOn: found.readAt },
         });
-      }),
+      }, FAILED),
   );
 
   server.registerTool(
     "find_old_copies",
     {
       title: "Old copies of an official page",
-      description: `Asks the Wayback Machine which copies it holds of one official page or file, so a change can be dated. Works for: ${[...OFFICIAL].join(", ")}.`,
-      inputSchema: z.object({ url: z.url().max(500).describe("The full https address of an official page") }).strict(),
+      description: `Asks the Wayback Machine which copies it holds of one official page or file, so a change can be dated. The page's address is sent to web.archive.org. Works for: ${[...OFFICIAL].join(", ")}.`,
+      inputSchema: z.object({ url: z.url().max(500).describe("The full https address of one official page, with no search words in it") }).strict(),
       annotations: outside,
     },
     ({ url }, ctx) =>
       tool(async () => {
         const page = new URL(url);
-        if (page.protocol !== "https:" || !OFFICIAL.has(page.hostname) || page.username || page.port) return "Only the official sites named in this tool's description can be looked up.";
+        const refused = whyNot(page);
+        if (refused) return refused;
         const address = new URL("https://web.archive.org/cdx/search/cdx");
-        address.search = new URLSearchParams({ url: page.href, output: "json", fl: "timestamp,original,statuscode,digest", filter: "statuscode:200", collapse: "digest", limit: "-40" }).toString();
+        address.search = new URLSearchParams({ url: page.href, matchType: "exact", output: "json", fl: "timestamp,original,statuscode,digest", filter: "statuscode:200", collapse: "digest", limit: "-40" }).toString();
         const { data, readAt } = await ask(address, ctx.mcpReq.signal);
-        const rows = z.array(z.array(z.string())).safeParse(data ?? []);
-        if (!rows.success) throw new Trouble("The Wayback Machine has changed its answer. The tool needs updating.");
-        const copies = rows.data.slice(1).map(([at, original]) => ({ day: `${at.slice(0, 4)}-${at.slice(4, 6)}-${at.slice(6, 8)}`, open: `https://web.archive.org/web/${at}/${original}` }));
+        const rows = z.array(z.array(z.string())).safeParse(data);
+        if (!rows.success) throw new Trouble("The Wayback Machine has changed its answer. Nothing was found out either way, and the tool needs updating.");
+        const copies = rows.data
+          .slice(1)
+          .filter(([at, original]) => /^\d{14}$/.test(at) && samePage(original) === samePage(page.href))
+          .map(([at]) => ({ day: `${at.slice(0, 4)}-${at.slice(4, 6)}-${at.slice(6, 8)}`, open: `https://web.archive.org/web/${at}/${page.href}` }));
         return answer({
           page: page.href,
           copies: copies.reverse(),
           notes: ["Newest first, one for each time the page's content changed, up to 40. A page can change for small reasons, such as a date at the top.", "No copy doesn't mean the page didn't exist. A changed page isn't proof that anyone hid something: open both copies and compare."],
           source: { title: "Wayback Machine", publisher: "Internet Archive", page: "https://web.archive.org/", readOn: readAt },
         });
-      }),
+      }, FAILED),
   );
   return server;
-};
+}

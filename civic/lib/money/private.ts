@@ -49,6 +49,20 @@ export class PersonWords {
     const words = tokens(raw);
     return words.length === 1 && (this.companies.get(words[0]) ?? 0) <= (this.people.get(words[0]) ?? 0);
   }
+  /**
+   * Does it open with a given name, and then a word companies don't use? "TOBIAS WIMPLETHORPE
+   * SOUND": a rare surname and an unlisted trade, which the other checks need to know. It also takes in
+   * "Jasper Hikes", so it only ever keeps a name back, and never decides what is stored.
+   */
+  opens(raw: string): boolean {
+    const [given, next] = tokens(raw.replace(/\b([a-z])\.(?=\S)/gi, "$1. "))
+      .filter((w) => !["DR", "MR", "MRS", "MS", "THE"].includes(w))
+      .filter((w, i) => i === 0 || w.length > 1);
+    if (!next || given.length < 3 || /\d/.test(next) || saysOrganisation(next)) return false;
+    const inCompanies = this.companies.get(next) ?? 0;
+    const isGiven = this.often(given, 40) || (this.often(given, 10) && this.people.get(given)! >= 5 * (this.companies.get(given) ?? 0)); // a rarer name counts when companies hardly use it
+    return isGiven && !(inCompanies >= 3 && inCompanies > (this.people.get(next) ?? 0));
+  }
   /** Two neighbouring words that read as a given name and a surname, in either order, or initials and a surname. */
   names(raw: string): [string, string] | null {
     const words = tokens(raw.replace(/\b([a-z])\.(?=\S)/gi, "$1. ")); // "J.R. Smith": two initials, not the word "JR"
@@ -112,13 +126,27 @@ export function mayName(raw: string, stored: string, vouched: boolean, large: bo
 
 /** Bodies that are never one person, whoever they are called after: "Richard Pretend Day Care Society", "Summer Village of Betula". */
 const MANY_PEOPLE =
-  /\b(?:SOCIETY|ASSOCIATION|ASSOCIAT|ASS'?N|CLUB|LEAGUE|COMMUNITY|VILLAGE|TOWN|CITY|COUNTY|DISTRICT|BOARD|COMMISSION|AUTHORITY|COUNCIL|FOUNDATION|CHAMBER|CO-?OP(?:ERATIVE)?|LLP|PARTNERSHIP|SCHOOL|ACADEMY|PLAYSCHOOL|PRESCHOOL|CHURCH|NATION|SETTLEMENT|MUSEUM|LIBRARY|UNIVERSITY|COLLEGE|HOSPITAL|FEDERATION|UNION|CENTRE)\b/i;
+  /\b(?:SOCIETY|ASSOCIATION|ASSOCIAT|ASS'?N|CLUB|LEAGUE|COMMUNITY|VILLAGE|TOWN|CITY|COUNTY|DISTRICT|BOARD|COMMISSION|AUTHORITY|COUNCIL|FOUNDATION|CHAMBER|CO-?OP(?:ERATIVE)?|LLP|PARTNERSHIP|SCHOOL|ACADEMY|PLAYSCHOOL|PRESCHOOL|CHURCH|NATION|SETTLEMENT|MUSEUM|LIBRARY|UNIVERSITY|COLLEGE|HOSPITAL|FEDERATION|UNION|CENTRE|GOVERNMENT(?! RELATIONS)|PROVINCE OF|MINISTER OF|MINISTRY|MUNICIPALITY|RCMP|CONSEIL|M\.?D\.? OF)\b/i;
 
-/** Does this business carry a person's name? Then patterns about it are shown without its name. */
-export const carriesPersonsName = (name: string, { model, words }: Judge): boolean => !MANY_PEOPLE.test(name) && [name, ...sidesOf(name)].some((part) => namedAfterPerson(part, model) || words.names(part) !== null);
+/** A company is judged on its name whatever else it says: "Jane Smith Counselling Centre Ltd." can be one person. */
+const COMPANY = /\b(?:ltd|limited|lt[eé]e|inc|incorporated|corp|corporation|ulc)\b/i;
+
+/** Does this business carry a person's name? Then patterns about it are shown without its name while it is small, and its name is never sent to another site at any size. */
+export const carriesPersonsName = (name: string, { model, words }: Judge): boolean => (!MANY_PEOPLE.test(name) || COMPANY.test(name)) && [name, ...sidesOf(name)].some((part) => namedAfterPerson(part, model) || words.names(part) !== null || words.opens(part));
 
 /** "Jane Smith Professional Corporation", "J Smith Prof. Medical Corp", "Smith Professional": one doctor, dentist or lawyer, however much passes through it. */
 export const oneProfessional = (name: string): boolean => /\bprof(?:essional)?\.? (?:(?:medical|dental|law|legal|optomet\w+) )?corp|\bprof(?:essional)?\.?$/i.test(name);
+
+/** Could a name in another register be a person's, or a family's? Judged there without the word counts, which last only as long as a build. */
+export function mayBeAPerson(name: string, model: KindModel | null): boolean {
+  if (oneProfessional(name) || /\bfamily\b.*\btrust\b|\bestate of\b|\btestamentary\b|\bsuccession\b|\bdr\.? /i.test(name)) return true;
+  // "Jane Smith and John Smith Holdings", "Jane Ann Mary Smith", "Jane Smith Revocable Living Trust"
+  return [name, ...sidesOf(name), ...name.split(/\s+(?:and|&)\s+/i)].some((part) => {
+    const plain = part.replace(/\b(?:trust|irrevocable|revocable|living)\b/gi, " ");
+    const words = plain.trim().split(/\s+/);
+    return namedAfterPerson(plain, model) || (words.length > 3 && namedAfterPerson(words.slice(0, 2).join(" "), model));
+  });
+}
 
 /** Someone against someone, a court file, or an inquiry into a named death. A bare "Fatality Inquiry" names nobody. */
 const CASE = /\S\s+v(?:s|ersus)?\b\.?\s+\S|\baction (?:no|number|#)|\bRMI\b|\bstatement of claim\b|\bcourt file\b|\b(?:inquiry|inquest)\b\s*(?:[-:,(]|re\b|into\b|of\b)\s*\S|\S+\s+(?<!public |fatality |judicial |an |the )(?:fatality )?(?:inquiry|inquest)\b/i;
