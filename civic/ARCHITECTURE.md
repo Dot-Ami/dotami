@@ -197,8 +197,9 @@ Charity income and the province's grants describe some of the same money, so the
 ## Look further (`lib/further/`)
 
 `/further` checks a name against Canada's own lists on this computer, then gives links a person opens.
-A listed body is found by its full name, its short name or the letters it goes by. The two people on the
-terrorist list are left out.
+A listed body is found by its full name, its short name or the letters it goes by, and by the common
+spelling of two names the lists spell differently ("Al Qaeda" there is "Al Qaida"). The two people on the
+terrorist list are left out, and so are 11 other names that read like a person's or are one word alone.
 `places.ts` holds each link with what it answers, what its answer doesn't mean, and its cost. A firm that
 may carry a person's name gets the links without its name in them.
 

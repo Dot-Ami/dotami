@@ -4,6 +4,7 @@ import Link from "next/link";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
 import { type Asked, first } from "@/lib/asked";
 import { searchCharities } from "@/lib/charities/queries";
+import { IN_THOUSANDS, TOO_HIGH } from "@/lib/charities/words";
 import { formatDate } from "@/lib/dates";
 import { isBuilt, searchNonprofits, searchOrganisations } from "@/lib/money/queries";
 import { dollars } from "@/lib/money/rules";
@@ -41,7 +42,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       {found.length === 0 && paid ? null : found.length === 0 ? (
         <div className="max-w-2xl space-y-2">
           <p>That doesn&rsquo;t mean they were never paid. The records may spell the name differently, or use a numbered company. Try one word of the name.</p>
-          <p>This looks up organisations only. We try to leave private people out, and anyone paid less than $10,000 in all isn&rsquo;t either.</p>
+          <p>This looks up organisations only. We try to leave private people out, and leave out anyone paid less than $10,000 in all.</p>
         </div>
       ) : (
         <ul className="divide-y divide-line">
@@ -71,7 +72,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               <li key={c.bn} className="py-2">
                 <Link href={`/charity/${c.bn}`}>{c.name}</Link>
                 {c.city && <span className="text-muted"> · {c.city}</span>}
-                {c.revenue !== null && c.ended && <span className="block text-sm">Took in {dollars(c.revenue)} in its year to {formatDate(c.ended)}{c.government ? `, ${dollars(c.government)} of it from governments` : ""}</span>}
+                {c.revenue !== null && c.ended && <span className="block text-sm">Took in {dollars(c.revenue)} in its year to {formatDate(c.ended)}{c.government ? `, ${dollars(c.government)} of it from governments` : ""}{c.tooHigh === "revenue" && `. ${TOO_HIGH.revenue}`}{c.inThousands && `. ${IN_THOUSANDS}`}</span>}
                 {c.slug && <span className="block text-sm"><Link href={`/org/${c.slug}`}>What Alberta paid it</Link></span>}
               </li>
             ))}

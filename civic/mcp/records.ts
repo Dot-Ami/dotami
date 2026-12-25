@@ -73,7 +73,7 @@ export function recordsServer(): McpServer {
       inputSchema: z.object({ name: short("Words from the name, or a charity number such as 123456789RR0001") }).strict(),
       annotations: readOnly,
     },
-    ({ name }) => needsData(() => ({ charities: searchCharities(name), nonprofits: money.searchNonprofits(name), howMany: HOW_MANY, aboutNonprofits: "Alberta's list shows how each stands today, and nothing about money. slug: it is also in the payment records." })),
+    ({ name }) => needsData(() => ({ charities: searchCharities(name), nonprofits: money.searchNonprofits(name), howMany: HOW_MANY, aboutReturns: ABOUT_RETURNS, aboutNonprofits: "Alberta's list shows how each stands today, and nothing about money. slug: it is also in the payment records." })),
   );
   server.registerTool(
     "get_charity",
@@ -102,7 +102,7 @@ export function recordsServer(): McpServer {
         const found = sameNameOnLists(name);
         if (!found) return { problem: "That name has no letters or numbers in it, so it wasn't checked. Nothing was found out either way." };
         if (found.read.lists === 0) return { problem: "The lists aren't on this computer, so nothing was checked. Nothing was found out either way. Run npm run data to download them." };
-        return { asked: name, ...found, notes: ["sameName: every word agrees. sameButForTheEnding: one of the two leaves off an ending such as Ltd., so they may be two bodies.", "A name in another alphabet is found only if the list prints it that way too, so also try its name in English letters.", ...(found.notChecked.length ? ["The lists in notChecked aren't on this computer. Nothing was found out about them either way."] : [])] };
+        return { asked: name, ...found, notes: ["sameName: every word agrees. sameButForTheEnding: one of the two leaves off an ending such as Ltd., so they may be two bodies.", "A name in another alphabet is found only if the list prints it that way too, so also try its name in English letters, and in other spellings.", ...(found.notChecked.length ? ["The lists in notChecked aren't on this computer. Nothing was found out about them either way."] : [])] };
       }),
   );
   server.registerTool(

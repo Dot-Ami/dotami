@@ -168,11 +168,11 @@ export function searchCharities(query: string, limit = 20) {
   const words = wordsIn(query);
   if (!number && words.length === 0) return [];
   const where = number ? "c.bn = ?" : `c.whole = 1 AND ${words.map(() => "UPPER(c.name || ' ' || COALESCE(c.legal, '')) LIKE ?").join(" AND ")}`;
-  return all<{ bn: string; name: string; city: string | null; province: string; last_year: number; ended: string | null; revenue: number | null; government: number | null; slug: string | null }>(
-    `SELECT c.bn, c.name, c.city, c.province, c.last_year, y.ended, y.revenue, y.government, o.slug FROM charity c LEFT JOIN org o ON o.id = c.org_id
+  return all<{ bn: string; name: string; city: string | null; province: string; last_year: number; ended: string | null; revenue: number | null; government: number | null; slug: string | null; inThousands: number | null; tooHigh: CharityYear["tooHigh"] }>(
+    `SELECT c.bn, c.name, c.city, c.province, c.last_year, y.ended, y.revenue, y.government, o.slug, y.in_thousands inThousands, y.too_high tooHigh FROM charity c LEFT JOIN org o ON o.id = c.org_id
      LEFT JOIN charity_year y ON y.bn = c.bn AND y.ended = (SELECT MAX(ended) FROM charity_year WHERE bn = c.bn) WHERE ${where} ORDER BY y.revenue DESC, c.name LIMIT ?`,
     ...(number ? [number] : words.map((w) => `%${w}%`)), limit,
-  );
+  ).map((c) => ({ ...c, inThousands: c.inThousands === 1 }));
 }
 
 const noGifts = (whole: boolean, reported: number) =>

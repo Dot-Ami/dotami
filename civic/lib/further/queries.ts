@@ -15,7 +15,7 @@ export interface SameName {
 
 /** Said with every answer from the lists. */
 export const LISTS_CAUTION =
-  "The lists give names only, so an entry with the same name isn't shown to be the same body. Check the address and the dates before you say anything. Finding no entry isn't a clean bill of health. These are Canada's own lists of organisations. The United Nations' lists, which Canada also applies, aren't here. Nor is Canada's Zimbabwe list, which mixes people and organisations. A listed body's own companies may not be on any of them.";
+  "The lists give names only, so an entry with the same name isn't shown to be the same body. Check the address and the dates before you say anything. Finding no entry isn't a clean bill of health. These are Canada's own lists of organisations. The United Nations' lists, which Canada also applies, aren't here. Nor is Canada's Zimbabwe list, which mixes people and organisations. A listed body's own companies may not be on any of them. A few of the other names they give were left out, because they read like a person's.";
 
 /**
  * Entries on Canada's sanctions and terrorist lists with exactly this name, and apart from those, the

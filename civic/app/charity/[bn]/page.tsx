@@ -86,7 +86,7 @@ export default async function CharityPage({ params }: Params) {
                       <td className="py-1.5 pr-3 text-left">
                         <span className="whitespace-nowrap">{r.ended}</span>
                         <span className="block text-muted sm:hidden">
-                          {r.government === null ? YES_NO_AMOUNT.toLowerCase() : dollars(r.government)} from governments, owned {total(r.assets)}
+                          {r.government === null ? "money from governments, but no amount given" : `${dollars(r.government)} from governments`}, owned {total(r.assets)}
                         </span>
                         {(r.inThousands || r.tooHigh) && <span className="block">See the note below</span>}
                       </td>

@@ -77,7 +77,9 @@ const wordsOf = (name: string) =>
     .replace(/&/g, " AND ")
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
-    .map((w) => ENDINGS.get(w) ?? w);
+    .map((w) => ENDINGS.get(w) ?? SPELT.get(w) ?? w);
+/** Names whose everyday spelling isn't the regulation's. */
+const SPELT = new Map([["QAEDA", "QAIDA"], ["SHABAB", "SHABAAB"]]);
 const isEnding = (word: string) => [...ENDINGS.values()].includes(word);
 
 /** What two names on a list are first looked up by: every word but "The" and the legal ending. */
@@ -93,7 +95,7 @@ export const listKey = (name: string) => {
  * word with something added, "Base Corp." beside "The Base", says nothing.
  */
 export function sameListName(asked: string, listed: string): "same" | "ending" | null {
-  const [a, b] = [wordsOf(asked), wordsOf(listed)];
+  const [a, b] = [asked, listed].map((name) => wordsOf(name).filter((w, i, all) => !(i === 0 && w === "THE" && all.length > 2)));
   if (a.join(" ") === b.join(" ")) return "same";
   const [ea, eb] = [a.filter(isEnding), b.filter(isEnding)];
   if (ea.length && eb.length && !ea.some((w) => eb.includes(w))) return null;
@@ -149,9 +151,11 @@ export function splitNames(text: string, { oneWord = false } = {}): Listed {
 }
 
 /** Words that only a group has, on these lists. "Abdullah Example Brigades" is a group's name, whoever it honours. */
-const A_GROUP = /\b(?:brigades?|battalions?|army|front|forces?|movement|party|group|network|organi[sz]ation|command|council|committee|foundation|society|association|bank|compan(?:y|ies)|corporation|institute|industries|jihad|martyrs|squadron|unit|cell|province|state)\b/i;
+const A_GROUP = /\b(?:brigades?|battalions?|army|front|forces?|movement|party|group|network|organi[sz]ation|command|council|committee|foundation|society|association|bank|compan(?:y|ies)|corporation|institute|industries|jihad|martyrs|squadron|unit|cell|province|state|branch|bureau|faction|gang|products)\b/i;
+/** The same in the other languages these lists print: "Ansar" is helpers, "Harakat" a movement, "Jund" soldiers. One alone, "Ansar", is also a person's name. */
+const A_GROUP_ABROAD = /(?<![\p{L}\p{N}])(?:ansar|ansaru|harakat|harkat|jama|jama['’]?ah?|jama['’]?at|jamiat|jaish|jund|lashkar|nusrat|nusrah|nosrat|saraya|dawla|ahl|shabaab|groupe|rassemblement|soldats|partido|organización)(?![\p{L}\p{N}])/iu;
 /** May one of a listed body's other names be shown, or could it be a person's? `person` is the build's own test. */
-export const mayShowOther = (other: string, person: (name: string) => boolean): boolean => A_GROUP.test(other) || wordsOf(other).some(isEnding) || !person(other);
+export const mayShowOther = (other: string, person: (name: string) => boolean): boolean => A_GROUP.test(other) || (wordsOf(other).length > 1 && A_GROUP_ABROAD.test(other)) || wordsOf(other).some(isEnding) || !person(other);
 
 /** The organisations in one regulation. Stops if there are none, since that means the file has changed its shape. */
 export function readListed(id: string, xml: string): Listed[] {

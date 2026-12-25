@@ -489,6 +489,15 @@ describe("Canada's sanctions and terrorist lists", () => {
     const person = () => true;
     expect(["Tobias Wimplethorpe Brigades", "Wimplethorpe Trading Ltd."].map((n) => mayShowOther(n, person))).toEqual([true, true]);
     expect(mayShowOther("Tobias Wimplethorpe", person)).toBe(false);
+    // the words for "helpers", "movement" and "group" in other languages; alone, "Ansar" is also a person's name
+    for (const name of ["Harakat Wimplethorpe", "Ansar al-Quill", "Jama’at Quill", "Groupe Quillfeather", "Organización Quillfeather"]) expect(mayShowOther(name, person), name).toBe(true);
+    for (const name of ["Ansar", "Tobias al-Quill", "Ansarov Tobias"]) expect(mayShowOther(name, person), name).toBe(false);
+  });
+  it("reads two everyday spellings as one, and passes over a leading The", () => {
+    expect(listKey("Al Qaeda")).toBe(listKey("Al-Qaida"));
+    expect(sameListName("Al Qaeda", "Al Qaida")).toBe("same");
+    expect(sameListName("al-Shabab", "Al Shabaab")).toBe("same");
+    expect(sameListName("Pretend Tigers of Nowhere", "The Pretend Tigers of Nowhere")).toBe("same");
   });
 });
 

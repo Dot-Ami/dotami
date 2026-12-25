@@ -32,7 +32,9 @@ export default async function CharitiesPage({ searchParams }: { searchParams: Pr
   const odd = mistyped(year, withPublic);
   const thousands = odd.filter((c) => c.how === "thousands");
   const high = odd.filter((c) => c.how === "revenue");
-  const holdings = odd.filter((c) => c.how === "assets");
+  const foundations = topCharities(year, "assets", withPublic, 15);
+  // What charities own is only shown for these, so only a mistake among these is worth a note.
+  const holdings = odd.filter((c) => c.how === "assets" && foundations.some((f) => f.bn === c.bn));
   return (
     <div className="space-y-10">
       <RecordsNote>{SAID_SO}</RecordsNote>
@@ -106,7 +108,7 @@ export default async function CharitiesPage({ searchParams }: { searchParams: Pr
 
       <section>
         <h2 className="text-xl font-semibold">Largest gifts from one charity to another</h2>
-        <p className="max-w-3xl text-sm text-muted">With an Alberta charity at either end. Many are ordinary: a hospital&rsquo;s or university&rsquo;s own foundation raises money and hands it over. &ldquo;Related&rdquo; is the giver&rsquo;s own word on the form. Lists of gifts sent to the agency separately aren&rsquo;t published, so they aren&rsquo;t here. Nor is any gift larger than everything its giver said it paid out, since that can&rsquo;t be right.</p>
+        <p className="max-w-3xl text-sm text-muted">With an Alberta charity at either end. Many are ordinary: a hospital&rsquo;s or university&rsquo;s own foundation raises money and hands it over. &ldquo;Related&rdquo; is the giver&rsquo;s own word on the form. Lists of gifts sent to the agency separately aren&rsquo;t published, so they aren&rsquo;t here. Nor is any gift over one and a half times all that its giver&rsquo;s own return says it spent or gave, since the two don&rsquo;t fit.</p>
         <ul className="mt-2 divide-y divide-line">
           {gifts.map((g, i) => (
             <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
@@ -124,7 +126,7 @@ export default async function CharitiesPage({ searchParams }: { searchParams: Pr
       <section>
         <h2 className="text-xl font-semibold">Foundations holding the most</h2>
         {holdings.length > 0 && <p className="max-w-3xl text-sm">What <Names of={holdings} /> said {holdings.length === 1 ? "it owned looks" : "they owned looks"} mistyped, so read {holdings.length === 1 ? "its" : "their"} other years first.</p>}
-        <Bars caption="Everything each foundation said it owned at the end of its year. Some is promised to a purpose, and the rules make a foundation spend a share each year." unit="Dollars" bars={topCharities(year, "assets", withPublic, 15).map((c) => ({ label: c.name, value: c.cents, shown: dollars(c.cents), href: `/charity/${c.bn}` }))} />
+        <Bars caption="Everything each foundation said it owned at the end of its year. Some is promised to a purpose, and the rules make a foundation spend a share each year." unit="Dollars" bars={foundations.map((c) => ({ label: c.name, value: c.cents, shown: dollars(c.cents), href: `/charity/${c.bn}` }))} />
       </section>
     </div>
   );

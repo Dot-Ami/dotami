@@ -1,10 +1,11 @@
 import { rmSync } from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { build } from "../pipeline/build.ts";
-import { charity, charityIncome, topGifts } from "../lib/charities/queries.ts";
+import { charity, charityIncome, searchCharities, topGifts } from "../lib/charities/queries.ts";
 import * as q from "../lib/money/queries.ts";
 import { EXAMPLES, PERSON_FIRM, TESTING, writeInventedRecords } from "./helpers/invented-records.ts";
 
@@ -22,6 +23,19 @@ beforeAll(async () => {
   await build({ raw: path.join(work, "raw"), out: path.join(work, "a.db"), today: "2026-12-23", log: () => {} });
 });
 afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+describe("a charity search", () => {
+  it("says so beside a figure that looks mistyped", () => {
+    const [found] = searchCharities("000000001RR0001");
+    expect(found).toMatchObject({ tooHigh: null, inThousands: false });
+    const db = new DatabaseSync(path.join(work, "a.db"));
+    const mark = (high: string | null) => db.prepare("UPDATE charity_year SET too_high = ? WHERE bn = ? AND ended = ?").run(high, found.bn, found.ended);
+    mark("revenue");
+    expect(searchCharities("000000001RR0001")).toMatchObject([{ tooHigh: "revenue" }]);
+    mark(null);
+    db.close();
+  });
+});
 
 describe("totals", () => {
   it("a ministry's programs and the closing row add up to its headline, however short the list", () => {
