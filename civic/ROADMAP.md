@@ -15,8 +15,9 @@ letters, fifteen ways to have a say, and photos and videos with checks on when a
    They can't be compared line by line yet: the Blue Book gives one sum a year for each supplier and
    department, with no contract number, and it includes tendered work.
 2. **Who the organisation is.** Alberta's non-profit list and twelve years of charity returns are in, with
-   who gave to whom. Next is the federal corporations file: it has business numbers, so it can be joined to
-   charities by number instead of by name. Its host needs allowing first.
+   who gave to whom. So is the federal company register, joined to charities by business number and to
+   other organisations by exact name. Alberta's own company register isn't published as a file, so a
+   person has to buy each record from a registry agent.
 3. **Dated copies.** Keep each quarter's file and show what changed or vanished between them.
 4. **Cities.** Edmonton stopped updating its supplier lists in 2019 and we found none for Calgary.
    That gap is a question for council in itself.

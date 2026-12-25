@@ -22,7 +22,7 @@ In the app, each citation says how it was seen: *read on the page*, or *seen onl
 | The federal Procurement Ombud reviewed 51 suspected splits and confirmed one *(search results only)* | It is printed beside that pattern |
 | Single warning signs are weak: one study found almost every contract trips at least one *(search results only)* | No scores |
 | Losing bids aren't published in Alberta | No bid-rigging tests |
-| None of the files says when a company was formed | No "new company" flag |
+| None of the payment files says when a company was formed, and the federal register's date can be a merger or a move | No "new company" flag. A federal company's page says when the first payment came within a year of its date |
 | About half of the grant money with no name on it is for physicians and primary care | "Nobody named" isn't treated as secrecy |
 | Crime Stoppers' tip platform was breached in 2026, and some forces stopped using it | The report page says so and points elsewhere |
 | Citizen initiatives and MLA recalls are closed around the 2027 election | They show as closed, with the date |
@@ -76,6 +76,25 @@ linked sites. What we say about them comes from search results. Open each before
 **A ruling to have a lawyer read before launch:** on December 4, 2026 Alberta's Court of Appeal is reported
 to have dismissed Clearview AI's appeal (2026 ABCA 400). If so, finding a face or a name online doesn't
 make it free to collect. We saw this in search results only.
+
+## The federal company register (checked 2026-12-25)
+
+Read by one AI model, from the files and Corporations Canada's own glossary, questions page and page on
+people with significant control.
+
+| Finding | What we do |
+| --- | --- |
+| Four open files hold 1,588,536 federal bodies, open and closed, updated daily | Loaded. Only the 9,600 or so that are in our records are kept |
+| They hold no director or owner, and no closing day. The official page of each company names its directors and gives the days it was formed, merged or closed | A link to that page. No name is copied from it |
+| Since January 22, 2024 companies under the Canada Business Corporations Act must report who owns 25% or more or really controls them, and some of it is public. Companies on a stock exchange, others that report to a securities regulator, Crown corporations, and companies any of these fully own don't have to. A company may also have nobody to report. The agency's page speaks only of companies under this Act | Said beside an open business company, with a note that a blank there doesn't show anyone is hiding something |
+| "Anniversary date" is the day a body was formed, merged into being, or came under the law from another | Shown as "dated", with a line saying what the date can mean |
+| A loose name match joined different companies, such as a firm and its Quebec sister | Every word and the ending must agree. 2,197 organisations match, by name or by their charity's number |
+| Charities share the company's nine-digit business number | 7,575 charities joined by number, 956 of them in Alberta. A large church's branches share one number, so it can be the larger body |
+| For 139 organisations the federal body is closed, and its last filing, or its date when it shows none, is years before the first payment. Most had merged or moved to another law, and some may only share the name. Another 150 were first paid within a year of their date: 82 non-profits and 68 companies, some of them just merged or moved | No new pattern. A note on the page, with the ordinary reason |
+| Old lines for five banks and insurers say they moved to another law. Another federal office keeps them now | Left out, because "moved" would mislead |
+| A few town fields hold a suite or a postal code | Left out, like the street |
+
+The federal laws site refuses programs, so the Act itself wasn't read, only the agency's page about it.
 
 ## Checking yourself (checked 2026-12-25)
 
@@ -136,7 +155,6 @@ privacy acts were read in the A2AJ law database, because Alberta's own law site 
 | --- | --- | --- |
 | Blue Book, 2016-17 to 2020-21 | Five more years of supplier payments. 2021-22 on is loaded | The 2020-21 files overlap |
 | Lobbyist registry | Who talks to which department | We found no open licence. Link only |
-| Federal corporations files | Status, number and business number of about 1.6 million federal companies, updated daily, under the federal open licence | They don't say who owns a company or name its directors. The host isn't allowed here yet. Join on the business number first |
 | CCAA list | Companies given protection from creditors since 2009 | We read only the page about it. Linked for now |
 | OpenSanctions | Sanctions and barred companies from many countries | Non-commercial licence (CC BY-NC 4.0), and it covers people. Companies only, if ever |
 | Elections Alberta donations | Organisations' donations, allowed until 2015 and again since July 4, 2025 | Non-commercial terms, and the lists name people. Link only |

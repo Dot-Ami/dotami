@@ -55,7 +55,7 @@ const PROVINCES: Record<string, string> = { BC: "British Columbia", SK: "Saskatc
 const saysWhere = (c: CharityName) => new RegExp(`\\b(?:Canad(?:a|ian|ien|ienne)|National|University|${[PROVINCES[c.province], c.city.replace(/[^A-Za-z .-]/g, "").replace(/[.-]/g, ".")].filter(Boolean).join("|")})\\b`, "i").test(c.name);
 
 /** "HIGH RIVER" and "High River" are typed both ways. */
-const townName = (city: string) => (city === city.toUpperCase() ? city.toLowerCase().replace(/(?<![\p{L}'’])\p{L}/gu, (l) => l.toUpperCase()) : city);
+export const townName = (city: string) => (city === city.toUpperCase() ? city.toLowerCase().replace(/(?<![\p{L}'’])\p{L}/gu, (l) => l.toUpperCase()) : city);
 
 const root = (bn: string) => bn.slice(0, 9);
 const sameTown = (a: string | null, b: string) => a !== null && a.toUpperCase() === b.toUpperCase();

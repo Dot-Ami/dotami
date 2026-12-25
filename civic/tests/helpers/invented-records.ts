@@ -208,6 +208,43 @@ export const CHARITIES: Record<string, Row[]> = {
   ],
 };
 
+/** The federal company files, with a street and a postal code that must be left behind. Numbers start 0000, which no real company's does. */
+const formed = (number: string, name: string, since: string, over: Row = {}): Row => ({
+  "Corporation number": number, "Business number (BN)": "", "Corporate name - form 1": name, "Corporate name - form 2": "", "Governing legislation": "Canada Business Corporations Act", Status: "Active", "Status Detail": "",
+  "Anniversary date": since, "Year of last annual filing": "2026", "Date of last annual meeting": "", Street: "1 PRETEND STREET", "Street 2": "", "City/town": "NOWHERE", "Province/territory": "AB", Country: "CA", "Postal code": "T0T0T0", "Minimum number of directors": "1", "Maximum number of directors": "5", ...over,
+});
+export const CORPORATIONS: Record<string, Row[]> = {
+  "active-cbca": [
+    formed("0000001", "Fabricated Software Inc.", "2024-03-01"),
+    // the same words with another ending: another company
+    formed("0000002", "Fabricated Software Ltd.", "2001-01-01"),
+    formed("0000003", "Nobody Paid This Example Inc.", "2001-01-01"),
+    // it has the name of a firm that may be one person's own, which isn't looked up
+    formed("0000004", `${PERSON_FIRM} Professional Corporation`, "2020-01-01"),
+    // paid in the Blue Book alone, which gives a year and no day
+    formed("0000012", "Tendered & Pretend Roads Ltd.", "2025-06-10"),
+  ],
+  "active-non-cbca": [
+    formed("0000005", "INVENTED LEARNING SOCIETY", "2013-10-01", { "Business number (BN)": "000000001", "Corporate name - form 2": "SOCIÉTÉ D'APPRENTISSAGE INVENTÉE", "Governing legislation": "Canada Not-for-profit Corporations Act" }),
+    // its charity goes by another name, and the number says it is the same body
+    formed("0000006", "PRETEND GIVING CANADA", "2015-01-01", { "Business number (BN)": "000000002", "Governing legislation": "Canada Not-for-profit Corporations Act", "Status Detail": "Active - Dissolution Pending (non-compliance)" }),
+    // a larger body with the same number: its name has every kind of mark in it, and somebody typed the postal code as the town
+    formed("0000010", "PRETEND GIVING/IMAGINARY GIVING - NATIONAL INITIATIVE FOR THE FABRICATED (IN HONOUR OF NOBODY)", "2001-01-01", { "Business number (BN)": "000000002", "Governing legislation": "Special Act of Parliament", "City/town": "T0T 0T0" }),
+    // nothing in a register's name is a mailroom, though our own files end names that way
+    formed("0000013", "UNIVERSITY OF NOWHERE INSTITUTE OF PRETEND RESEARCH", "2001-01-01", { "Business number (BN)": "000000002", "Status Detail": "Active - Intent to Dissolve Filed" }),
+    // an old line for a bank says it moved, which it didn't in any way a reader would think
+    formed("0000014", "GROWING EXAMPLE CORPORATION", "1869-01-01", { "Governing legislation": "More than 1 Act Applicable", Status: "Inactive", "Status Detail": "Inactive - Discontinued" }),
+    // open in this file and closed in a newer one below
+    formed("0000011", "FARAWAY FEDERAL LTD.", "1970-01-01"),
+  ],
+  "inactive-or-dissolved-non-cbca": [formed("0000011", "FARAWAY FEDERAL LTD.", "1970-01-01", { Status: "Dissolved", "Status Detail": "Dissolved by the corporation", "Year of last annual filing": "" })],
+  "inactive-or-dissolved-cbca": [
+    formed("0000007", "FARAWAY FEDERAL LIMITED", "1980-01-01", { Status: "Dissolved", "Status Detail": "Dissolved for non-compliance", "Year of last annual filing": "1990" }),
+    formed("0000008", "GROWING EXAMPLE CORPORATION", "2025-02-01", { Status: "Inactive", "Status Detail": "Inactive - Amalgamated" }),
+    formed("0000009", "FABRICATED SOFTWARE INC.", "2010-01-01", { Status: "Dissolved", "Status Detail": "Dissolved – Part II of CCA", "Year of last annual filing": "" }),
+  ],
+};
+
 /** The smallest .xlsx that is still one: a zip, not compressed, holding the text list and one sheet. */
 export function xlsx(rows: (string | number)[][]): Buffer {
   const texts = [...new Set(rows.flat().filter((c): c is string => typeof c === "string"))];
@@ -252,6 +289,7 @@ export function writeInventedRecords(dir: string, { before = [] as Row[] } = {})
   writeFileSync(path.join(dir, "ca-charity-sites.csv.gz"), gzipSync(csv(["BN/NE", "#", "Contact URL"], [{ "BN/NE": LEARNING, "#": "1", "Contact URL": "HTTPS://WWW.Invented-Learning.example/about?x=1" }, { "BN/NE": FOUNDATION, "#": "1", "Contact URL": "someone@pretend.example" }])));
   writeFileSync(path.join(dir, "ca-listed-SOR-2014-58.xml"), LISTED);
   for (const [name, rows] of Object.entries(CHARITIES)) writeFileSync(path.join(dir, `ca-charity-${name}.csv.gz`), gzipSync(csv(Object.keys(rows[0]), rows)));
+  for (const [name, rows] of Object.entries(CORPORATIONS)) writeFileSync(path.join(dir, `ca-corporations-${name}-en.csv.gz`), gzipSync(`\uFEFF${csv(Object.keys(rows[0]), rows)}`));
   const period = "For The Year Ended March 31, 2026";
   writeFileSync(path.join(dir, "ab-paid-2025-26.xlsx"), xlsx([["Pretend payments"], ["Reporting Period", "Payee Name", "Amount", "Department"], ...PAYMENTS.map(([payee, amount, department]) => [period, payee, amount, department])]));
 }

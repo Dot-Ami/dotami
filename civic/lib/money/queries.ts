@@ -1,5 +1,8 @@
 import type { CharityCounts } from "../../pipeline/charities.ts";
+import type { CorporationCounts } from "../../pipeline/corporations.ts";
 import { charitiesOf } from "../charities/queries.ts";
+import { corporationsOf } from "./corporation-queries.ts";
+import { aboutBodies } from "./corporations.ts";
 import { KNOWN_ISSUES, NOT_TAKEN_BACK, SOUND_GRANTS } from "./known-issues.ts";
 import { database } from "./db.ts";
 import { nameParts, wordsIn } from "./names.ts";
@@ -38,7 +41,7 @@ export type PaidKind = "organisations" | "pooled" | "people" | "unsure" | "small
 export interface Quality {
   builtOn: string;
   rows: { grants: number; soleSource: number; federal: number; paid: number; duplicates: number; mayRepeat: number; unreadable: number; offices: number };
-  registers: { nonprofits: number; nonprofitsMatched: number; nonprofitsWithheld: number; charities: CharityCounts; listed: number };
+  registers: { nonprofits: number; nonprofitsMatched: number; nonprofitsWithheld: number; charities: CharityCounts; corporations: CorporationCounts; listed: number };
   names: { distinct: number; organisations: number; spellings: number; withheld: number };
   grantCents: Record<GrantKind, number>;
   paidCents: Record<PaidKind, number>;
@@ -238,6 +241,8 @@ export function organisation(slug: string) {
     /** Lines on Alberta's non-profit list with exactly this name, open ones first. */
     nonprofit: nonprofits("org_id = ?", [org.id], 5),
     charities: charitiesOf(org.id),
+    /** Federal companies, non-profits and co-operatives that share its name, or its charity's business number. */
+    corporations: corporationsOf(org.id),
   };
 }
 export type Organisation = NonNullable<ReturnType<typeof organisation>>;
@@ -317,7 +322,9 @@ export function lead(id: string) {
   // Judged row by row: a question about a whole department still lists small firms that carry their
   // owner's name, and the description can carry it as easily as the vendor field.
   const hidden = new Set(all<{ id: number }>(`SELECT c.id FROM contract c LEFT JOIN org o ON o.id = c.org_id WHERE c.id IN (${marks}) AND (o.id IS NULL OR o.person_named = 1)`, ...view.contractIds).map((r) => r.id));
-  return { ...view, contracts: rows.map((r) => (hidden.has(r.id) ? { ...r, vendor: null, services: null } : r)) };
+  // Only for a supplier we name, and only a body that is open: a closed one of the same name is more likely another.
+  const federal = view.vendorSlug === null ? null : (corporationsOf(one<{ id: number }>("SELECT id FROM org WHERE slug = ?", view.vendorSlug)!.id).find((c) => c.stands) ?? null);
+  return { ...view, federal: federal && { ...federal, ...aboutBodies([federal]) }, contracts: rows.map((r) => (hidden.has(r.id) ? { ...r, vendor: null, services: null } : r)) };
 }
 
 /** New sole-source contracts by size, in steps of $5,000: the picture behind the $75,000 pattern. */

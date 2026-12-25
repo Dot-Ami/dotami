@@ -1,5 +1,5 @@
-import { createReadStream, openSync, readFileSync, readSync, closeSync } from "node:fs";
-import { gunzipSync } from "node:zlib";
+import { type ReadStream, createReadStream, openSync, readFileSync, readSync, closeSync } from "node:fs";
+import { createGunzip, gunzipSync } from "node:zlib";
 
 /**
  * Reads a CSV file one record at a time, so a 30 MB disclosure file never sits in memory whole.
@@ -25,8 +25,17 @@ function encodingOf(path: string): "utf-8" | "windows-1252" {
   }
 }
 
+/** pipe() leaves an error on the file unheard, which would end the program instead of the reader. */
+function unpacked(file: ReadStream) {
+  const out = createGunzip();
+  file.on("error", (error) => out.destroy(error));
+  return file.pipe(out);
+}
+
+/** A name ending in .gz is unpacked as it is read, and has to be UTF-8. */
 export async function* readCsv(path: string): AsyncGenerator<Row> {
-  const decoder = new TextDecoder(encodingOf(path));
+  const packed = path.endsWith(".gz");
+  const decoder = packed ? new TextDecoder("utf-8", { fatal: true }) : new TextDecoder(encodingOf(path));
   let header: string[] | null = null;
   const parser = new CsvParser();
   const emit = function* (records: string[][]): Generator<Row> {
@@ -42,7 +51,7 @@ export async function* readCsv(path: string): AsyncGenerator<Row> {
       yield row;
     }
   };
-  for await (const chunk of createReadStream(path)) yield* emit(parser.push(decoder.decode(chunk as Buffer, { stream: true })));
+  for await (const chunk of packed ? unpacked(createReadStream(path)) : createReadStream(path)) yield* emit(parser.push(decoder.decode(chunk as Buffer, { stream: true })));
   yield* emit(parser.push(decoder.decode()));
   yield* emit(parser.end());
 }

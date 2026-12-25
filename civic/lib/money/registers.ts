@@ -1,3 +1,4 @@
+import { listKey, sameListName } from "../further/lists.ts";
 import { bracketPlace, branchesApart } from "./match.ts";
 import { nameParts } from "./names.ts";
 
@@ -51,17 +52,18 @@ export function readNonprofits(rows: string[][]): Nonprofit[] {
 /** Provinces other than Alberta, and the words a part of a larger body has in its bracket. */
 const ELSEWHERE = /\b(?:british columbia|b\.?c\.?|saskatchewan|manitoba|ontario|qu[eé]bec|nova scotia|new brunswick|newfoundland|prince edward island|yukon|nunavut|northwest territories)\b|\b(?:branch|chapter|region)\b/i;
 const PROVINCE_CODE = /\((?:NF|NFLD|NL|NS|NB|PEI|PE|QC|PQ|ON|ONT|MB|SK|SASK|BC|YT|NT|NWT|NU)\)/i;
+/** What a name ends with in brackets, in capitals. "" when nothing. */
+const endNote = (raw: string) => /\(([^()]+)\)[\s.]*$/.exec(raw)?.[1].trim().toUpperCase() ?? "";
 /** Does the register's bracket name a part of a body, "(Lethbridge Region)", where our records say nothing about one? */
 function isBranch(ours: string, theirs: string): boolean {
-  const note = (raw: string) => /\(([^()]+)\)[\s.]*$/.exec(raw)?.[1].trim().toUpperCase() ?? "";
   // "Pretend Care Society (NF) Inc." is another province's, wherever the bracket stands.
   if (PROVINCE_CODE.test(theirs) && !PROVINCE_CODE.test(ours)) return true;
-  if (note(ours) === note(theirs)) return false;
+  if (endNote(ours) === endNote(theirs)) return false;
   // And "Pretend Care Society (Calgary Region)" in our records isn't the whole society.
-  if (note(theirs) === "" && /\b(?:branch|chapter|region)\b/i.test(note(ours))) return true;
-  // "Kids Foundation (Canada)" is the national body, and "Kids Foundation (Calgary)" one of its parts.
-  if (bracketPlace(ours) && /^(?:CANADA|ALBERTA)$/.test(note(theirs))) return true;
-  return !bracketPlace(ours) && (bracketPlace(theirs) !== null || ELSEWHERE.test(note(theirs)));
+  if (endNote(theirs) === "" && /\b(?:branch|chapter|region)\b/i.test(endNote(ours))) return true;
+  // "Kids Foundation (Calgary)" is one part, and "(Canada)" the national body or "(Ottawa)" another part. A year only says when it was registered again.
+  if (bracketPlace(ours) && endNote(theirs) !== "" && !/^\d{4}$/.test(endNote(theirs))) return true;
+  return !bracketPlace(ours) && (bracketPlace(theirs) !== null || ELSEWHERE.test(endNote(theirs)));
 }
 
 /**
@@ -74,4 +76,29 @@ export function sameBody(ours: string, theirs: string): boolean {
   const [a, b] = [nameParts(ours), nameParts(theirs)];
   if (a.board || b.board || a.key !== b.key || branchesApart(ours, theirs) || isBranch(ours, theirs)) return false;
   return a.legal.length === 0 || a.legal.some((form) => b.legal.includes(form));
+}
+
+const words = (text: string) => text.toUpperCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** "(CADTH)" only repeats the first letters of the name it follows. */
+function isInitials(note: string, name: string): boolean {
+  let at = 0;
+  const first = words(name).map((w) => w[0]);
+  return /^\p{L}{2,}$/u.test(note) && [...note].every((l) => (at = first.indexOf(l, at) + 1) > 0);
+}
+
+/** A name, and the same without its apostrophes: "Pretend's" is also typed "Pretends", and "Tsuut'ina" "Tsuut' Ina". */
+const typedWays = (name: string) => [...new Set([name, name.replace(/['’`´]/g, "")])];
+/** What a name is first looked up by on the federal register. */
+export const companyKeys = (name: string) => [...new Set(typedWays(name).map(listKey))];
+
+/**
+ * The same question for the federal register. It holds 1.6 million bodies, so a loose test would find a
+ * namesake for almost anything: here every word has to agree, the legal ending too, and a bracket at the
+ * end of the register's name may add nothing but its initials, a year, "Canada" or "Alberta".
+ */
+export function sameCompany(ours: string, theirs: string): boolean {
+  const everyWord = typedWays(ours).some((a) => typedWays(theirs).some((b) => sameListName(a, b) === "same"));
+  if (!everyWord || nameParts(ours).board || nameParts(theirs).board || branchesApart(ours, theirs) || isBranch(ours, theirs)) return false;
+  const note = endNote(theirs);
+  return /^(?:\d{4}|CANADA|ALBERTA|)$/.test(note) || words(note).every((w) => words(ours).includes(w)) || isInitials(note, theirs.slice(0, theirs.lastIndexOf("(")));
 }

@@ -25,7 +25,7 @@ export function NotBuilt() {
       </p>
       <pre className="mt-2 overflow-x-auto rounded bg-card p-3 text-sm">npm run data</pre>
       <p className="mt-2 text-sm text-muted">
-        About 1.8 GB to download and 45 minutes, most of it waiting between requests: the list of who held office alone is about 250 pages on the Assembly&rsquo;s site, and there are 37 charity files. You can stop it and start it again. It takes about 700 MB on disk.
+        About 2.1 GB to download and 45 minutes, most of it waiting between requests: the list of who held office alone is about 250 pages on the Assembly&rsquo;s site, and there are 37 charity files. You can stop it and start it again. It takes about 800 MB on disk.
       </p>
     </div>
   );

@@ -35,6 +35,8 @@ export interface CaseFacts {
   about: "vendor" | "department" | "everyone";
   /** The supplier may be one person's own firm, so it isn't named. Then no step looks into the firm itself. */
   hidden?: boolean;
+  /** The supplier's page on the federal register, when a body there has its name and is open. */
+  federal?: { page: string; reportsControl: boolean } | null;
 }
 
 /**
@@ -114,14 +116,16 @@ export function nextSteps(facts: CaseFacts): Step[] {
       {
         id: "registry",
         title: "Find out who the company is",
-        how: "A registry agent will sell you the public record for an Alberta corporation: when it was formed, its directors and its largest registered shareholders. For a federal company, Corporations Canada shows people with significant control for free.",
-        settles: { clears: "An established firm with no tie to the department.", deepens: "It was formed just before the contract, or shares directors with another supplier." },
-        cost: "$5.30 government fee plus the agent's fee",
-        link: { label: "Find corporation details", url: "https://www.alberta.ca/find-corporation-details" },
+        how: facts.federal
+          ? `A body on the federal register has this name, though a name alone isn't proof it's the same one. Its official page is free. It names the directors${facts.federal.reportsControl ? ", can show who really controls it," : ""} and gives the day it was formed, merged or moved there. A merger or a move gives an old company a new date. If it doesn't look like the same one, a registry agent will sell you the Alberta record instead (alberta.ca/find-corporation-details).`
+          : "A registry agent will sell you the public record for an Alberta corporation: when it was formed, its directors and its largest registered shareholders. A federal company's page on Corporations Canada is free, and can show who really controls it.",
+        settles: { clears: "An established firm with no tie to the department.", deepens: "It was newly formed, not merged, just before the contract, or shares directors with another supplier." },
+        cost: facts.federal ? "Free, or $5.30 plus the agent's fee for the Alberta record" : "$5.30 government fee plus the agent's fee",
+        link: facts.federal ? { label: "Its page on the federal register", url: facts.federal.page } : { label: "Find corporation details", url: "https://www.alberta.ca/find-corporation-details" },
         ifStuck: [
           "A holding company owns it: search that one next. Two or three steps usually reach a name.",
           "The trail ends at a lawyer's address: Alberta has no public list of who really owns a company, so note where it stopped. Police and auditors can go further.",
-          "Look at the date it was formed beside the date of the first contract. That needs no names at all.",
+          "Look at the date it was formed beside the date of the first contract. That needs no names at all. Check first that the date isn't a merger's.",
         ],
       },
       {

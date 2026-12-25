@@ -1,18 +1,20 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
 import { summarise, toMarkdown } from "../lib/money/case.ts";
-import { CsvParser, cents, isoDate } from "../lib/money/csv.ts";
+import { aboutBodies, corporationKind, corporationStatus, datesBeside, firstPaid, readCorporation, townIn } from "../lib/money/corporations.ts";
+import { CsvParser, cents, isoDate, readCsv } from "../lib/money/csv.ts";
 import { type Contract, binomialTail, findLeads } from "../lib/money/leads.ts";
 import { MatchModel, WordWeights, join, named, neverSame, separateBodies } from "../lib/money/match.ts";
 import { displayName, nameParts, schoolBoard, tokens } from "../lib/money/names.ts";
 import { type Gift, type Return, charityNumber, readGift, readReturn } from "../lib/charities/read.ts";
 import { listKey, mayShowOther, sameListName, splitNames } from "../lib/further/lists.ts";
 import { inThousands, tooHigh, withoutRepeats } from "../pipeline/charities.ts";
-import { nonprofitStatus, readNonprofits, sameBody } from "../lib/money/registers.ts";
+import { nonprofitStatus, readNonprofits, sameBody, sameCompany } from "../lib/money/registers.ts";
 import { nextSteps, pointTo, requestDraft, whichContracts, type CaseFacts } from "../lib/money/next-steps.ts";
 import { KindModel, namedAfterPerson, saysOrganisation, withoutPerson } from "../lib/money/recipient-kind.ts";
 import { PersonWords, carriesPersonsName, giftName, isInstitution, isPersonsName, mayListUnpaid, mayBeAPerson, mayName, oneProfessional, storedDescription, storedName, storedNumber, withoutAddress } from "../lib/money/private.ts";
@@ -22,7 +24,7 @@ import { departmentLetter, mlaLetter } from "../lib/say/letters.ts";
 import { contractNumber, fiscalYear, isPublicBody, latestFederal, oneLanguage, followsOn, ministryName, Ministries } from "../pipeline/build.ts";
 
 import { readXlsx } from "../lib/money/xlsx.ts";
-import { xlsx } from "./helpers/invented-records.ts";
+import { CORPORATIONS, xlsx } from "./helpers/invented-records.ts";
 
 describe("two languages run together", () => {
   it("keeps the first name, and leaves other names alone", () => {
@@ -419,6 +421,11 @@ describe("what the app says about a pattern", () => {
     expect(summarise(steps, { lobbying: { state: "clears", note: "" } })).toMatch(/1 search found nothing/);
   });
   it("no step looks into a small firm that carries its owner's name", () => {
+    const registry = (federal: CaseFacts["federal"]) => nextSteps({ ...facts("split"), federal }).find((s) => s.id === "registry")!;
+    const company = registry({ page: "https://federal.example/1", reportsControl: true });
+    expect(company).toMatchObject({ link: { url: "https://federal.example/1" }, how: expect.stringMatching(/isn't proof.*really controls.*merger/) });
+    expect(registry({ page: "https://federal.example/1", reportsControl: false }).how).not.toMatch(/controls/); // a non-profit has nobody to report
+    expect(registry(null).link!.url).toMatch(/alberta\.ca/);
     const steps = nextSteps({ ...facts("split"), vendor: "a small firm", hidden: true });
     expect(steps.map((s) => s.id)).toEqual(["row", "tender", "ask", "request", "audit", "hand-over"]);
   });
@@ -509,14 +516,108 @@ describe("the province's list of non-profits", () => {
     for (const [ours, theirs] of [["Pretend Care Ltd.", "PRETEND CARE"], ["Pretend Care Inc.", "PRETEND CARE LTD."], ["Pretend Care Society", "PRETEND CARE ASSOCIATION"], ["Nowhere School Division", "NOWHERE PUBLIC SCHOOLS BAND SOCIETY"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(false);
   });
   it("doesn't take a part of a larger body for the whole", () => {
-    for (const [ours, theirs] of [["Pretend Care Society", "PRETEND CARE SOCIETY (LETHBRIDGE REGION)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NOVA SCOTIA DIVISION)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NORTHERN BRANCH)"], ["Pretend Care Society (Chapter 4)", "PRETEND CARE SOCIETY"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NF) INC."], ["Pretend Care Society (Calgary)", "PRETEND CARE SOCIETY (CANADA)"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(false);
-    for (const [ours, theirs] of [["Pretend Care Society", "PRETEND CARE SOCIETY (PCS)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (ALBERTA)"], ["Pretend Care Society (Calgary)", "PRETEND CARE SOCIETY (CALGARY)"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(true);
+    for (const [ours, theirs] of [["Pretend Care Society", "PRETEND CARE SOCIETY (LETHBRIDGE REGION)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NOVA SCOTIA DIVISION)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NORTHERN BRANCH)"], ["Pretend Care Society (Chapter 4)", "PRETEND CARE SOCIETY"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NF) INC."], ["Pretend Care Society (Calgary)", "PRETEND CARE SOCIETY (CANADA)"], ["Pretend Care Society (Calgary)", "PRETEND CARE SOCIETY (OTTAWA)"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(false);
+    for (const [ours, theirs] of [["Pretend Care Society", "PRETEND CARE SOCIETY (PCS)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (ALBERTA)"], ["Pretend Care Society (Calgary)", "PRETEND CARE SOCIETY (CALGARY)"], ["Pretend Care Society (Calgary)", "PRETEND CARE SOCIETY (1979)"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(true);
   });
   it("stops when the columns change, and says what a status means", () => {
     expect(() => readNonprofits([["Kind", "Name"]])).toThrow(/columns have changed/);
     expect(nonprofitStatus("Struck")).toMatchObject({ stands: false });
     expect(nonprofitStatus("Start")).toMatchObject({ stands: true });
     expect(nonprofitStatus("Something New")).toEqual({ says: "Something New", stands: null });
+  });
+});
+
+describe("the federal company register", () => {
+  const line = CORPORATIONS["active-cbca"][0] as Record<string, string>;
+  it("reads a line, and stops when a column is gone", () => {
+    expect(readCorporation(line)).toEqual({ number: "0000001", bn: null, names: ["Fabricated Software Inc."], law: "Canada Business Corporations Act", status: "Active", since: "2024-03-01", filed: 2026, city: "NOWHERE", province: "AB" });
+    expect(readCorporation({ ...line, "Business number (BN)": "0" })!.bn).toBeNull();
+    expect(readCorporation({ ...line, Status: "" })).toBeNull();
+    const { "Status Detail": _, ...short } = line;
+    expect(() => readCorporation(short)).toThrow(/no column called Status Detail/);
+  });
+  it("needs every word of a name to agree, capitals or not, and doesn't take one branch for another", () => {
+    for (const [ours, theirs] of [["Pretend Works (Canada) Inc.", "PRETEND WORKS (CANADA) INC."], ["Pretend Works (East) Ltd.", "PRETEND WORKS (EAST) LIMITED"], ["Pretend Care Agency", "Pretend Care Agency (PCA)"], ["Pretend Care Agency", "PRETEND CARE AGENCY (1932)"], ["Pretend Care Agency", "PRETEND CARE AGENCY (CANADA)"], ["PRETEND CARE AGENCY (PCA)", "Pretend Care Agency"], ["Pretend Guards (Calgary)", "Pretend Guards"], ["PRETENDS CARE LTD", "Pretend's Care Ltd."], ["Tsuut' Ina Pretend Council", "Tsuut'ina Pretend Council"]])
+      expect(sameCompany(ours, theirs), `${ours} / ${theirs}`).toBe(true);
+    for (const [ours, theirs] of [["Pretend Works (Canada) Inc.", "PRETEND WORKS INC."], ["Pretend Works Inc.", "PRETEND WORKS LTD."], ["Pretend Guards", "Pretend Guards (Great Lakes)"], ["Pretend Guards (Calgary)", "Pretend Guards (Great Lakes)"], ["Pretend Guards of Canada", "PRETEND GUARDS OF CANADA (CITY OF NOWHERE AND SOMEWHERE COUNTY)"], ["Pretend Guards (Calgary)", "Pretend Guards (OTTAWA)"], ["Pretend Guards", "PRETEND GUARDS (NOWHERE)"], ["Nowhere School Division", "NOWHERE SCHOOL DIVISION"]])
+      expect(sameCompany(ours, theirs), `${ours} / ${theirs}`).toBe(false);
+  });
+  it("reads a town, and never a suite or a postal code as one", () => {
+    expect(["TORONTO 1", "MONTREAL 125", "100 Mile House", "Bighorn No. 8", "RM OF NOWHERE NO. 487", "Pretend Reserve #142, 1", "Unity", "Port Pretend"].map(townIn)).toEqual(["TORONTO", "MONTREAL", "100 Mile House", "Bighorn No. 8", "RM OF NOWHERE NO. 487", "Pretend Reserve", "Unity", "Port Pretend"]);
+    expect(["T0T 0T0", "T0T0T0", "SUITE 1200", "Suite 12", "Unit B", "P.O. Box 12", "C.P. 1234 Ailleurs", "123", ""].map(townIn)).toEqual(Array(9).fill(null));
+  });
+  it("says only what fits the bodies shown", () => {
+    const body = { byName: true, reportsControl: true, stands: true, status: "Active" };
+    expect(aboutBodies([body])).toEqual({ officialPage: expect.stringMatching(/25% or more.*blank there doesn’t show/), careful: expect.stringMatching(/name isn’t proof.*“Open” means on paper/) });
+    // nobody has to say who controls a company that is gone, and nothing here is open
+    const gone = aboutBodies([{ ...body, stands: false, status: "Inactive - Amalgamated" }]);
+    expect(gone.officialPage).not.toMatch(/25%/);
+    expect(gone.careful).not.toMatch(/Open|closing day/);
+    expect(aboutBodies([{ ...body, status: "Active - Dissolution Pending (non-compliance)" }]).careful).not.toMatch(/“Open”/);
+    expect(aboutBodies([{ ...body, byName: false, stands: false, status: "Dissolved for non-compliance" }]).careful).toMatch(/^The date is.*no closing day/);
+  });
+  it("says what a status and a law are, and shows one it doesn't know as written", () => {
+    expect(corporationStatus("Active - Dissolution Pending (non-compliance)").stands).toBe(true);
+    expect(corporationStatus("Inactive - Discontinued")).toMatchObject({ stands: false, says: expect.stringContaining("may still exist") });
+    expect(corporationStatus("Something New")).toEqual({ says: "Something New", stands: null });
+    expect(corporationKind("More than 1 Act Applicable")).toBe("Body under federal law");
+    expect(corporationKind("Canada Cooperatives Act")).toBe("Co-operative under federal law");
+    expect(corporationKind("Special Act of Parliament")).toBe("Body set up by its own Act of Parliament");
+  });
+  it("points at a date only when it is worth a look, and gives the ordinary reason with it", () => {
+    const open = (since: string) => ({ since, filed: 2026, stands: true, status: "Active", byName: true });
+    const on = (day: string) => ({ day, exact: true });
+    const gone = (since: string, filed: number | null, status = "Dissolved for non-compliance") => ({ since, filed, stands: false, status, byName: true });
+    expect(datesBeside(open("2024-03-01"), on("2024-05-01"))).toMatch(/came 61 days after its date, 1 March 2024\..*all the time/);
+    expect(datesBeside(open("2024-05-01"), on("2024-05-01"))).toMatch(/came on its date, 1 May 2024/);
+    expect(datesBeside(open("2024-06-01"), on("2024-05-01"))).toMatch(/^Its date, 1 June 2024, is after the first payment.*merger/);
+    expect(datesBeside(open("2020-01-01"), on("2024-05-01"))).toBeNull();
+    expect(datesBeside(open("2014-03-01"), on("2014-05-01"))).toBeNull(); // the files start in April 2014, so it may have been paid before
+    expect(datesBeside(open("2024-03-01"), null)).toBeNull();
+    // the Blue Book gives a fiscal year, so a dated contract in or after that year may not be the first payment
+    expect(firstPaid("2024-05-01", null)).toEqual({ day: "2024-05-01", exact: true });
+    expect(firstPaid("2024-05-01", 2025)).toEqual({ day: "2024-05-01", exact: true });
+    expect(firstPaid("2025-05-01", 2025)).toEqual({ day: "2025-05-01", exact: false });
+    expect(firstPaid("2026-05-01", 2025)).toEqual({ day: "2026-03-31", exact: false });
+    expect(firstPaid(null, 2025)).toEqual({ day: "2026-03-31", exact: false });
+    expect(firstPaid(null, null)).toBeNull();
+    // with only the fiscal year known, no number of days is made up
+    expect(datesBeside(open("2024-04-10"), { day: "2025-03-31", exact: false })).toMatch(/came within a year of its date/);
+    // an older one of the name was there before the money, so a newer date is a merger's
+    expect(datesBeside(open("2024-06-01"), on("2024-05-01"), true)).toBeNull();
+    expect(datesBeside(gone("1980-01-01", 1990), on("2024-05-01"))).toMatch(/last yearly filing.*only shares the name/);
+    expect(datesBeside(gone("1980-01-01", null), on("2024-05-01"))).toMatch(/no yearly filing.*only shares the name/);
+    expect(datesBeside(gone("2023-01-01", null), on("2024-05-01"))).toBeNull();
+    expect(datesBeside({ ...open("1980-01-01"), filed: 1990 }, on("2024-05-01"))).toBeNull();
+    // the reason given fits how it ended, and one joined by number isn't another body
+    expect(datesBeside(gone("1980-01-01", 1990), on("2024-05-01"))).toMatch(/carried on under another law or name\.$/);
+    expect(datesBeside(gone("1980-01-01", 1990, "Inactive - Amalgamated"), on("2024-05-01"))).toMatch(/already merged or moved\.$/);
+    expect(datesBeside({ ...open("2024-06-01"), byName: false }, on("2024-05-01"))).not.toMatch(/different/);
+  });
+});
+
+describe("a file kept compressed", () => {
+  it("reads the same as one that isn't, and stops on one cut short", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "civic-gz-"));
+    const read = async (name: string, bytes: Buffer) => {
+      writeFileSync(path.join(dir, name), bytes);
+      const rows = [];
+      for await (const row of readCsv(path.join(dir, name))) rows.push(row);
+      return rows;
+    };
+    try {
+      const text = Buffer.from(`\uFEFFa,b\r\n1,"é, 2"\r\n${"x,y\r\n".repeat(50_000)}`);
+      const plain = await read("a.csv", text);
+      expect(plain).toHaveLength(50_001);
+      expect(plain[0]).toEqual({ a: "1", b: "é, 2" });
+      expect(await read("a.csv.gz", gzipSync(text))).toEqual(plain);
+      const packed = gzipSync(text);
+      await expect(read("b.csv.gz", packed.subarray(0, packed.length - 20))).rejects.toThrow();
+      await expect(read("c.csv.gz", gzipSync(Buffer.from("a\r\nQu\xe9bec\r\n", "latin1")))).rejects.toThrow(); // not UTF-8
+      await expect(readCsv(path.join(dir, "missing.csv.gz")).next()).rejects.toThrow(/ENOENT/);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 });
 

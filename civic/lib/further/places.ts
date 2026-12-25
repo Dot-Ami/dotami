@@ -33,7 +33,7 @@ export const PLACES: Group[] = [
         careful: "Compare the day it was formed with the day of its first contract. A new company winning work is ordinary, so it's a question and no more.",
         cost: "$5.30 for a corporation or $1.06 for a non-profit, trade name or partnership, plus the agent's own fee",
       },
-      { title: "Corporations Canada", url: "https://ised-isde.canada.ca/cc/lgcy/fdrlCrpSrch.html", answers: "The same for a company formed under federal law, with its old names and mergers. For many it also shows who really controls it.", careful: "Most small Alberta companies are formed under Alberta law, so they won't be here." },
+      { title: "Corporations Canada", url: "https://ised-isde.canada.ca/cc/lgcy/fdrlCrpSrch.html", answers: "The same for a company formed under federal law, with its old names and mergers. For a business company it can also show who really controls it.", careful: "Most small Alberta companies are formed under Alberta law, so they won't be here." },
       { title: "Canada's Business Registries", url: "https://ised-isde.canada.ca/cbr-rec/", answers: "Which provinces a business is registered in, and its business number.", careful: "Societies may be missing. The site bans programs, so this is by hand only." },
       { title: "SEDAR+", url: "https://www.sedarplus.ca/", answers: "What a company on a Canadian stock exchange has filed: yearly reports, big contracts, main shareholders.", careful: "Only listed companies are here. Most suppliers are private." },
       { title: "SEC EDGAR", url: "https://www.sec.gov/search-filings", answers: "The same for a company that files in the United States.", careful: "Amounts are often in US dollars." },

@@ -47,6 +47,7 @@ method, are kept in § 6.*
 | M9 | Mark contracts that look entered twice, and leave them out of totals and patterns | Built |
 | M10 | Every headline is its own sum, and lists that stop short say what the rest comes to | Built |
 | M11 | Add the non-profit list and charity returns, with gifts seen from both ends, and leave out every director | Built, 2014 to 2025 |
+| M12 | Add the federal company register, say how each line was joined, and link to the official page that names directors and controllers without copying them | Built |
 
 ### Questions
 

@@ -54,5 +54,5 @@ export function sameNameOnLists(name: string) {
 export function lookFurther(org: ReturnType<typeof organisation>, listed: Charity | null) {
   const name = org?.name ?? listed?.name ?? null;
   const heldBack = org ? Boolean(org.maybe_person) : Boolean(listed && (listed.organisation?.maybe_person || readsAsPerson(listed.name)));
-  return { name, heldBack, site: org ? (org.charities.find((c) => c.site)?.site ?? null) : (listed?.site ?? null), places: placesFor(heldBack ? null : name) };
+  return { name, heldBack, site: org ? (org.charities.find((c) => c.site)?.site ?? null) : (listed?.site ?? null), federal: (org ?? listed)?.corporations ?? [], places: placesFor(heldBack ? null : name) };
 }

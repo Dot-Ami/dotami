@@ -20,6 +20,7 @@ const YEARLY = [
   { prefix: "ca-charity-names", title: "Charities' names and towns, one file a year" },
   { prefix: "ca-charity-money", title: "What each charity took in and spent, one file a year" },
   { prefix: "ca-charity-gifts", title: "Gifts from one charity to another, one file a year" },
+  { prefix: "ca-corporations", title: "The federal register of companies, in four files" },
 ];
 
 export default function DataPage() {
@@ -48,6 +49,11 @@ export default function DataPage() {
           {q.registers.charities.returns > 0 && (
             <li>
               {n(q.registers.charities.returns)} yearly returns from {n(q.registers.charities.filed)} charities, {q.registers.charities.from} to {q.registers.charities.to}, and {n(q.registers.charities.gifts)} gifts with one of them at either end
+            </li>
+          )}
+          {q.registers.corporations.read > 0 && (
+            <li>
+              {n(q.registers.corporations.read)} companies, non-profits and co-operatives on the federal register, open and closed. We kept {n(q.registers.corporations.kept)}: those with the same name as an organisation in the payment records, or a charity&rsquo;s business number
             </li>
           )}
           {q.rows.unreadable > 0 && <li>{n(q.rows.unreadable)} lines had no readable amount, year or date and were left out</li>}
@@ -99,6 +105,22 @@ export default function DataPage() {
           <li>Alberta&rsquo;s list shows how a non-profit stands today. It gives no date for a change, so &ldquo;closed&rdquo; doesn&rsquo;t mean it was closed when it was paid.</li>
         </ul>
       </section>
+
+      {q.registers.corporations.read > 0 && (
+        <section>
+          <h2 className="text-xl font-semibold">Federal companies</h2>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>Most small Alberta companies are formed under Alberta law, and that register isn&rsquo;t published as a file. So finding no federal company means very little.</li>
+            <li>
+              The payment records hold no company number, so {n(q.registers.corporations.organisations)} organisations are joined by name, or by their charity&rsquo;s number. Every word of the name has to agree, and its ending too: &ldquo;Ltd.&rdquo; and &ldquo;Inc.&rdquo; are two companies. An Alberta company can still
+              share its name with a federal one. {n(q.registers.corporations.charities)} charities, here and across Canada, are joined by business number, which is certain.
+            </li>
+            <li>The file says how a company stands today, and gives no closing day. Its date can be the day it was formed, merged into being, or moved from another law.</li>
+            <li>The file names no director or owner. The official page does, and we link to it. We don&rsquo;t copy names from there, and we leave street addresses and postal codes behind.</li>
+            <li>A small firm that may be one person&rsquo;s own isn&rsquo;t looked up on the register.</li>
+          </ul>
+        </section>
+      )}
 
       <section>
         <h2 className="text-xl font-semibold">Where a name can still get through</h2>
@@ -167,7 +189,7 @@ export default function DataPage() {
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>The contracts themselves when they were won in a competition. What departments paid on them is in the Blue Book totals.</li>
           <li>Anything bought by health bodies, schools, universities or agencies.</li>
-          <li>Who owns a company. Alberta has no free public list. The <Link href="/method#claude">tools for Claude</Link> can ask a worldwide register about larger ones.</li>
+          <li>Who owns a company. Alberta has no free public list. For a federal business company, the official page we link to can name who really controls it. The <Link href="/method#claude">tools for Claude</Link> can ask a worldwide register about larger ones.</li>
           <li>Political donations and lobbying. Their owners&rsquo; terms don&rsquo;t clearly allow copying, or the lists can&rsquo;t be read by a program, so we link to their searches.</li>
           <li>What towns and cities spend. That comes next.</li>
         </ul>

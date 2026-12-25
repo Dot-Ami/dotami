@@ -70,6 +70,7 @@ describe("the records server", () => {
     const [found] = (await call("search_organisations", { name: "fabricated software" })).data.data as { slug: string; name: string }[];
     const org = (await call("get_organisation", { slug: found.slug })).data.data as { sole_cents: number; contracts: unknown[]; leads: { id: string }[] };
     expect([org.sole_cents, org.contracts.length]).toEqual([500_000_00, 1]);
+    expect(org).toMatchObject({ corporations: [{ number: "0000001", byName: true }, { number: "0000009" }], aboutCorporations: { careful: expect.stringContaining("isn’t proof") } });
     const question = (await call("get_question", { id: org.leads[0].id })).data.data as { ordinaryReasons: string[]; nextSteps: { ifStuck: string[] }[]; contracts: unknown[] };
     expect(question.ordinaryReasons.length).toBeGreaterThan(1);
     expect(question.nextSteps.every((s) => s.ifStuck.length > 0)).toBe(true);
@@ -83,7 +84,8 @@ describe("the records server", () => {
     const found = (await call("search_charities", { name: "invented learning" })).data.data as { charities: { bn: string }[] };
     expect(found.charities).toHaveLength(1);
     const one = (await call("get_charity", { number: found.charities[0].bn })).data.data as Record<string, unknown>;
-    expect(one).toMatchObject({ name: "Invented Learning Society", site: "invented-learning.example", about: expect.stringContaining("Canada Revenue Agency") });
+    expect(one).toMatchObject({ name: "Invented Learning Society", site: "invented-learning.example", about: expect.stringContaining("Canada Revenue Agency"), corporations: [{ number: "0000005", byName: false }], aboutCorporations: { careful: expect.not.stringContaining("proof") } });
+    expect(one.organisation).toEqual({ name: "Invented Learning Society", slug: "invented-learning-society", grants_cents: expect.any(Number) }); // and not our own mark on it
     expect((await call("get_charity", { number: "999999999RR0001" })).text).toContain("Nothing on record");
     await close();
   });
@@ -109,6 +111,7 @@ describe("the records server", () => {
     const { call, close } = await connect(recordsServer);
     const text = async (name: string) => (await call("where_to_look", { slug: money.searchOrganisations(name)[0].slug })).text;
     expect(await text("fabricated software")).toContain("offshoreleaks.icij.org/search?q=Fabricated%20Software");
+    expect(await text("fabricated software")).toMatch(/onTheFederalRegister[^]*corpId=0000001[^]*isn’t proof/);
     const hidden = (await call("where_to_look", { slug: money.searchOrganisations("Pretend Pumps")[0].slug })).data.data as { places: { places: { url: string; filled: boolean }[] }[] };
     expect(hidden.places.flatMap((g) => g.places).filter((p) => p.filled || /pretend/i.test(p.url))).toEqual([]);
     expect((await call("where_to_look", { slug: money.searchOrganisations("fabricated software")[0].slug, charity: "000000001RR0001" })).text).toMatch(/either slug or charity/);

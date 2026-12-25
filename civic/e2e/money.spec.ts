@@ -68,6 +68,21 @@ test("from a charity to who funds it, who it gave to, and its payments", async (
   await page.getByRole("link", { name: "Invented Learning Society", exact: true }).click();
   await expect(page).toHaveURL(/\/org\/invented-learning-society$/);
   await expect(page.getByRole("heading", { name: "What the registers say" })).toBeVisible();
+  await expect(page.getByText(/Non-profit under federal law, number 0000005.*It has the same business number as the charity above/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Its official page" })).toHaveAttribute("href", /corpId=0000005$/);
+  await page.goto("/org/fabricated-software");
+  await expect(page.getByText(/A name isn’t proof/)).toBeVisible();
+  await expect(page.getByText(/must also report anyone who owns 25% or more/)).toBeVisible();
+  // a body that is gone reports nothing, so that isn't said beside one
+  await page.goto("/org/faraway-federal");
+  await expect(page.getByText(/closed by the register for not keeping up with its rules/)).toBeVisible();
+  await expect(page.getByText(/25% or more/)).toHaveCount(0);
+  await page.goto("/charity/000000002RR0001");
+  await expect(page.getByText(/each is the charity itself, a larger body it is part of, or one it merged with/)).toBeVisible();
+  await expect(page.getByText(/Body set up by its own Act of Parliament, number 0000010/)).toBeVisible();
+  await page.goto("/further?org=faraway-federal");
+  await expect(page.getByText(/A body in the federal register's files has this name. Today: closed by the register.*A name isn’t proof.*only shares the name/)).toBeVisible();
+
 
   // One with no payment on record can still be found.
   await page.goto("/money/search?q=pretend+giving");
@@ -213,6 +228,12 @@ test("the API labels real records, sends the ordinary reasons with a question, a
   const paid = await (await request.get("/api/v0/money/paid?year=2025&department=Testing")).json();
   expect(paid).toMatchObject({ realRecords: true, data: { year: 2025, department: "Testing" } });
   expect(JSON.stringify(paid)).not.toContain("person_named");
+  // our own mark on a name that may be a person's is never handed out
+  for (const at of ["charities/000000001RR0001", "money/organisations/invented-learning-society"]) {
+    const { data } = await (await request.get(`/api/v0/${at}`)).json();
+    expect(data.aboutCorporations.careful, at).toContain("The date is");
+    expect(JSON.stringify(data), at).not.toMatch(/person_named|maybe_person/);
+  }
   expect((await request.get("/api/v0/money/paid?year=1066")).status()).toBe(404);
   expect((await request.get("/api/v0/money/paid?department=Nowhere")).status()).toBe(404);
   expect((await (await request.get("/api/v0/say")).json()).data.find((r: { id: string }) => r.id === "recall").availability.state).toBe("closed");

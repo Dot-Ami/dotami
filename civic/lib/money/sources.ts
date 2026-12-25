@@ -1,5 +1,6 @@
 import { CHARITY_SOURCES } from "../charities/files.ts";
 import { LIST_SOURCES } from "../further/lists.ts";
+import { CORPORATION_SOURCES } from "./corporations.ts";
 
 /**
  * Every file the Alberta data is built from: where it comes from, under what licence, and what it
@@ -128,6 +129,7 @@ export const SOURCES: DataSource[] = [
   },
   ...CHARITY_SOURCES,
   ...LIST_SOURCES,
+  ...CORPORATION_SOURCES,
   {
     id: "ab-nonprofits",
     title: "Alberta Non-Profit Listing",

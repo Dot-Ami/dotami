@@ -14,6 +14,8 @@ you can do about it. It runs on your own computer.
   office.
 - **Charities and non-profits.** What each Alberta charity reported since 2014: income from governments,
   spending, and who it gave to and got from. Alberta's non-profit list says how each stands today.
+- **Federal companies.** When an organisation or charity is also on the federal register, its page says how
+  it stands and links to the official page, which names its directors and can show who really controls it.
 - **Look further.** From any organisation: a check of Canada's sanctions lists, then links to company
   registers, courts, offshore leaks, barred suppliers and more, with what each answer doesn't mean.
 - **Check yourself.** See what others can find about you online, take it down, and make companies tell you
@@ -50,7 +52,7 @@ Later on:
 | --- | --- |
 | `npm run data:offices` | Reads who holds office again, about half an hour. Worth doing after an election or a cabinet change |
 | `npm run data:refresh` | Downloads everything again, except what was already downloaded today |
-| `npm run data:build` | Builds the database again without downloading, about a minute and a half. Needed after an update to this code |
+| `npm run data:build` | Builds the database again without downloading, about five minutes. Needed after an update to this code |
 
 ## Check it
 

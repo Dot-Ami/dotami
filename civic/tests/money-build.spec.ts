@@ -43,6 +43,30 @@ describe("Alberta's non-profit list", () => {
   });
 });
 
+describe("the federal company register", () => {
+  it("puts a company beside an organisation only when every word of the name agrees, and beside a charity by its number", () => {
+    expect(all("SELECT c.number, c.name, c.status, o.name ours, m.by_name FROM corporation c LEFT JOIN corporation_org m ON m.number = c.number LEFT JOIN org o ON o.id = m.org_id ORDER BY c.number")).toEqual([
+      { number: "0000001", name: "Fabricated Software Inc.", status: "Active", ours: "Fabricated Software Inc.", by_name: 1 },
+      { number: "0000005", name: "Invented Learning Society", status: "Active", ours: "Invented Learning Society", by_name: 0 },
+      { number: "0000006", name: "Pretend Giving Canada", status: "Active - Dissolution Pending (non-compliance)", ours: null, by_name: null },
+      { number: "0000007", name: "Faraway Federal Limited", status: "Dissolved for non-compliance", ours: "Faraway Federal Ltd.", by_name: 1 },
+      { number: "0000008", name: "Growing Example Corporation", status: "Inactive - Amalgamated", ours: "Growing Example Corp.", by_name: 1 },
+      { number: "0000009", name: "Fabricated Software Inc.", status: "Dissolved - Part II of CCA", ours: "Fabricated Software Inc.", by_name: 1 },
+      // the register's own name, whole
+      { number: "0000010", name: expect.stringMatching(/^Pretend Giving\/Imaginary Giving - National Initiative for the Fabricated \(in Honour of Nobody\)$/i), status: "Active", ours: null, by_name: null },
+      // in two files at once, so it is counted once, and as closed
+      { number: "0000011", name: "Faraway Federal Ltd.", status: "Dissolved by the corporation", ours: "Faraway Federal Ltd.", by_name: 1 },
+      { number: "0000012", name: "Tendered & Pretend Roads Ltd.", status: "Active", ours: "Tendered & Pretend Roads Ltd.", by_name: 1 },
+      { number: "0000013", name: "University of Nowhere Institute of Pretend Research", status: "Active - Intent to Dissolve Filed", ours: null, by_name: null },
+    ]);
+    expect(quality.registers.corporations).toEqual({ read: 15, kept: 10, organisations: 5, charities: 2 });
+  });
+  it("keeps the town and leaves the street behind", () => {
+    expect(all("SELECT DISTINCT city, province FROM corporation")).toEqual([{ city: "Nowhere", province: "AB" }, { city: null, province: "AB" }]);
+    expect(readFileSync(out).toString("latin1")).not.toMatch(/1 PRETEND STREET|T0T ?0T0/i);
+  });
+});
+
 describe("the federal charity files", () => {
   const LEARNING = "000000001RR0001";
   it("puts a charity beside the organisation with its name, never one from elsewhere that only shares it", () => {

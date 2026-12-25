@@ -34,7 +34,7 @@ export default async function QuestionPage({ params }: Params) {
   const former = isFormer(found.buyer);
   const ordinary = ordinaryFor(found.rule, found.contracts);
   const context = contextFor(found.rule, found.contracts);
-  const facts = { rule: found.rule, buyer: found.buyer, vendor: found.vendor, ...pointTo(found.rule === "under-the-line" ? [] : found.contracts), years: found.years, about, hidden: about === "vendor" && found.vendorSlug === null };
+  const facts = { rule: found.rule, buyer: found.buyer, vendor: found.vendor, ...pointTo(found.rule === "under-the-line" ? [] : found.contracts), years: found.years, about, hidden: about === "vendor" && found.vendorSlug === null, federal: found.federal };
   const luck = quality()?.chance[found.rule];
   const total = quality()?.leads[found.rule];
   return (

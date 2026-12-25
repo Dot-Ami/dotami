@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Bars } from "@/components/bars";
+import { FederalBodies } from "@/components/federal-bodies";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
 import { charity, type Charity, type GiftLine } from "@/lib/charities/queries";
 import { ANY_PROVINCE, BY_NAME_ONLY, IN_THOUSANDS, LEFT_BLANK, SAID_SO, TOO_HIGH, WHY_THEY_DIFFER, YES_NO_AMOUNT } from "@/lib/charities/words";
@@ -125,6 +126,14 @@ export default async function CharityPage({ params }: Params) {
           <p className="mt-1 text-sm text-muted">
             {BY_NAME_ONLY} {c.province !== "AB" && ANY_PROVINCE} {WHY_THEY_DIFFER}
           </p>
+        </section>
+      )}
+
+      {c.corporations.length > 0 && (
+        <section>
+          <h2 className="text-xl font-semibold">On the federal register of companies</h2>
+          <p className="mb-1 text-sm text-muted">Joined by business number, so {c.corporations.length === 1 ? "this is the charity itself or a larger body it is part of" : "each is the charity itself, a larger body it is part of, or one it merged with"}.</p>
+          <FederalBodies list={c.corporations} subject={c.name} />
         </section>
       )}
 

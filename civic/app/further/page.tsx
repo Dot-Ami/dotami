@@ -19,7 +19,7 @@ export default async function FurtherPage({ searchParams }: { searchParams: Prom
   // With both in the address, the organisation decides: a charity's website may not be its own.
   const listed = !params.org && params.charity ? charity(params.charity) : null;
   if ((params.org || params.charity) && !org && !listed) notFound();
-  const { name, site, places, heldBack } = lookFurther(org, listed);
+  const { name, site, places, heldBack, federal } = lookFurther(org, listed);
   const lists = name ? sameNameOnLists(name) : null;
   return (
     <div className="max-w-3xl space-y-8">
@@ -58,13 +58,19 @@ export default async function FurtherPage({ searchParams }: { searchParams: Prom
         </section>
       )}
 
-      {heldBack && <p>The name may be a person&rsquo;s, so it isn&rsquo;t filled into any link below. You would have to type it yourself.</p>}
+      {heldBack && <p>The name may be a person&rsquo;s, so it isn&rsquo;t filled into any search below. You would have to type it yourself.</p>}
       {places.map((group) => (
         <section key={group.id}>
           <h2 className="text-xl font-semibold">{group.title}</h2>
           {group.id === "website" && site && (
             <p className="mt-1">
               It gave the tax agency this address: <strong>{site}</strong>. <a href={`https://web.archive.org/web/*/${site}`}>See its old copies</a>
+            </p>
+          )}
+          {group.id === "company" && federal.length > 0 && (
+            <p className="mt-1">
+              {federal[0].byName ? "A body in the federal register's files has this name" : org ? "The charity with this name is in the federal register's files, by its business number" : "It, or a larger body it is part of, is in the federal register's files, by its business number"}. Today: {federal[0].says}. {federal[0].byName && "A name isn’t proof, so it may be another one."} {federal[0].dates} See <a href={federal[0].page}>its official page, number {federal[0].number}</a>
+              {federal.length > 1 && ` (${federal.length} in all, on ${org ? "its records page" : "its charity page"})`}.
             </p>
           )}
           <ul className="mt-1 divide-y divide-line">

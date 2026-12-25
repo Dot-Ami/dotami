@@ -1,9 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 
-import { charity, searchCharities } from "../lib/charities/queries.ts";
-import { ABOUT_GIFTS, ABOUT_RETURNS, HOW_MANY, SAID_SO, WHY_THEY_DIFFER } from "../lib/charities/words.ts";
+import { charity, charityToShare, searchCharities } from "../lib/charities/queries.ts";
+import { ABOUT_RETURNS, HOW_MANY, SAID_SO } from "../lib/charities/words.ts";
 import { lookFurther, sameNameOnLists } from "../lib/further/queries.ts";
+import { aboutBodies } from "../lib/money/corporations.ts";
 import type { RuleId } from "../lib/money/leads.ts";
 import { EVERY_DEPARTMENT } from "../lib/money/leads.ts";
 import { nextSteps, pointTo } from "../lib/money/next-steps.ts";
@@ -53,7 +54,7 @@ export function recordsServer(): McpServer {
     "get_organisation",
     {
       title: "One organisation's public money",
-      description: `Totals, then the largest grants and federal contracts billed from Alberta, the newest contracts without competition, supplier payments, spellings joined together, look-alike names that may be the same, its lines on the non-profit list and the charity register, and questions. onRecord says how many of each there are when a list stops short. ${CENTS}`,
+      description: `Totals, then the largest grants and federal contracts billed from Alberta, the newest contracts without competition, supplier payments, spellings joined together, look-alike names that may be the same, its lines on the non-profit list, the charity register and the federal company register, and questions. A federal line joined byName isn't proof of the same body; page is the official page a person can open. onRecord says how many of each there are when a list stops short. ${CENTS}`,
       inputSchema: z.object({ slug: short("The slug from search_organisations") }).strict(),
       annotations: readOnly,
     },
@@ -62,7 +63,7 @@ export function recordsServer(): McpServer {
         const found = money.organisation(slug);
         if (!found) return null;
         const { person_named: _, maybe_person: __, id: ___, ...shown } = found;
-        return { ...shown, spellings: shown.spellings.slice(0, 20), contracts: shown.contracts.slice(0, 30), grants: shown.grants.slice(0, 20), federal: shown.federal.slice(0, 20), aboutQuestions: "leads are questions. An empty list doesn't mean there are none: one about a small firm that may be a single person's own is listed without its name, in list_questions." };
+        return { ...shown, spellings: shown.spellings.slice(0, 20), contracts: shown.contracts.slice(0, 30), grants: shown.grants.slice(0, 20), federal: shown.federal.slice(0, 20), ...(shown.corporations.length > 0 ? { aboutCorporations: aboutBodies(shown.corporations) } : {}), aboutQuestions: "leads are questions. An empty list doesn't mean there are none: one about a small firm that may be a single person's own is listed without its name, in list_questions." };
       }),
   );
   server.registerTool(
@@ -79,15 +80,11 @@ export function recordsServer(): McpServer {
     "get_charity",
     {
       title: "One charity's money, and who it gave to and got from",
-      description: `What a charity told the Canada Revenue Agency each year: income by source, spending by purpose, what it owns, and its largest gifts to and from other charities. ${SAID_SO} ${CENTS}`,
+      description: `What a charity told the Canada Revenue Agency each year: income by source, spending by purpose, what it owns, its largest gifts to and from other charities, and corporations: bodies on the federal company register with its business number, each the charity itself, a larger body it is part of, or one it merged with. ${SAID_SO} ${CENTS}`,
       inputSchema: z.object({ number: short("The charity number (bn) from search_charities, get_organisation or another charity's gifts") }).strict(),
       annotations: readOnly,
     },
-    ({ number }) =>
-      needsData(() => {
-        const found = charity(number);
-        return found && { ...found, about: `${SAID_SO} ${WHY_THEY_DIFFER}`, aboutReturns: ABOUT_RETURNS, aboutGifts: ABOUT_GIFTS };
-      }),
+    ({ number }) => needsData(() => charityToShare(number)),
   );
   server.registerTool(
     "check_official_lists",
@@ -119,7 +116,7 @@ export function recordsServer(): McpServer {
         const [org, listed] = [slug ? money.organisation(slug) : null, number ? charity(number) : null];
         if ((slug && !org) || (number && !listed)) return null;
         const about = lookFurther(org, listed);
-        return { name: about.name, website: about.site, ...(about.heldBack ? { note: "The name may be a person's, so it isn't filled into any link." } : {}), places: about.places };
+        return { name: about.name, website: about.site, ...(about.heldBack ? { note: "The name may be a person's, so it isn't filled into any search." } : {}), ...(about.federal.length > 0 ? { onTheFederalRegister: { bodies: about.federal.map(({ number, name, says, byName, page }) => ({ number, name, says, byName, page })), ...aboutBodies(about.federal) } } : {}), places: about.places };
       }),
   );
   server.registerTool(
@@ -167,7 +164,7 @@ export function recordsServer(): McpServer {
         const found = money.lead(id);
         if (!found) return null;
         const about = found.buyer === EVERY_DEPARTMENT ? ("everyone" as const) : found.vendor ? ("vendor" as const) : ("department" as const);
-        const steps = nextSteps({ rule: found.rule, buyer: found.buyer, vendor: found.vendor, ...pointTo(found.rule === "under-the-line" ? [] : found.contracts), years: found.years, about, hidden: about === "vendor" && found.vendorSlug === null });
+        const steps = nextSteps({ rule: found.rule, buyer: found.buyer, vendor: found.vendor, ...pointTo(found.rule === "under-the-line" ? [] : found.contracts), years: found.years, about, hidden: about === "vendor" && found.vendorSlug === null, federal: found.federal });
         const { contractIds: _, contracts, ...shown } = found;
         return { ...shown, contracts: contracts.slice(0, 40).map(({ id: _id, ...c }) => c), contractsInAll: contracts.length, test: RULES[found.rule], ordinaryReasons: [contextFor(found.rule, contracts), ...ordinaryFor(found.rule, contracts)].filter(Boolean), nextSteps: steps };
       }),

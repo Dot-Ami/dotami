@@ -15,6 +15,7 @@ import { readNonprofits, sameBody } from "../lib/money/registers.ts";
 import { ROLE_SOURCES, SOURCES } from "../lib/money/sources.ts";
 import { readXlsx } from "../lib/money/xlsx.ts";
 import { loadCharities } from "./charities.ts";
+import { loadCorporations } from "./corporations.ts";
 import { hiddenPeople, nameChecks, sameMember } from "../lib/roles/hidden.ts";
 import { albertaDay } from "../lib/today.ts";
 import { mayShow, type Role } from "../lib/roles/rules.ts";
@@ -345,6 +346,9 @@ export async function build({ raw, out, today = albertaDay(new Date()), log = co
   const townOf = db.prepare("SELECT city FROM org WHERE id = ?");
   const charities = loadCharities({ db, file, goingBy, cityOf: (id) => (townOf.get(id) as { city: string | null }).city, isPublicBody, typedName: (name) => giftName(name, judge, isPublicBody), isPerson: (name) => isPersonsName(name, judge) });
   log(`${charities.alberta.toLocaleString("en-CA")} Alberta charities, ${charities.returns.toLocaleString("en-CA")} yearly returns, ${charities.gifts.toLocaleString("en-CA")} gifts`);
+  const mayLookUp = spellings.flatMap((s, i) => (idOfSpelling.has(i) && !hiddenOrgs.has(idOfSpelling.get(i)!) ? [{ id: idOfSpelling.get(i)!, name: s.raw }] : []));
+  const corporations = await loadCorporations({ db, file, spellings: mayLookUp });
+  log(`${corporations.read.toLocaleString("en-CA")} federal companies read, ${corporations.kept.toLocaleString("en-CA")} kept`);
 
   // --- Canada's own lists of sanctioned and terrorist organisations. Kept apart: nothing here is joined to an organisation by name.
   const insertListed = db.prepare("INSERT INTO listed VALUES (?, ?, ?, ?, ?, ?)");
@@ -567,7 +571,7 @@ export async function build({ raw, out, today = albertaDay(new Date()), log = co
   const quality = {
     builtOn: today,
     rows: { grants: grantRows, soleSource: contracts.length, federal: federal.length, paid: paid.length, duplicates, mayRepeat, unreadable, offices: (db.prepare("SELECT COUNT(*) n FROM role").get() as { n: number }).n },
-    registers: { ...registers, charities, listed },
+    registers: { ...registers, charities, corporations, listed },
     names: { distinct: names.size, organisations: ranked.length, spellings: spellings.length, withheld: withheldNames },
     grantCents: sums,
     paidCents: paidSums,

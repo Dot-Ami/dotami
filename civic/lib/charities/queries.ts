@@ -1,7 +1,10 @@
+import { corporationsNumbered } from "../money/corporation-queries.ts";
+import { aboutBodies } from "../money/corporations.ts";
 import { database } from "../money/db.ts";
 import { wordsIn } from "../money/names.ts";
 import { dollars } from "../money/rules.ts";
 import { CATEGORIES, DESIGNATIONS, charityNumber } from "./read.ts";
+import { ABOUT_GIFTS, ABOUT_RETURNS, SAID_SO, WHY_THEY_DIFFER } from "./words.ts";
 
 /**
  * What the pages, the API and Claude's tools read about charities. Every figure is what the charity
@@ -126,6 +129,14 @@ function giftLines(mine: "from_bn" | "to_bn", bn: string): { list: GiftLine[]; c
   };
 }
 
+/** A charity as the API and Claude's tools give it: with what to know about the figures, and without our own mark on its organisation's name. */
+export function charityToShare(number: string) {
+  const found = charity(number);
+  if (!found) return null;
+  const organisation = found.organisation && { name: found.organisation.name, slug: found.organisation.slug, grants_cents: found.organisation.grants_cents };
+  return { ...found, organisation, about: `${SAID_SO} ${WHY_THEY_DIFFER}`, aboutReturns: ABOUT_RETURNS, aboutGifts: ABOUT_GIFTS, ...(found.corporations.length > 0 ? { aboutCorporations: aboutBodies(found.corporations) } : {}) };
+}
+
 export function charity(number: string) {
   const bn = charityNumber(number);
   const row = bn && one<CharityRow>("SELECT * FROM charity WHERE bn = ?", bn);
@@ -137,6 +148,8 @@ export function charity(number: string) {
   return {
     ...describe(row),
     organisation: row.org_id === null ? null : (one<{ name: string; slug: string; grants_cents: number; maybe_person: number }>("SELECT name, slug, grants_cents, maybe_person FROM org WHERE id = ?", row.org_id) ?? null),
+    /** Federal bodies with its business number: the same body, or one it merged with. */
+    corporations: corporationsNumbered(row.bn),
     returns,
     gave,
     got,

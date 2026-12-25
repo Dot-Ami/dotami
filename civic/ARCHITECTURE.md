@@ -17,7 +17,7 @@ invented example still uses is in the last section but one.*
                        └──────────────────────────────────┘   └────────────────────────────────┘
 ```
 
-One program, one SQLite file, no server elsewhere. The build takes about a minute and a half, so
+One program, one SQLite file, no server elsewhere. The build takes about five minutes, so
 the database is thrown away and rebuilt rather than updated. It carries a version number: the app won't
 read one that an older build made, and says to rebuild it. Nothing in `data/` is committed.
 
@@ -109,6 +109,7 @@ as published with a warning. If the rows can't be trusted one by one, organisati
 | Not named | What went to people, to lines that name nobody, and to names we weren't sure of, by year and department, as sums |
 | Questions | Rule, department, organisation, amounts, and the rows behind it |
 | Non-profits | Name, legal kind, status, registration date and city, from Alberta's list |
+| Federal companies | Number, business number, name, law, status, date, year of the last filing, town. Only those joined to an organisation or a charity, and how each was joined |
 | Charities | Charity number, name, town, kind and the website it gave. Each year's income, spending and property as it reported them |
 | Gifts between charities | Giver, receiver, year and amount. A receiver with no charity number is named only when the name says it is an organisation |
 | Listed | Organisations on Canada's sanctions and terrorist lists. Never joined to our organisations: a name isn't proof |
@@ -193,6 +194,21 @@ The returns are typed by hand, so four kinds of mistake are looked for and said 
 Only the first two change a total. None of them says anyone meant to mislead.
 
 Charity income and the province's grants describe some of the same money, so they are never added.
+
+## Federal companies (`lib/money/corporations.ts`, `pipeline/corporations.ts`)
+
+The build reads all 1.6 million bodies on the federal register and keeps about 9,600: those with a
+charity's business number, and those with an organisation's name. Among that many companies almost any
+name has a near match, so every word has to agree, and the legal ending too (`sameCompany`). A charity's number is
+certain. A name isn't, and the page says so.
+
+- **No director or owner is copied.** The files name none, though a body's own name can be a person's. The official page names directors and, for business
+  companies, some of the people who control them, so each line links to it.
+- **Streets and postal codes are left behind**, because a small company's can be somebody's home. A
+  small firm that may be one person's own isn't looked up at all.
+- **The date isn't always a birthday.** It can be a merger or a move from another law. So a date close to
+  the first payment gets a note with the ordinary reason, and no pattern was built on it.
+- **"Closed" is as of today.** The files give no closing day.
 
 ## Look further (`lib/further/`)
 

@@ -83,6 +83,32 @@ describe("a question about a department", () => {
   });
 });
 
+describe("the federal company register", () => {
+  it("shows the open one first, says how it was joined, and links to its official page", () => {
+    const [open, closed] = q.organisation("fabricated-software")!.corporations;
+    expect(open).toMatchObject({ number: "0000001", kind: "Company under federal law", stands: true, byName: true, reportsControl: true, page: "https://ised-isde.canada.ca/cc/lgcy/fdrlCrpDtls.html?corpId=0000001" });
+    // an older company of the name was there before the first contract, so the newer date says nothing
+    expect(open.dates).toBeNull();
+    expect(closed).toMatchObject({ number: "0000009", stands: false, dates: null });
+    expect(q.organisation("invented-learning-society")!.corporations).toMatchObject([{ number: "0000005", byName: false, reportsControl: false, secondName: expect.stringMatching(/apprentissage/i) }]);
+  });
+  it("says when a closed one stopped filing long before the money", () => {
+    expect(q.organisation("faraway-federal")!.corporations).toMatchObject([{ number: "0000007", dates: expect.stringContaining("only shares the name") }, { number: "0000011", stands: false, dates: null }]);
+    expect(q.organisation("growing-example")!.corporations).toMatchObject([{ dates: expect.stringContaining("after the first payment") }]);
+    expect(q.organisation("tendered-pretend-roads")!.corporations).toMatchObject([{ dates: expect.stringContaining("within a year of its date") }]);
+  });
+  it("finds a charity's body by number, whatever its name", () => {
+    expect(charity("000000002RR0001")!.corporations).toMatchObject([{ name: "Pretend Giving Canada", byName: false, says: expect.stringContaining("being closed by the register") }, { number: "0000010", kind: expect.stringContaining("its own Act"), city: null }, { number: "0000013" }]);
+    expect(charity("000000003RR0002")!.corporations).toEqual([]);
+  });
+  it("gives a question the official page of a company still on the register, and never for a firm it doesn't name", () => {
+    const about = (slug: string) => q.lead(q.leads().find((l) => l.vendorSlug === slug)!.id)!.federal;
+    expect(about("fabricated-software")).toMatchObject({ page: expect.stringMatching(/corpId=0000001$/), byName: true, careful: expect.stringContaining("isn’t proof") });
+    expect(about("growing-example")).toBeNull(); // merged away
+    for (const l of q.leads().filter((l) => l.vendorSlug === null)) expect(q.lead(l.id)!.federal).toBeNull();
+  });
+});
+
 describe("charities", () => {
   it("says what an empty list of gifts means, and doesn't call an unknown nothing", () => {
     const parish = charity("000000003RR0002")!;

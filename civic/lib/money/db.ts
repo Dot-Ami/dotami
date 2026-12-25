@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 export const DB_FILE = process.env.CIVIC_DB ?? path.join(process.cwd(), "data", "alberta.db");
 
 /** Raised whenever a table changes, so a file from an older version asks to be rebuilt instead of breaking a page. */
-const VERSION = 8;
+const VERSION = 9;
 
 export const SCHEMA = `
 PRAGMA user_version = ${VERSION};
@@ -45,6 +45,10 @@ CREATE TABLE federal (
 CREATE TABLE nonprofit (
   id INTEGER PRIMARY KEY, org_id INTEGER REFERENCES org(id) /* the organisation in our records with exactly this name, if any */,
   name TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, registered TEXT, city TEXT);
+CREATE TABLE corporation (
+  number TEXT PRIMARY KEY, bn TEXT /* the nine digits a charity's number starts with */, name TEXT NOT NULL, second_name TEXT, law TEXT NOT NULL, status TEXT NOT NULL,
+  since TEXT /* the day it came under this law: formed, merged or moved here */, filed INTEGER /* the year of its last yearly filing */, city TEXT, province TEXT) WITHOUT ROWID;
+CREATE TABLE corporation_org (number TEXT NOT NULL REFERENCES corporation(number), org_id INTEGER NOT NULL REFERENCES org(id), by_name INTEGER NOT NULL /* 0: a charity joined to the organisation has its business number */);
 CREATE TABLE charity (
   bn TEXT PRIMARY KEY, org_id INTEGER REFERENCES org(id) /* the organisation in our records it is, by exact name */,
   name TEXT NOT NULL, legal TEXT /* the body it is registered under, when that isn't its own name */,
@@ -90,6 +94,7 @@ CREATE INDEX paid_org ON paid(org_id, year); CREATE INDEX paid_buyer ON paid(buy
 CREATE INDEX federal_org ON federal(org_id); CREATE INDEX alias_org ON alias(org_id); CREATE INDEX lead_rule ON lead(rule, strength); CREATE INDEX lead_org ON lead(org_id);
 CREATE INDEX nonprofit_org ON nonprofit(org_id);
 CREATE INDEX charity_org ON charity(org_id);
+CREATE INDEX corporation_bn ON corporation(bn); CREATE INDEX corporation_match ON corporation_org(org_id);
 CREATE INDEX listed_key ON listed(key);
 CREATE INDEX gift_from ON gift(from_bn);
 CREATE INDEX gift_to ON gift(to_bn);

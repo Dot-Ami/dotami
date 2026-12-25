@@ -163,8 +163,13 @@ export function displayName(raw: string): string {
   if (/^(?:CITY|TOWN|VILLAGE|COUNTY|UNIVERSITY)$/i.test(words[0]) && /^of$/i.test(words[1] ?? "") && words.length > 3) {
     while (words.length > 3 && MAILROOM.has(words[words.length - 1].toUpperCase())) words = words.slice(0, -1);
   }
-  const name = words.join(" ").replace(/(?<=\S+ \S+ .*)\s+accounts (?:receivable|payable)$/i, "");
-  words = name.split(" ");
+  return calm(words.join(" ").replace(/(?<=\S+ \S+ .*)\s+accounts (?:receivable|payable)$/i, ""));
+}
+
+/** Only the capitals calmed. A register's own name is whole, so nothing in it is a mailroom. */
+export function calm(raw: string): string {
+  const name = raw.replace(/\s+/g, " ").trim();
+  const words = name.split(" ");
   if (name !== name.toUpperCase()) return name.replace(/\b[A-Z]\.(?:[a-z]\.)+(?=\s)/g, (m) => m.toUpperCase()).replace(/\b(?:Llp|Lp|Ulc|Llc|[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2})\b(?!\.)/g, (m) => (m === "Ltd" ? m : m.toUpperCase())); // "Mnp Llp"
   if (words.length === 1 && name.length <= 5) return name; // "NICE", "ATCO": more often initials than a word
   return words
