@@ -1,6 +1,6 @@
 # Civic Trace: research register
 
-*What was checked, how, what it changed, and what nobody has checked yet. Updated 2026-12-24.*
+*What was checked, how, what it changed, and what nobody has checked yet. Updated 2026-12-25.*
 
 ## How sources were checked
 
@@ -60,6 +60,7 @@ Five AI researchers looked, and five others tried to prove them wrong.
 | --- | --- |
 | Alberta's non-profit list and the charity returns are under open licences | Loaded, without the file of directors |
 | Charities often type the wrong number, or none, for who they gave to | Matched to the only charity with that name, if the form's province agrees, and the page says so. Otherwise the typed name shows only when it says it is an organisation |
+| The charity files hold typing mistakes: one church is down for a $5.9 billion gift, against $1.2 million spent, and part of CanadaHelps' 2024 list is in the file twice | Looked for by rule, left out of totals and said on the page ([how](ARCHITECTURE.md#charities-and-non-profits-libcharities-pipelinecharitiests)) |
 | Canada's sanctions regulations are open files, but they mix people and organisations | Only lists headed "Entities", and the terrorist list. On 25 December 2026 none had the same name as an organisation in our records. One agreed but for "Ltd.", which can mean two separate companies |
 | The Offshore Leaks Database lets programs look up names. Another project found many near matches wrong | Companies only, exact names only, with its own disclaimer. The rest are counted, not shown |
 | A2AJ gives federal court decisions. Some Federal Court cases name refugees, and the courts ask that decisions not be put where search engines list them | Six courts, only cases our organisation is in, other parties hidden unless they are organisations. In the tool for Claude, not on a page |

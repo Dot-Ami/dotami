@@ -8,8 +8,8 @@ import type { Citation } from "../money/rules.ts";
  * your own inbox, your own sign-in), acts on your own device, or takes a listing down. A search
  * that answers about anybody (a username, a face, an email, a phone number) is left out even when
  * people use it on themselves, because it works just as well on someone hiding from an abuser.
- * Three exceptions say so on the page: a leak checker's first box, a search for copies of one
- * picture, and a face-search site's own removal form.
+ * Four exceptions say so on the page: a leak checker's first box, a search for copies of one picture,
+ * a face-search site's own removal form, and Google's alerts, which don't seem to check who is asking.
  */
 export const CHECKED_ON = "2026-12-25";
 
@@ -53,9 +53,14 @@ export const SAFETY = {
 export const THEFT = {
   title: "The December 2026 theft of Alberta government data",
   url: "https://www.alberta.ca/cybersecurity-incident",
-  does: "The province says up to about 350,000 people could be affected, and that names, birth dates, addresses, health care numbers and social insurance numbers may be in it. You can't look yourself up. It says it will contact the people affected itself.",
-  careful: "It won't call, text or email to ask for your social insurance number, banking details or passwords. Anyone who does is a scammer, and so is any site offering to check for you. Don't go looking for the files.",
-  sources: [{ title: "Cybersecurity incident (Government of Alberta), updated December 22, 2026", url: "https://www.alberta.ca/cybersecurity-incident", quote: "If we confirm you are affected by the incident, the Government of Alberta will contact you directly.", seen: "page", on: CHECKED_ON }] satisfies Citation[],
+  does: "The province says up to about 350,000 people could be affected, and that names, birth dates, addresses, health care numbers and social insurance numbers may be in it. Some of it was put online. You can't look yourself up. The province will contact the people it confirms were affected, and offer them credit monitoring through Equifax.",
+  /** The words the page turns into a link to the fraud alert below. */
+  act: { before: "If you think someone is using your information, tell your bank and ask both credit bureaus for a ", link: "fraud alert", to: "#identity", after: ". If it's your social insurance number, call Service Canada at 1-800-206-7218." },
+  careful: "It won't call, text or email to ask for your social insurance number, banking details or passwords. Anyone who does is a scammer. Don't trust a site that offers to check this theft for you, and don't go looking for the files.",
+  sources: [
+    { title: "Cybersecurity incident (Government of Alberta), updated December 22, 2026", url: "https://www.alberta.ca/cybersecurity-incident", quote: "If we confirm you are affected by the incident, the Government of Alberta will contact you directly.", seen: "page", on: CHECKED_ON },
+    { title: "Identity theft (Government of Alberta)", url: "https://www.alberta.ca/identity-theft", seen: "page", on: CHECKED_ON },
+  ] satisfies Citation[],
 };
 
 /** Where to begin. Each is a step from the parts below, or a letter. */
@@ -82,7 +87,7 @@ export const PARTS: Part[] = [
     title: "See what's out there",
     steps: [
       { title: "Leaked accounts: Have I Been Pwned, Notify Me", url: "https://haveibeenpwned.com/NotifyMe", does: "Type your own email, click the link it sends you, and see which known leaks you were in. It then writes to you about new ones.", careful: "It only knows the leaks it was given. The box on its front page answers for any address, so anyone can check yours. You can opt out of that, below.", seen: "search" },
-      { title: "Google: Results about you", url: "https://support.google.com/websearch/answer/12719076?hl=en", does: "Give Google your name, address, phone and email. It tells you when they show up in a search and lets you ask for removal.", careful: "You need a Google account and to be over 18. News reports say it reached Canada in 2024, but we found no page where Google says so. You're also handing Google what you want hidden.", seen: "search" },
+      { title: "Google: Results about you", url: "https://support.google.com/websearch/answer/12719076?hl=en", does: "Give Google your name, address, phone and email. It tells you when they show up in a search and lets you ask for removal.", careful: "You need a Google account and to be over 18. News reports say it reached Canada in 2024, but we found no page where Google says so. We found nothing saying Google checks that the details are yours. You're also handing Google what you want hidden.", seen: "search" },
       { title: "Old accounts: your own inbox", url: "https://support.google.com/mail/answer/7190?hl=en", does: "Search your mail for \"welcome\", \"verify\" and \"your account\". Those are the messages sites send when you join. In Gmail, add older_than:2y to reach back.", careful: "It misses accounts opened with an address you've lost.", seen: "search" },
       { title: "Old accounts: passwords saved by Google", url: "https://support.google.com/accounts/answer/9457609?hl=en", does: "The list at passwords.google.com shows the sites you saved a password for, and which passwords have leaked.", seen: "search" },
       { title: "Old accounts: passwords saved by an iPhone", url: "https://support.apple.com/guide/iphone/change-weak-or-compromised-passwords-iphd5d8daf4f/ios", does: "Open the Passwords app for the list. Tap Security for the ones that leaked.", seen: "search" },
@@ -104,7 +109,7 @@ export const PARTS: Part[] = [
       { title: "Bing: report a page with private details", url: "https://support.microsoft.com/en-us/bing/how-to-report-a-concern-or-contact-bing", does: "The same kind of request to Microsoft.", careful: "Microsoft says it removes results only in a narrow set of cases.", seen: "search" },
       { title: "Have I Been Pwned: opt out", url: "https://haveibeenpwned.com/OptOut", does: "Stops other people seeing your address in its open search. Pick the first choice, which hides it.", careful: "Full deletion can backfire: the next leak may make your address searchable again.", seen: "search" },
       { title: "PimEyes, a face-search site: opt out", url: "https://pimeyes.com/en/opt-out", does: "Asks it to stop showing pictures that match your face. One request for each photo.", careful: "You must send it a face photo and an ID. Cover everything on the ID except your name and face. The pictures stay on the websites they came from, and new ones may turn up later.", seen: "search" },
-      { title: "Sexual pictures of you, real or fake: Google", url: "https://support.google.com/websearch/answer/16854698?hl=en", does: "Takes them out of Google's results and can watch for copies.", careful: "If you were under 18 in the picture, don't use this form. Go to Cybertip.ca or the police.", seen: "search" },
+      { title: "Sexual pictures of you, real or fake: Google", url: "https://support.google.com/websearch/answer/16854698?hl=en", does: "Asks Google to take them out of its results, and can watch for copies.", careful: "If you were under 18 in the picture, don't use this form. Go to Cybertip.ca or the police.", seen: "search" },
       { title: "Sexual pictures of you: StopNCII", url: "https://stopncii.org/", does: "For adults. It makes a code from the picture on your own device, and sites that have joined use the code to block copies. The picture itself isn't sent.", seen: "search" },
       { title: "Sexual pictures from before you were 18: Take It Down", url: "https://takeitdown.ncmec.org/", does: "Works the same way, for pictures taken when you were under 18.", seen: "search" },
     ],
@@ -116,7 +121,7 @@ export const PARTS: Part[] = [
     steps: [
       { title: "Alberta companies: Personal Information Protection Act", url: "https://www.alberta.ca/accessing-your-personal-information", does: "Covers most shops, landlords, employers, credit unions and ATB. They have 45 days to answer, and can add 30 more.", careful: "They may charge a reasonable fee, but must give you an estimate first, and can hold some things back. It doesn't cover political parties, journalism, private individuals, or a society's work apart from what it sells.", seen: "page" },
       { title: "Banks, phone companies, airlines and companies outside Alberta: the federal law", url: "https://www.priv.gc.ca/en/privacy-topics/accessing-personal-information/api_bus/", does: "They have 30 days, and can add more if they tell you why. No answer in time counts as a refusal.", careful: "This law covers banks and phone companies even inside Alberta.", seen: "search" },
-      { title: "Refused or ignored? Alberta's privacy commissioner", url: "https://oipc.ab.ca/request-a-review-file-a-complaint/", does: "Free, and it can order an Alberta company to act. If a company refuses to show you your information, ask for a review within 30 days. For any other complaint, write to the company first and give it 30 business days, about six weeks.", careful: "Keep proof of what you sent and when. The company gets a copy of your form.", seen: "search" },
+      { title: "Refused or ignored? Alberta's privacy commissioner", url: "https://oipc.ab.ca/request-a-review-file-a-complaint/", does: "Free, and it can order an Alberta company to act. If a company refuses to show you your information, ask for a review within 30 days of being told. If it never answers in its 45 days (or the longer time it gave you), you can ask for a review then, and the 30-day limit doesn't apply. If it misused your information, write to it first and give it 30 business days, about six weeks.", careful: "Keep proof of what you sent and when. The company gets a copy of your form.", seen: "search" },
       { title: "Refused or ignored under the federal law? The Privacy Commissioner of Canada", url: "https://www.priv.gc.ca/en/report-a-concern/file-a-formal-privacy-complaint/file-a-complaint-about-a-business/", does: "Free. Write to the company first, and complain within six months.", careful: "It can recommend, not order, and can take months. After that it's Federal Court.", seen: "search" },
       { title: "Acxiom, a data seller with a policy for Canadians", url: "https://www.acxiom.com/privacy/canadian-data-products-privacy-policy/", does: "Ask what it holds on you, or opt out, online or at 1-877-774-2094.", careful: "It asks for your name, address, birth date and phone to find you.", seen: "search" },
       { title: "Epsilon, a marketing data company", url: "https://legal.epsilon.com/dsr", does: "Its policy says Canadians can see, correct and delete what it has, or opt out. Also at 1-866-267-3861.", careful: "It asks test questions to check it's you, and covers its own lists only.", seen: "search" },
@@ -144,7 +149,7 @@ export const PARTS: Part[] = [
       { title: "An Alberta ministry, city, school board, police service or university", url: "https://www.alberta.ca/access-to-information-requests", does: "Ask for your own records. No application fee. They have 30 business days, about six weeks, and can take longer in some cases.", careful: "You can have a mistake fixed, but not have the record deleted. Some of the province's websites were down after the theft.", seen: "page" },
       { title: "A federal department", url: "https://www.canada.ca/en/treasury-board-secretariat/services/access-information-privacy/access-information/request-information/make-request.html", does: "Free. Send one request to each department and choose \"personal information\".", seen: "page" },
       { title: "Your health records", url: "https://www.alberta.ca/access-your-health-information", does: "See some online with a MyHealth Alberta account. For the rest, write to the clinic, pharmacy or Alberta Health Services.", careful: "For copies they can ask for $25 before they start, plus copying costs. You can ask them to waive it if you can't afford it.", seen: "page" },
-      { title: "Alberta's voters list", url: "https://www.elections.ab.ca/voters/register-to-vote/", does: "Parties can get a copy. Call Elections Alberta at 780-427-7191 and ask to be left off it.", careful: "You'll need ID, will have to sign a declaration to vote, and won't get a Where to Vote card. Copies already out can't be recalled. Towns and cities keep their own list, so ask yours too.", seen: "page" },
+      { title: "Alberta's voters list", url: "https://www.elections.ab.ca/voters/register-to-vote/", does: "Parties, candidates and MLAs can get a copy. Call Elections Alberta at 780-427-7191 and ask to be left off it.", careful: "You'll need ID, will have to sign a declaration to vote, and won't get a Where to Vote card. Copies already out can't be recalled. Towns and cities keep their own list, so ask yours too.", seen: "page" },
       { title: "The federal voters list", url: "https://www.elections.ca/content.aspx?section=vot&dir=reg%2Fdes&document=index&lang=e", does: "A signed letter or form takes you off, or stops it being shared with provinces and towns. You can still vote.", seen: "search" },
     ],
   },
@@ -153,7 +158,7 @@ export const PARTS: Part[] = [
     title: "Stop someone using your name",
     steps: [
       { title: "Your free credit reports", url: "https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/order-credit-report.html", does: "Ask both Equifax and TransUnion, online or by mail. Look for loans, addresses and checks you don't know.", careful: "Take the free report, not the paid monitoring beside it. They have to ask for your ID.", seen: "page" },
-      { title: "Who has seen your credit file", url: "https://www.alberta.ca/financial-institutions-information-consumers", does: "In Alberta a credit bureau must tell you where its information came from and who got a report on you in the last six months.", careful: "Ask in writing.", seen: "page" },
+      { title: "Who has seen your credit file", url: "https://open.alberta.ca/publications/your-credit-report", does: "In Alberta a credit bureau must tell you where its information came from, unless that is obvious, and who got a report on you in the last six months.", careful: "Ask in writing. The link is the province's tip sheet from October 2022.", seen: "page" },
       { title: "A fraud alert", url: "https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/check-errors.html", does: "Asks lenders to check it's really you. Ask both bureaus: Equifax at 1-800-465-7166 and TransUnion at 1-800-663-9980. At Equifax ask for an \"Identity Alert\", the kind anyone can have.", careful: "It warns lenders and doesn't stop them. Alberta has passed a law for a full credit freeze, but we found no start date.", seen: "page" },
       { title: "Alberta's Identity Theft Statement", url: "https://www.alberta.ca/identity-theft", does: "A ready-made form to tell banks and companies someone used your identity, with the steps to take.", seen: "page" },
       { title: "Tell the Canadian Anti-Fraud Centre", url: "https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm", does: "Report it online or at 1-888-495-8501, and tell your police and your bank.", seen: "search" },
@@ -195,7 +200,7 @@ export const LIMIT_SOURCES: Citation[] = [
   { title: "Bill C-36, 45th Parliament (still a bill)", url: "https://www.parl.ca/legisinfo/en/bill/45-1/c-36", seen: "search", on: CHECKED_ON },
   { title: "Privacy Commissioner of Canada on Google search results, August 2026", url: "https://www.priv.gc.ca/en/opc-news/news-and-announcements/2026/nr-c_260828/", seen: "search", on: CHECKED_ON },
   { title: "Consumer Reports, test of removal services, 2024", url: "https://innovation.consumerreports.org/wp-content/uploads/2024/08/Data-Defense_-Evaluating-People-Search-Site-Removal-Services-.pdf", seen: "search", on: CHECKED_ON },
-  { title: "Personal Information Protection Act (Alberta)", url: "https://open.alberta.ca/publications/p06p5", seen: "page", on: CHECKED_ON },
+  { title: "Personal Information Protection Act (Alberta), read in the A2AJ law database, since the government's own copy was down. This link is its catalogue page", url: "https://open.alberta.ca/publications/p06p5", seen: "page", on: CHECKED_ON },
 ];
 
 export interface Letter {
@@ -293,7 +298,7 @@ Please confirm in writing what you have done by [a date about 30 days from now].
   {
     id: "clearview",
     title: "Letter 4: to Clearview AI, from an Albertan",
-    before: "Read the order and the ruling first (the link is under Clearview AI above). This letter sends no photo or ID, on purpose. It may refuse to act without one. Keep proof of the date you sent it. After 30 business days you can take it to Alberta's privacy commissioner.",
+    before: "Read the order first: it is linked in the sources under these letters. Use the postal address on Clearview's contact page, not its web form, which asks for a photo of your face. This letter sends no photo or ID, on purpose. It may refuse to act without one. Keep proof of the date you sent it. After 30 business days you can take it to Alberta's privacy commissioner.",
     text: `Subject: Order P2021-12 and my information
 
 [date]
@@ -313,9 +318,10 @@ I do not consent to any photo or ID I send being added to your database.
 ];
 
 export const LETTER_SOURCES: Citation[] = [
-  { title: "Personal Information Protection Act (Alberta), sections 9, 24 to 32 and 35", url: "https://open.alberta.ca/publications/p06p5", seen: "page", on: CHECKED_ON },
+  { title: "Personal Information Protection Act (Alberta), sections 9, 24 to 32 and 35, read in the A2AJ law database, since the government's own copy was down. This link is its catalogue page", url: "https://open.alberta.ca/publications/p06p5", seen: "page", on: CHECKED_ON },
   { title: "Personal Information Protection and Electronic Documents Act (Canada), section 8 and Schedule 1", url: "https://laws-lois.justice.gc.ca/eng/acts/P-8.6/", seen: "search", on: CHECKED_ON },
   { title: "Order P2021-12, Alberta's Information and Privacy Commissioner", url: "https://oipc.ab.ca/decision/p2021-12-2/", seen: "search", on: CHECKED_ON },
+  { title: "Alberta Court of Appeal, 2026 ABCA 400, as the Commissioner announced it", url: "https://oipc.ab.ca/alberta-court-of-appeal-upholds-information-and-privacy-commissioners-order-regarding-clearview-ai/", seen: "search", on: CHECKED_ON },
 ];
 
 /** How many of the linked pages we opened, said on the page so nobody takes the rest as checked. */

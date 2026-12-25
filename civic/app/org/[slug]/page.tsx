@@ -7,7 +7,7 @@ import { Caution } from "@/components/caution";
 import { ContractTable } from "@/components/contract-table";
 import { OpinionBox } from "@/components/opinion-box";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
-import { BY_NAME_ONLY, IN_THOUSANDS, WHY_THEY_DIFFER } from "@/lib/charities/words";
+import { ANY_PROVINCE, BY_NAME_ONLY, IN_THOUSANDS, TOO_HIGH, WHY_THEY_DIFFER } from "@/lib/charities/words";
 import { formatDate } from "@/lib/dates";
 import { isBuilt, organisation, paidYears, yearLabel } from "@/lib/money/queries";
 import { RULES, dollars } from "@/lib/money/rules";
@@ -62,7 +62,7 @@ export default async function OrganisationPage({ params }: Params) {
       <Caution issues={org.cautions.filter((k) => k.leftOut)}>We left it out of this organisation&rsquo;s total.</Caution>
 
       {org.person_named ? (
-        <p className="text-sm">This may be one person&rsquo;s own firm, so we don&rsquo;t ask for opinions about it here. If you want to question the choice to pay it, ask the department.</p>
+        <p className="text-sm">Our test reads this as a name that may be a person&rsquo;s. It can be wrong. To be safe, we don&rsquo;t ask for opinions about it here. If you want to question the choice to pay it, ask the department.</p>
       ) : (
         totals.some((t) => t.cents > 0) && <OpinionBox id={`org:${org.slug}`} subject={`public money to ${org.name}`} letter={provincial.length > 0 ? letter : undefined} />
       )}
@@ -243,7 +243,9 @@ function Registers({ org }: { org: NonNullable<ReturnType<typeof organisation>> 
             {c.kind}, number {c.bn}.{" "}
             {c.latest && (
               <>
-                In its year to {formatDate(c.latest.ended)} {c.latest.revenue === null ? `it left its total blank, and reported ${dollars(c.latest.government)} from governments` : `it said it took in ${dollars(c.latest.revenue)}, of which ${dollars(c.latest.government)} from governments`}.{c.latest.inThousands && ` ${IN_THOUSANDS}`}{" "}
+                In its year to {formatDate(c.latest.ended)} {c.latest.revenue === null ? "it left its total blank" : `it said it took in ${dollars(c.latest.revenue)}`}
+                {c.latest.government === null ? ". It said some came from governments, and gave no amount" : `, and ${dollars(c.latest.government)} from governments`}.{c.latest.inThousands && ` ${IN_THOUSANDS}`}
+                {c.latest.tooHigh && ` ${TOO_HIGH[c.latest.tooHigh]}`}{" "}
               </>
             )}
             <Link href={`/charity/${c.bn}`}>{c.name === org.name ? "Its years and gifts" : `${c.name}: its years and gifts`}</Link>
@@ -253,7 +255,7 @@ function Registers({ org }: { org: NonNullable<ReturnType<typeof organisation>> 
       <p className="mt-1 text-sm text-muted">
         {BY_NAME_ONLY}
         {closed && " The list doesn’t say when a body closed, so this doesn’t show it was closed when it was paid. It may also have carried on under another law or name."}
-        {org.charities.length > 0 && ` ${WHY_THEY_DIFFER}`}
+        {org.charities.length > 0 && ` ${org.charities.some((c) => c.province !== "AB") ? `${ANY_PROVINCE} ` : ""}${WHY_THEY_DIFFER}`}
       </p>
     </section>
   );

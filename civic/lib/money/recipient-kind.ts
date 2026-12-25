@@ -73,12 +73,15 @@ const LINK = /\s*(?:\bo\/a\b|\bd\/?b\/?a\b|\bdoing business as\b|\boperating as\
 export const sidesOf = (name: string) => name.split(/\s*(?:\bo\/a\b|\bd\/?b\/?a\b|\b(?:doing|carrying on) business as\b|\b(?:operating|trading) as\b|\btrade name of\b|\/|\s[-–]\s)\s*/i).filter(Boolean);
 /** "PRETEND FARMS LTD QUILLFEATHER ZEPHYRINE": a business, and its owner's name run on after it with nothing between. */
 const RUN_ON =
-  /^(.*\b(?:LTD|LIMITED|INC|INCORPORATED|CORP|CORPORATION|LLP|LLC|ULC|AGENCY|CENTRES?|CENTER|SERVICES|CONSULTING|STUDIO|FARMS|CLINIC|ACADEMY)\b\.?),?\s+(?:and\s+|&\s*)?(?!(?:of|for|the|in|at|by|on|de|du|la|le|des)\b)((?:dr\.?\s+)?[a-z.'’-]+,?\s+[a-z.'’-]+(?:\s+[a-z.'’-]+)?)$/i;
+  /^(.*\b(?:LTD|LIMITED|INC|INCORPORATED|CORP|CORPORATION|LLP|LLC|ULC|AGENCY|CENTRES?|CENTER|SERVICES|CONSULTING|STUDIO|FARMS|CLINIC|ACADEMY|OPERATORS|COMMUNICATIONS|GROUP)\b\.?),?\s+(?:and\s+|&\s*)?(?!(?:of|for|the|in|at|by|on|de|du|la|le|des)\b)((?:dr\.?\s+)?[a-z.'’-]+,?\s+[a-z.'’-]+(?:\s+[a-z.'’-]+)?)$/i;
 /** "TOBIAS WIMPLETHORPE UNIVERSITY OF NOWHERE": whoever does the work there, written in front of it. Only universities: "Pretend Falls College of Art" is one name. */
 const PERSON_AT = /^((?:dr\.?\s+)?[a-z.'’-]+,?\s+(?:[a-z.'’-]+\s+)?[a-z.'’-]+),?\s+((?:the\s+)?university of\b.+)$/i;
 const TRADES_AS = /\bo\/a\b|\bd\/?b\/?a\b|\b(?:operating|trading|(?:doing|carrying on) business) as\b|\btrade name of\b/i;
 /** "c/o someone". Not the "care of" in "Pretend Day Care of Nowhere". */
 const CARE_OF = /\s*(?:\bc\/o\b|(?<!\b(?:day|child|health|home|family|medical|dental|foot|skin|eye|senior|elder)\s)\bcare of\b|\battn?:?\b).*$/i;
+
+/** A name without "c/o someone" and whatever follows it. Left alone when nothing comes before those words. */
+export const withoutCareOf = (raw: string): string => raw.replace(CARE_OF, "").replace(/[\s(,-]+$/, "") || raw;
 
 /**
  * Drops the private person from a business's name before it is stored: "Smith, Jane o/a Tiny Tots

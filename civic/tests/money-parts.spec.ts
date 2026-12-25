@@ -9,13 +9,13 @@ import { CsvParser, cents, isoDate } from "../lib/money/csv.ts";
 import { type Contract, binomialTail, findLeads } from "../lib/money/leads.ts";
 import { MatchModel, WordWeights, join, named, neverSame, separateBodies } from "../lib/money/match.ts";
 import { displayName, nameParts, schoolBoard, tokens } from "../lib/money/names.ts";
-import { type Return, charityNumber, readGift, readReturn } from "../lib/charities/read.ts";
+import { type Gift, type Return, charityNumber, readGift, readReturn } from "../lib/charities/read.ts";
 import { listKey, mayShowOther, sameListName, splitNames } from "../lib/further/lists.ts";
-import { inThousands } from "../pipeline/charities.ts";
+import { inThousands, tooHigh, withoutRepeats } from "../pipeline/charities.ts";
 import { nonprofitStatus, readNonprofits, sameBody } from "../lib/money/registers.ts";
 import { nextSteps, pointTo, requestDraft, whichContracts, type CaseFacts } from "../lib/money/next-steps.ts";
 import { KindModel, namedAfterPerson, saysOrganisation, withoutPerson } from "../lib/money/recipient-kind.ts";
-import { PersonWords, carriesPersonsName, mayListUnpaid, mayBeAPerson, mayName, oneProfessional, storedDescription, storedName, storedNumber, withoutAddress } from "../lib/money/private.ts";
+import { PersonWords, carriesPersonsName, giftName, isInstitution, isPersonsName, mayListUnpaid, mayBeAPerson, mayName, oneProfessional, storedDescription, storedName, storedNumber, withoutAddress } from "../lib/money/private.ts";
 import { RULES, contextFor, dollars, isFormer, luckLine, ordinaryFor, questionFor } from "../lib/money/rules.ts";
 import { checkText } from "../lib/rules/moderation.ts";
 import { departmentLetter, mlaLetter } from "../lib/say/letters.ts";
@@ -214,7 +214,7 @@ describe("names", () => {
 describe("what may be stored", () => {
   const people = Array.from({ length: 60 }, (_, i) => `${i % 2 ? "TOBIAS" : "ZEPHYRINE"} ${["QUILLFEATHER", "WIMPLETHORPE", "PENNYWHISK"][i % 3]}`);
   const judge = { model: null, words: new PersonWords([...people, ...people], ["PRAIRIE PAVING LTD", "WIDGETCO LTD"]) };
-  const allowed = (raw: string) => mayName(raw, storedName(raw, null), saysOrganisation(storedName(raw, null)), false, judge);
+  const allowed = (raw: string) => mayName(raw, storedName(raw, judge), saysOrganisation(storedName(raw, judge)), false, judge);
 
   it("money held for someone doesn't name them, but may name an organisation", () => {
     expect(allowed("PRETEND LAW LLP IN TRUST FOR TOBIAS WIMPLETHORPE")).toBe(false);
@@ -227,7 +227,7 @@ describe("what may be stored", () => {
     expect(allowed("PRAIRIE PAVING LTD")).toBe(true);
   });
   it("one surname on its own isn't an organisation, even when the model thinks so, unless a lot of money went to it", () => {
-    const vouched = (raw: string, large = false) => mayName(raw, storedName(raw, null), true, large, judge);
+    const vouched = (raw: string, large = false) => mayName(raw, storedName(raw, judge), true, large, judge);
     expect(vouched("WIMPLETHORPE")).toBe(false);
     expect(vouched("WIMPLETHORPE", true)).toBe(true);
     expect(vouched("VANDERQUILL")).toBe(false); // seen nowhere else, so nothing says it's a company
@@ -285,6 +285,44 @@ describe("what may be stored", () => {
     // a rarer given name counts only when companies hardly use it
     const rarer = { model: null, words: new PersonWords(Array.from({ length: 12 }, (_, i) => `${i % 2 ? "MARGOLOTTA" : "BUFFLE"} NAME${"ABCDEFGHIJKL"[i]}`).flatMap((n) => [n, n]), ["BUFFLE FEEDS LTD", "BUFFLE TOYS LTD", "BUFFLE INC"]) };
     expect(["Margolotta Vanderquill Whittling Ltd.", "Buffle Vanderquill Whittling Ltd."].map((name) => carriesPersonsName(name, rarer))).toEqual([true, false]);
+  });
+});
+
+describe("names no single rule catches", () => {
+  const people = Array.from({ length: 60 }, (_, i) => `${i % 2 ? "TOBIAS" : "ZEPHYRINE"} ${["QUILLFEATHER", "WIMPLETHORPE", "PENNYWHISK"][i % 3]}`);
+  const judge = { model: null, words: new PersonWords([...people, ...people], ["PRAIRIE PAVING LTD", "WIDGETCO LTD"]) };
+
+  it("keeps the company and drops the private people paid with it", () => {
+    expect(storedName("PRETEND FARMS LTD. AND WIMPLETHORPE TOBIAS", judge)).toBe("PRETEND FARMS LTD.");
+    expect(storedName("TOBIAS WIMPLETHORPE AND 1234567 ALBERTA LTD.", judge)).toBe("1234567 ALBERTA LTD.");
+    // a firm of two names stays whole
+    expect(storedName("PRETEND SUPPLY LTD. AND INVENTED SERVICES INC.", judge)).toBe("PRETEND SUPPLY LTD. AND INVENTED SERVICES INC.");
+  });
+  it("sees a person in a middle initial, a doctor's title or a surname that is also a trade", () => {
+    for (const name of ["Tobias Q Vanderquill Whittling Ltd.", "Drs. T. Vanderquill and O. Pennywhisk Inc.", "T.J. Vanderquill & Associates"]) expect(carriesPersonsName(name, judge), name).toBe(true);
+    // "DR" and a lone A, N or I also stand in firms' names. Only a word many companies use says so: a rare surname isn't one.
+    const trades = { model: null, words: new PersonWords([...people, ...people], ["SKETCHING", "WOBBLING"].flatMap((w) => Array.from({ length: 10 }, (_, i) => `${w} ${"ABCDEFGHIJ"[i]}CO LTD`))) };
+    for (const name of ["DR Sketching Ltd.", "Corner Tobias N Wobbling Ltd."]) expect(carriesPersonsName(name, trades), name).toBe(false);
+    for (const name of ["Dr. Vanderquill Ltd.", "Dr. O. Vanderquill Sketching Ltd.", "Drs. Sketching Ltd.", "Corner Tobias N Vanderquill Ltd."]) expect(carriesPersonsName(name, trades), name).toBe(true);
+    expect(mayName("TOBIAS Q BANK", "TOBIAS Q BANK", true, false, judge)).toBe(false);
+    expect(mayName("TOBIAS Q WIMPLETHORPE", "TOBIAS Q WIMPLETHORPE", true, false, judge)).toBe(false);
+    expect(mayName("TOBIAS J R WIMPLETHORPE", "TOBIAS J R WIMPLETHORPE", true, false, judge)).toBe(false);
+    expect(mayName("PRETEND EVENTS S.A. DE C.V.", "PRETEND EVENTS S.A. DE C.V.", true, false, judge)).toBe(true);
+    const spanish = { model: null, words: new PersonWords(Array.from({ length: 60 }, () => "SA DE"), []) };
+    expect(mayName("Pretend Events S.A. de C.V.", "Pretend Events S.A. de C.V.", true, false, spanish)).toBe(true);
+  });
+  it("shows a gift's receiver only when the name is plainly a body's", () => {
+    const shown = (name: string) => giftName(name, judge, () => false);
+    for (const name of ["Tobias Wimplethorpe", "Pastor Tobias through Pretend Mission Church", "University of Nowhere Tobias Wimplethorpe", "Zephyrine Quillfeather Cancer Society", "Friends of Tobias Q Wimplethorpe Society"]) expect(shown(name), name).toBeNull();
+    for (const name of ["Pretend Skating Club", "University of Nowhere", "Pretend Cancer Society", "Tobias Cancer Society", "University of Nowhere San Tobias"]) expect(shown(name), name).toBe(name);
+  });
+  it("knows a charity registered under one person's name from a body", () => {
+    expect(["Tobias Wimplethorpe", "Tobias Q Wimplethorpe"].map((n) => isPersonsName(n, judge)).includes(true)).toBe(true);
+    for (const name of ["Tobias Wimplethorpe Society", "Prairie Paving"]) expect(isPersonsName(name, judge), name).toBe(false);
+  });
+  it("doesn't take a legion or a diocese for somebody's firm, unless it is a company", () => {
+    expect(["Tobias Legion", "Diocese of Nowhere"].map(isInstitution)).toEqual([true, true]);
+    expect(["Tobias Lodge Ltd.", "Pretend Paving"].map(isInstitution)).toEqual([false, false]);
   });
 });
 
@@ -429,9 +467,23 @@ describe("Canada's sanctions and terrorist lists", () => {
     for (const [asked, listed] of [["Pretend Corp.", "The Pretend"], ["Pretend Corporation", "Pretend"], ["Three Pretend Services Ltd.", "Three Pretend Services Co. (T.P.S. Co.)"]]) expect(sameListName(asked, listed), asked).toBeNull();
   });
   it("cuts a list of other names only where each half is a name", () => {
-    expect(splitNames("Invented Front (also known as IF, Invented Front Command and INVF)").others).toEqual(["IF", "Invented Front Command and INVF", "Invented Front Command", "INVF"].filter((n) => n.length > 2));
-    // "Unity" and "Research" are parts of names here, and everyday words
-    for (const [text, never] of [["Invented Front (also known as Unity and Holy Struggle)", "Unity"], ["Invented Institute (also known as Institute of Pretending and Research)", "Research"]]) expect(splitNames(text).others, text).not.toContain(never);
+    const others = (text: string, oneWord = false) => splitNames(text, { oneWord }).others;
+    expect(others("Invented Front (also known as IF, Invented Front Command and INVF)").map((o) => [o.name, o.printed])).toEqual([["Invented Front Command and INVF", "Invented Front Command and INVF"], ["Invented Front Command", "Invented Front Command"], ["INVF", "INVF"]]);
+    // half of what may be one name can be looked up, and is shown as the regulation prints it
+    expect(others("Invented Front (also known as Unity and Holy Struggle)").filter((o) => o.name === "Unity").map((o) => o.printed)).toEqual(["Unity and Holy Struggle"]);
+    // "Research" is an everyday word, and "Nowhere" only one out of the main name
+    expect(others("Invented Institute (also known as Institute of Pretending and Research)").map((o) => o.name)).not.toContain("Research");
+    expect(others("Relief for the Invented – Nowhere (also known as Relief Invented and Nowhere)").map((o) => o.name)).not.toContain("Nowhere");
+  });
+  it("finds a body by the name before its brackets, and by what is in them", () => {
+    const names = (text: string, oneWord = false) => splitNames(text, { oneWord }).others.map((o) => o.name);
+    expect(names("Quill (Harakat Quillfeather) (“Pretend Resistance Movement”)", true)).toEqual(["Quill", "Harakat Quillfeather", "Pretend Resistance Movement"]);
+    expect(names("Invented Workers Party (IWP)")).toEqual(["Invented Workers Party", "IWP"]);
+    // a place, a legal ending, and a bracket in the middle aren't names
+    expect(names("Pretend Works (Nowhere)")).toEqual(["Pretend Works"]);
+    expect(names("Pretend Bank (JSC)")).toEqual(["Pretend Bank"]);
+    expect(names("Pretend Bank (Nowhere) JSC")).toEqual([]);
+    for (const o of splitNames("Invented Workers Party (IWP)").others) expect(o).toMatchObject({ own: true, printed: "Invented Workers Party (IWP)" });
   });
   it("shows a group's name even when it honours a person, and never a person's own", () => {
     const person = () => true;
@@ -448,7 +500,7 @@ describe("the province's list of non-profits", () => {
     for (const [ours, theirs] of [["Pretend Care Ltd.", "PRETEND CARE"], ["Pretend Care Inc.", "PRETEND CARE LTD."], ["Pretend Care Society", "PRETEND CARE ASSOCIATION"], ["Nowhere School Division", "NOWHERE PUBLIC SCHOOLS BAND SOCIETY"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(false);
   });
   it("doesn't take a part of a larger body for the whole", () => {
-    for (const [ours, theirs] of [["Pretend Care Society", "PRETEND CARE SOCIETY (LETHBRIDGE REGION)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NOVA SCOTIA DIVISION)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NORTHERN BRANCH)"], ["Pretend Care Society (Calgary)", "PRETEND CARE SOCIETY (CANADA)"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(false);
+    for (const [ours, theirs] of [["Pretend Care Society", "PRETEND CARE SOCIETY (LETHBRIDGE REGION)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NOVA SCOTIA DIVISION)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NORTHERN BRANCH)"], ["Pretend Care Society (Chapter 4)", "PRETEND CARE SOCIETY"], ["Pretend Care Society", "PRETEND CARE SOCIETY (NF) INC."], ["Pretend Care Society (Calgary)", "PRETEND CARE SOCIETY (CANADA)"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(false);
     for (const [ours, theirs] of [["Pretend Care Society", "PRETEND CARE SOCIETY (PCS)"], ["Pretend Care Society", "PRETEND CARE SOCIETY (ALBERTA)"], ["Pretend Care Society (Calgary)", "PRETEND CARE SOCIETY (CALGARY)"]]) expect(sameBody(ours, theirs), `${ours} / ${theirs}`).toBe(true);
   });
   it("stops when the columns change, and says what a status means", () => {
@@ -474,12 +526,52 @@ describe("the federal charity files", () => {
     expect(["Provided Seperately", "See attached list", "various", "Nanton Foodbank"].map((name) => apart(name).sentApart)).toEqual([true, true, false, false]);
     expect(apart("x").toProvince).toBe("AB");
   });
-  it("says a return looks written in thousands only when everything in it is a thousand times too small", () => {
-    const year = (ended: string, revenue: number | null, spent: number, assets: number) => ({ bn: "1", ended, revenue, spent, assets }) as Return;
-    const small = year("2015-12-31", 190_000_00, 180_000_00, 500_000_00);
-    const years = [year("2024-12-31", 190_000_000_00, 180_000_000_00, 500_000_000_00), small, year("2016-12-31", 190_000_00, 180_000_000_00, 500_000_000_00), year("2017-12-31", null, 180_000_00, 500_000_00)];
-    expect([...inThousands(years)]).toEqual([small]);
-    expect(inThousands([year("2024-12-31", 500_000_00, 1_00, 1_00), year("2015-12-31", 500_00, 1, 1)]).size).toBe(0); // small charities do start small
+  const year = (ended: number, revenue: number | null, spent: number | null, assets: number | null) => ({ bn: "1", ended: `${ended}-12-31`, revenue: revenue && revenue * 100, spent: spent && spent * 100, assets: assets && assets * 100 }) as Return;
+  it("says returns look written in thousands when a run of years is a thousand times below the years beside it", () => {
+    const run = [2014, 2015, 2016, 2017, 2018].map((y) => year(y, 1_900_000 + y, 1_800_000 + y, 5_000_000 + y));
+    const right = [2019, 2020].map((y) => year(y, 1_950_000_000, 1_850_000_000, 5_100_000_000));
+    expect([...inThousands([...run, ...right])].map((r) => r.ended)).toEqual(expect.arrayContaining(run.map((r) => r.ended)));
+    expect(inThousands([...run, ...right]).size).toBe(5);
+    // written that way after years that weren't, whatever order they come in
+    expect([...inThousands([year(2021, 1_900_000, 1_800_000, 5_000_000), ...right])].map((r) => r.ended)).toEqual(["2021-12-31"]);
+  });
+  it("doesn't say so of a charity that starts small, winds down or has one odd figure", () => {
+    for (const [what, ...years] of [
+      ["starts small", year(2015, 500, 1, 1), year(2016, 20_000, 9_000, 30_000), year(2024, 500_000, 400_000, 900_000)],
+      ["starts with one large gift", year(2020, 5_000, 1_000, 4_000), year(2021, 6_000_000, 40_000, 5_900_000)],
+      ["winds down", year(2020, 9_000_000, 8_000_000, 20_000_000), year(2021, 9_000, 7_900_000, 12_000)],
+      ["one odd figure", year(2020, 9_000_000, 8_000_000, 20_000_000), year(2021, 9_000, 8_100_000, 20_100_000)],
+      ["small charities, whatever the jump", year(2020, 100, 90, 200), year(2021, 100_000, 90_000, 200_000)],
+    ] as [string, ...Return[]][]) expect(inThousands(years).size, what).toBe(0);
+  });
+  it("says a figure looks far too high only when nothing else in the return bears it out", () => {
+    const steady = [2020, 2021, 2023].map((y) => year(y, 300_000, 290_000, 400_000));
+    const high = (r: Return) => [...tooHigh([...steady, r])].map(([found, what]) => [found.ended.slice(0, 4), what]);
+    expect(high(year(2022, 112_000_000, 300_000, 410_000))).toEqual([["2022", "revenue"]]);
+    expect(high(year(2022, 300_000, 290_000, 40_000_000))).toEqual([["2022", "assets"]]);
+    // a windfall that was spent, one that was kept, and a figure too small to change what anyone would conclude
+    // a debt forgiven and a building sold bring in money on paper that is neither spent nor kept
+    const owing = (r: Return, debts: number) => ({ ...r, debts: debts * 100 });
+    expect([...tooHigh([owing(year(2021, 60_000, 60_000, 1_700_000), 1_680_000), owing(year(2022, 1_700_000, 60_000, 1_700_000), 0)]).values()]).toEqual([]);
+    expect([...tooHigh([year(2021, 300_000, 290_000, 9_000_000), year(2022, 4_000_000, 290_000, 4_500_000)]).values()]).toEqual([]);
+    for (const real of [year(2022, 9_000_000, 8_900_000, 410_000), year(2024, 9_000_000, 290_000, 9_100_000), year(2022, 900_000, 1_000, 410_000)]) expect(high(real)).toEqual([]);
+  });
+  it("leaves out gifts listed twice only when that brings the list to what the return says", () => {
+    const gift = (to: string, dollars: number) => ({ from: "1", to, toName: "", cents: dollars * 100, goods: 0 }) as Gift;
+    const twice = [gift("2", 500), gift("3", 300), gift("2", 500), gift("3", 300)];
+    expect(withoutRepeats(twice, 800_00)).toHaveLength(2);
+    expect(withoutRepeats(twice, 1_600_00)).toHaveLength(4); // two equal gifts to one charity can be real
+    expect(withoutRepeats(twice, 1_000_00)).toHaveLength(4); // and here leaving them out settles nothing
+    expect(withoutRepeats(twice, 0)).toHaveLength(4);
+  });
+  it("counts goods given when no total is, and says an amount is unknown when the form does", () => {
+    const line = { BN: "123456789RR0001", FPE: "2024-12-31", "Donee BN": "", "Donee Name": "Nanton Foodbank", Associated: "N", "Total Gifts": "", "Gifts in Kind": "40" };
+    expect(readGift(line)).toMatchObject({ cents: 40_00, goods: 40_00 });
+    const books = Object.fromEntries(["BN", "FPE", "4700", "4540", "4550", "4560", "4565", "4570", "4510", "4500", "5100", "5050", "5045", "5040"].map((line) => [line, ""]));
+    const filed = (over: Record<string, string>) => readReturn({ ...books, BN: "123456789RR0001", FPE: "2024-12-31", ...over })?.government;
+    expect(filed({ "4565": "Y" })).toBeNull();
+    expect(filed({ "4565": "N" })).toBe(0);
+    expect(filed({ "4565": "Y", "4550": "7" })).toBe(7_00);
   });
   it("stops when a column is gone, rather than reading nothing as zero", () => {
     expect(() => readReturn({ BN: "123456789RR0001", FPE: "2024-12-31" })).toThrow(/no longer has a column/);

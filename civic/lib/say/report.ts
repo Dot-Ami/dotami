@@ -39,6 +39,7 @@ export const URGENT: { name: string; when: string; phone?: string; url?: string;
   { name: "Your local police, or the RCMP at 310-RCMP", when: "A crime has happened, whoever did it", phone: "310-7267", note: "If it is a sexual offence or exploitation, say so and ask for that unit. You can go with someone you trust.", citations: [searched("RCMP in Alberta: how to report", "https://rcmp.ca/en/alberta/reporting-crime")] },
   { name: "Child Intervention, Alberta", when: "You think a child is being hurt or is at risk", phone: "1-800-638-0715", note: "Open day and night. You may wait in a queue, and calls are recorded. You can stay anonymous. In Alberta, reporting this is the law.", citations: [read("Report child abuse, neglect or exploitation", CHILD, "You will be placed in a queue and informed that calls are recorded")] },
   { name: "Cybertip.ca", when: "Sexual exploitation of a child online", phone: "1-866-658-9022", url: "https://cybertip.ca/en/report/", note: "Report the address you saw. Never search for, save or share such material: that can be a crime, even if you mean to help. Reports sent after hours are read the next business day, so call 911 if a child is in danger now.", citations: [searchedAgain("Cybertip.ca, report", "https://cybertip.ca/en/report/"), searchedAgain("Criminal Code, section 163.1", "https://laws-lois.justice.gc.ca/eng/acts/C-46/section-163.1.html")] },
+  { name: "211 Alberta", when: "Someone at home is hurting or controlling you, or someone you know", phone: "211", note: "Family violence help, day or night, by call, text or chat.", citations: [readAgain("Family violence: find supports", "https://www.alberta.ca/family-violence-find-supports")] },
   { name: "Canadian Human Trafficking Hotline", when: "Someone may be trafficked, or you are", phone: "1-833-900-1010", note: "Day and night, in many languages. Confidential, except that it has to report a child being hurt or anyone in immediate danger.", citations: [searchedAgain("Canadian Human Trafficking Hotline, confidentiality", "https://canadianhumantraffickinghotline.ca/our-confidentiality-policy/")] },
 ];
 
@@ -65,10 +66,11 @@ export const LOOKED_FOR = {
     { label: "MissingKids.ca: report a sighting", url: "https://www.missingkids.ca/en/help-us-find/tip-or-sighting/" },
     { label: "Report someone missing in Alberta", url: "https://www.alberta.ca/report-missing-person" },
   ],
-  note: "You don't have to wait 24 hours to report someone missing.",
+  note: "You don't have to wait 24 hours to report someone missing. If they are under 12, elderly, or have a significant mental or developmental disability, call 911.",
   citations: [
     searchedAgain("Wanted by the RCMP", "https://rcmp-grc.gc.ca/en/wanted", "Take no action to apprehend these people."),
     readAgain("Report a missing person", "https://www.alberta.ca/report-missing-person", "You don’t have to wait 24 hours to report someone as missing."),
+    readAgain("Report a missing person, when to call 911", "https://www.alberta.ca/report-missing-person", "If a person is under 12, elderly or has significant mental or developmental disabilities, call 911."),
   ],
 };
 

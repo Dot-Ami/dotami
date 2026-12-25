@@ -322,8 +322,17 @@ const CROWN = /\b(?:his|her) majesty(?:,? the (?:king|queen))?\b|\bthe (?:king|q
 function isGovernment(side: string): boolean {
   if (/^r\.?$/i.test(side)) return true;
   const words = side.replace(CROWN, " the ").replace(/\bm\.n\.r\b\.?/gi, "MNR").toUpperCase().split(/[^\p{L}]+/u).filter(Boolean);
-  return words.length > 0 && words.every((w) => OFFICE_WORDS.has(w));
+  // One office word alone, "Justice" or "Guard", is also a surname. "The King" is down to "the" by here.
+  return words.length > 0 && words.every((w) => OFFICE_WORDS.has(w)) && (words.length > 1 || ALONE.has(words[0]));
 }
+const ALONE = new Set("THE CANADA ALBERTA QUEBEC ONTARIO MANITOBA SASKATCHEWAN MNR".split(" "));
+/** Words that make a name an organisation's, and are surnames too: "Mary Church", "Bank". In a short name with no legal ending they prove nothing. */
+const ALSO_SURNAMES = new Set("CHURCH TEMPLE BANK COUNCIL VILLAGE COLLEGE PARISH UNION SCHOOL TRUST BAND BOARD CLUB GROUP HOSPICE LEGION RANCH FARMS MEDIA GRAIN PARTNERS CENTER CENTRE".split(" "));
+const mayBeSurname = (part: string) => {
+  const words = part.toUpperCase().split(/[^\p{L}\d]+/u).filter(Boolean);
+  const said = words.filter((w) => saysOrganisation(w));
+  return words.length <= 3 && said.length === 1 && ALSO_SURNAMES.has(said[0]) && !words.includes("OF");
+};
 /**
  * May the other side of a case be shown? Only when every part of it says that it is a government or
  * an organisation: "Canada (Attorney General) and Jane Fiction" and "Pretend Ltd. (Fiction)" aren't.
@@ -334,7 +343,7 @@ export function mayShowParty(side: string, person: (name: string) => boolean): b
     .replace(/,(?=\s*(?:ltd|limited|inc|incorporated|corp|corporation|llp|llc|ulc|lp)\b)/gi, "")
     .split(/\s+(?:and|et)\s+|\s*(?:&|[,;()/]|\bc\/o\b|\bo\/a\b)\s*/i)
     .filter((part) => /\p{L}/u.test(part));
-  return !person(side) && parts.length > 0 && parts.every((part) => isGovernment(part) || (saysOrganisation(part) && !person(part)));
+  return !person(side) && parts.length > 0 && parts.every((part) => isGovernment(part) || (saysOrganisation(part) && !mayBeSurname(part) && !person(part)));
 }
 
 const NEWS_CAP = 100;
@@ -352,7 +361,9 @@ export function readNews(html: string): { date: string | null; title: string; pa
   });
   // Every release links to its page once. More links than releases read means the page is laid out in a new way.
   const linked = new Set([...html.slice(start).matchAll(/announcements\.cfm\?xID=([\w-]+)/g)].map(([, id]) => id)).size;
-  return linked > new Set(releases.map((r) => r.page)).size ? null : releases;
+  if (linked > new Set(releases.map((r) => r.page)).size) return null;
+  // And with none at all, the page has to say so itself.
+  return releases.length === 0 && !/no results found/i.test(html.slice(start)) ? null : releases;
 }
 /** Two or three capitalised words together that read as a person's name, whatever stands around them: "Minister Jane Fiction Opens Clinic". */
 export const namesSomeone = (title: string, person: (name: string) => boolean) =>
@@ -624,22 +635,27 @@ function build(ask: Ask, led: Map<string, boolean>): McpServer {
         const { data, readAt } = await ask(address, ctx.mcpReq.signal);
         const text = z.string().nullish();
         const read = z.object({ results: z.array(z.object({ dataset: z.string(), name_en: text, citation_en: text, document_date_en: text, url_en: text })) }).safeParse(data);
-        if (!read.success) throw unreadable(ask, "A2AJ", address);
+        const named = read.success ? read.data.results.filter((r) => r.name_en) : [];
+        if (!read.success || (read.data.results.length > 0 && named.length === 0)) throw unreadable(ask, "A2AJ", address);
         const others = namesakes(org.slug);
         const { match } = matcher(org, others);
-        const decisions = read.data.results.flatMap((r) => {
+        const endings = new Set([org.name, ...org.spellings.map((s) => s.name)].flatMap((n) => nameParts(n).legal));
+        const decisions = named.flatMap((r) => {
           const sides = (r.name_en ?? "").split(/\s+(?:v\.?|vs\.?|c\.)\s+/).map((side) => placeFirst(side.replace(/,?\s+et al\.?$/i, "").trim()));
           if (!sides.some((side) => match(side) === "ours")) return [];
-          return [{ parties: sides.map((side) => (match(side) === "ours" ? org.name : mayShowParty(side, readsAsPerson) ? side : "a party not shown, since the name may be a person's")), court: COURTS[r.dataset] ?? r.dataset, date: r.document_date_en?.slice(0, 10) ?? null, citation: r.citation_en ?? null, page: /^https:\/\/[a-z.-]+\.(?:gc\.ca|scc-csc\.ca)\//.test(r.url_en ?? "") ? r.url_en : null }];
+          // Our own name stands in for the matching side, since a bracket in theirs can hold a person's. So a different ending has to be said.
+          const another = sides.filter((side) => match(side) === "ours").flatMap((side) => nameParts(side).legal).filter((form) => !endings.has(form));
+          return [{ ...(another.length ? { endingInTheCourtsRecord: another.join(" ") } : {}), parties: sides.map((side) => (match(side) === "ours" ? org.name : mayShowParty(side, readsAsPerson) ? side : "a party not shown, since the name may be a person's")), court: COURTS[r.dataset] ?? r.dataset, date: r.document_date_en?.slice(0, 10) ?? null, citation: r.citation_en ?? null, page: /^https:\/\/[a-z.-]+\.(?:gc\.ca|scc-csc\.ca)\//.test(r.url_en ?? "") ? r.url_en : null }];
         });
         return answer({
           organisation: org.name,
           city: org.city,
           searchedFor: asked,
           decisions,
-          underOtherNames: read.data.results.length - decisions.length,
+          underOtherNames: named.length - decisions.length,
+          ...(named.length < read.data.results.length ? { withNoNameToRead: read.data.results.length - named.length } : {}),
           ...sharing(others),
-          notes: ["Matched by name only, so check that it is the same organisation.", "Being in court isn't being in the wrong. Read how a case ended, and whether it was appealed, before saying anything about it.", "One dispute can have several decisions.", ...(town ? ["The courts write a town's or county's name in several ways, so finding none says little."] : []), "The courts ask that their decisions not be put where search engines can list them, so don't publish this list.", ...(read.data.results.length >= DECISIONS ? [`Only the newest ${DECISIONS} were read.`] : []), `Alberta's courts, settled cases and unpublished ones aren't here. A person can search those: ${CANLII}`],
+          notes: ["Matched by name only, so check that it is the same organisation.", ...(decisions.some((d) => "endingInTheCourtsRecord" in d) ? ["endingInTheCourtsRecord: the court's record ends the name another way than ours do, and that can mean another company."] : []), "Being in court isn't being in the wrong. Read how a case ended, and whether it was appealed, before saying anything about it.", "One dispute can have several decisions.", ...(town ? ["The courts write a town's or county's name in several ways, so finding none says little."] : []), "The courts ask that their decisions not be put where search engines can list them, so don't publish this list.", ...(read.data.results.length >= DECISIONS ? [`Only the newest ${DECISIONS} were read.`] : []), `Alberta's courts, settled cases and unpublished ones aren't here. A person can search those: ${CANLII}`],
           source: { title: "Canadian Legal Data", publisher: "A2AJ (Access to Algorithmic Justice), from the courts' own sites. Not an official version", page: "https://a2aj.ca/", readOn: readAt },
         });
       }, FAILED),
@@ -684,6 +700,7 @@ function build(ask: Ask, led: Map<string, boolean>): McpServer {
       tool(async () => {
         if ((url === undefined) === (number === undefined)) return "Give either url or charity, and not both.";
         const body = number === undefined ? null : charity(number);
+        if (number !== undefined && !body) return "No charity in our records has that number. Use search_charities first.";
         const site = body?.site;
         if (body && (body.organisation?.maybe_person || readsAsPerson(body.name) || namesOfficeHolder(body.name))) return "This charity's name may hold a person's name, so its website isn't sent to another site. A person can look it up by hand: https://web.archive.org/";
         if (number !== undefined && !site) return "We have no website for that charity. It may not have given one on its return.";

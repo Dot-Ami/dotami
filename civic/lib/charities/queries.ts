@@ -20,7 +20,8 @@ export interface CharityYear {
   federal: number | null;
   provincial: number | null;
   municipal: number | null;
-  government: number;
+  /** Null when it said yes to money from governments and gave no amount. */
+  government: number | null;
   charities: number;
   receipted: number;
   spent: number | null;
@@ -28,14 +29,19 @@ export interface CharityYear {
   management: number;
   fundraising: number;
   gifts: number;
+  /** To groups that aren't registered charities. */
+  grants: number;
+  otherSpending: number;
   pay: number;
   assets: number | null;
   debts: number | null;
   /** About a thousand times smaller than its other years, so it looks as if it was written in thousands of dollars. */
   inThousands: boolean;
+  /** This figure is far above its other years, and nothing else in the return bears it out. */
+  tooHigh: "revenue" | "assets" | null;
 }
 type YearRow = Omit<CharityYear, "inThousands"> & { inThousands: number };
-const LINES = "ended, year, revenue, federal, provincial, municipal, government, charities, receipted, spent, programs, management, fundraising, gifts, pay, assets, debts, in_thousands inThousands";
+const LINES = "ended, year, revenue, federal, provincial, municipal, government, charities, receipted, spent, programs, management, fundraising, gifts, grants, other_spending otherSpending, pay, assets, debts, in_thousands inThousands, too_high tooHigh";
 const asYear = (r: YearRow): CharityYear => ({ ...r, inThousands: r.inThousands === 1 });
 
 export interface GiftLine {
@@ -43,7 +49,10 @@ export interface GiftLine {
   bn: string | null;
   name: string;
   city: string | null;
+  /** 0 when the form gives no amount. */
   cents: number;
+  /** All of it was goods, not money. */
+  goods: boolean;
   from: number;
   to: number;
   related: boolean;
@@ -51,6 +60,12 @@ export interface GiftLine {
   byName: boolean;
   /** The form gives a number, and no charity in these files has it. */
   numberNotFound: boolean;
+  /** The form gives this charity's number beside another charity's name, so either may be meant. */
+  formNames: string | null;
+  /** The gift is far larger than all the giver's own return says it paid out, which was this much. Left out of the totals. */
+  paidOut: number | null;
+  /** The form gives the giver's own number for who got it. */
+  ownNumber: boolean;
 }
 
 /** What is shown where nobody can be named, by the reason kept with the gift. */
@@ -77,6 +92,7 @@ interface CharityRow {
   last_year: number;
   /** The host of the website the tax agency has on file for it, from the 2024 list. */
   site: string | null;
+  repeats: number;
 }
 
 const describe = ({ designation, category, whole, org_id: _, public_body: __, ...c }: CharityRow) => ({ ...c, kind: DESIGNATIONS[designation] ?? "Registered charity", does: CATEGORIES[category] ?? null, whole: whole === 1 });
@@ -90,14 +106,24 @@ export function charityYears(): { years: number[]; full: number | null } {
   return { years: years.map((r) => r.year), full: years.find((r) => r.n >= most * 0.97)?.year ?? years[0]?.year ?? null };
 }
 
-function giftLines(mine: "from_bn" | "to_bn", bn: string): { list: GiftLine[]; count: number; cents: number } {
+type GiftRow = Omit<GiftLine, "related" | "byName" | "numberNotFound" | "name" | "goods" | "ownNumber"> & { name: string | null; why: string | null } & Record<"related" | "byName" | "numberNotFound" | "goods" | "ownNumber", number>;
+
+function giftLines(mine: "from_bn" | "to_bn", bn: string): { list: GiftLine[]; count: number; cents: number; leftOut: number } {
   const theirs = mine === "from_bn" ? "to_bn" : "from_bn";
-  const rows = all<Omit<GiftLine, "related" | "byName" | "numberNotFound" | "name"> & { name: string | null; why: string | null; related: number; byName: number; numberNotFound: number }>(
-    `SELECT CASE WHEN c.bn IS NULL THEN NULL ELSE g.${theirs} END bn, COALESCE(c.name, g.to_name) name, c.city, SUM(g.cents) cents, MIN(g.year) "from", MAX(g.year) "to", MAX(g.related) related, MIN(g.by_name) byName, g.no_name why, MIN(g.to_bn IS NOT NULL AND c.bn IS NULL) numberNotFound
-     FROM gift g LEFT JOIN charity c ON c.bn = g.${theirs} WHERE g.${mine} = ? GROUP BY COALESCE(c.bn, g.to_name, g.no_name) ORDER BY cents DESC`,
+  const rows = all<GiftRow>(
+    `SELECT CASE WHEN c.bn IS NULL THEN NULL ELSE g.${theirs} END bn, COALESCE(c.name, g.to_name) name, c.city, SUM(g.cents) cents, SUM(g.goods) >= SUM(g.cents) AND SUM(g.cents) > 0 goods, MIN(g.year) "from", MAX(g.year) "to", MAX(g.related) related, MIN(g.by_name) byName, g.no_name why,
+       MIN(g.to_bn IS NOT NULL AND c.bn IS NULL) numberNotFound, n.name formNames, g.paid_out paidOut, MAX(g.own_number) ownNumber
+     FROM gift g LEFT JOIN charity c ON c.bn = g.${theirs} LEFT JOIN charity n ON n.bn = g.named_bn WHERE g.${mine} = ? GROUP BY COALESCE(c.bn, g.to_name, g.no_name), g.named_bn, g.paid_out ORDER BY g.paid_out IS NOT NULL, cents DESC`,
     bn,
   );
-  return { list: rows.slice(0, SHOWN_GIFTS).map(({ why, ...r }) => ({ ...r, name: r.name ?? NO_NAME[why ?? "person"], related: r.related === 1, byName: r.byName === 1, numberNotFound: r.numberNotFound === 1 })), count: rows.length, cents: rows.reduce((sum, r) => sum + r.cents, 0) };
+  const [fit, wrong] = [rows.filter((r) => r.paidOut === null), rows.filter((r) => r.paidOut !== null)];
+  return {
+    // An amount that doesn't fit the giver's return is always listed, after the rest, so leaving it out of the total is in plain sight.
+    list: [...fit.slice(0, SHOWN_GIFTS), ...wrong].map(({ why, ...r }) => ({ ...r, name: r.name ?? NO_NAME[why ?? "person"], related: r.related === 1, byName: r.byName === 1, numberNotFound: r.numberNotFound === 1, goods: r.goods === 1, ownNumber: r.ownNumber === 1 })),
+    count: rows.length,
+    cents: fit.reduce((sum, r) => sum + r.cents, 0),
+    leftOut: wrong.length,
+  };
 }
 
 export function charity(number: string) {
@@ -107,6 +133,7 @@ export function charity(number: string) {
   const returns = all<YearRow>(`SELECT ${LINES} FROM charity_year WHERE bn = ? ORDER BY ended DESC`, row.bn).map(asYear);
   const gave = giftLines("from_bn", row.bn);
   const got = giftLines("to_bn", row.bn);
+  const grants = returns.reduce((sum, r) => sum + r.grants, 0);
   return {
     ...describe(row),
     organisation: row.org_id === null ? null : (one<{ name: string; slug: string; grants_cents: number; maybe_person: number }>("SELECT name, slug, grants_cents, maybe_person FROM org WHERE id = ?", row.org_id) ?? null),
@@ -116,8 +143,12 @@ export function charity(number: string) {
     /** Said when no gift is listed, because that has three different meanings. */
     gaveNothing: gave.count > 0 ? null : noGifts(row.whole === 1, returns.reduce((sum, r) => sum + r.gifts, 0)),
     gotNothing: got.count > 0 ? null : row.whole === 1 ? "No charity in these files listed a gift to it." : "No gift to it from an Alberta charity is in these files.",
+    /** What it reported giving to groups that aren't registered charities. The files hold no list of them. */
+    grants,
+    /** Gifts whose form names this charity beside another charity's number. They are listed under that number, and not counted here. */
+    underAnotherNumber: all<{ bn: string; name: string; cents: number }>("SELECT c.bn, c.name, SUM(g.cents) cents FROM gift g JOIN charity c ON c.bn = g.to_bn WHERE g.named_bn = ? AND g.paid_out IS NULL GROUP BY c.bn ORDER BY cents DESC", row.bn),
     /** Charities it both gave to and got from. Ordinary between a body and its own foundation. */
-    bothWays: all<{ bn: string }>("SELECT DISTINCT a.to_bn bn FROM gift a JOIN gift b ON b.from_bn = a.to_bn AND b.to_bn = a.from_bn WHERE a.from_bn = ?", row.bn).map((r) => r.bn),
+    bothWays: all<{ bn: string }>("SELECT DISTINCT a.to_bn bn FROM gift a JOIN gift b ON b.from_bn = a.to_bn AND b.to_bn = a.from_bn WHERE a.from_bn = ? AND a.named_bn IS NULL AND b.named_bn IS NULL AND a.paid_out IS NULL AND b.paid_out IS NULL", row.bn).map((r) => r.bn),
   };
 }
 
@@ -153,7 +184,7 @@ const IN_ALBERTA = "c.province = 'AB'";
 export function charityIncome(year: number, publicBodies: boolean) {
   const row = one<Record<"count" | "revenue" | "federal" | "provincial" | "municipal" | "unsplit" | "receipted" | "charities" | "assets", number>>(
     `SELECT COUNT(DISTINCT CASE WHEN y.revenue IS NOT NULL THEN c.bn END) count, COALESCE(SUM(y.revenue), 0) revenue, COALESCE(SUM(y.federal), 0) federal, COALESCE(SUM(y.provincial), 0) provincial, COALESCE(SUM(y.municipal), 0) municipal,
-       COALESCE(SUM(CASE WHEN y.federal IS NULL THEN y.government ELSE 0 END), 0) unsplit, COALESCE(SUM(y.receipted), 0) receipted, COALESCE(SUM(y.charities), 0) charities, COALESCE(SUM(y.assets), 0) assets
+       COALESCE(SUM(CASE WHEN y.federal IS NULL THEN y.government END), 0) unsplit, COALESCE(SUM(y.receipted), 0) receipted, COALESCE(SUM(y.charities), 0) charities, COALESCE(SUM(y.assets), 0) assets
      FROM charity_year y JOIN charity c ON c.bn = y.bn WHERE ${IN_ALBERTA} AND y.year = ? AND y.revenue IS NOT NULL ${publicBodies ? "" : "AND c.public_body = 0"}`,
     year,
   );
@@ -173,14 +204,18 @@ export const topCharities = (year: number, by: "government" | "assets", publicBo
     year, limit,
   );
 
-/** Alberta charities whose return for a year looks as if it was written in thousands of dollars, so every figure from it is far too small. */
-export const inThousands = (year: number, publicBodies: boolean) =>
-  all<{ bn: string; name: string }>(`SELECT DISTINCT c.bn, c.name FROM charity_year y JOIN charity c ON c.bn = y.bn WHERE ${IN_ALBERTA} AND y.year = ? AND y.in_thousands = 1 ${publicBodies ? "" : "AND c.public_body = 0"} ORDER BY c.name`, year);
+/** Alberta charities whose return for a year has figures that look mistyped: all of them far too small, or one far too large. They are in the totals as filed, so each is named beside them. */
+export const mistyped = (year: number, publicBodies: boolean) =>
+  all<{ bn: string; name: string; how: "thousands" | "revenue" | "assets"; cents: number | null }>(
+    `SELECT c.bn, c.name, CASE WHEN y.in_thousands = 1 THEN 'thousands' ELSE y.too_high END how, CASE y.too_high WHEN 'assets' THEN y.assets ELSE y.revenue END cents
+     FROM charity_year y JOIN charity c ON c.bn = y.bn WHERE ${IN_ALBERTA} AND y.year = ? AND (y.in_thousands = 1 OR y.too_high IS NOT NULL) ${publicBodies ? "" : "AND c.public_body = 0"} ORDER BY cents DESC, c.name`,
+    year,
+  );
 
-/** The largest sums one charity gave another in a year, with an Alberta charity at either end. A list sent separately is many gifts, so it isn't among them. */
+/** The largest sums one charity gave another in a year, with an Alberta charity at either end. A list sent separately is many gifts, and a gift far larger than all its giver paid out is a mistake, so neither is among them. */
 export const topGifts = (year: number, limit = 25) =>
-  all<{ from: string; fromName: string; to: string | null; toName: string | null; cents: number; related: number }>(
-    `SELECT g.from_bn "from", f.name fromName, t.bn "to", COALESCE(t.name, g.to_name) toName, SUM(g.cents) cents, MAX(g.related) related FROM gift g JOIN charity f ON f.bn = g.from_bn LEFT JOIN charity t ON t.bn = g.to_bn
-     WHERE g.year = ? AND COALESCE(g.no_name, 'person') = 'person' AND (f.province = 'AB' OR t.province = 'AB') GROUP BY g.from_bn, COALESCE(t.bn, g.to_name) ORDER BY cents DESC LIMIT ?`,
+  all<{ from: string; fromName: string; to: string | null; toName: string | null; cents: number; related: number; formNames: string | null }>(
+    `SELECT g.from_bn "from", f.name fromName, t.bn "to", COALESCE(t.name, g.to_name) toName, SUM(g.cents) cents, MAX(g.related) related, n.name formNames FROM gift g JOIN charity f ON f.bn = g.from_bn LEFT JOIN charity t ON t.bn = g.to_bn LEFT JOIN charity n ON n.bn = g.named_bn
+     WHERE g.year = ? AND g.paid_out IS NULL AND g.cents > 0 AND COALESCE(g.no_name, 'person') = 'person' AND (f.province = 'AB' OR t.province = 'AB') GROUP BY g.from_bn, COALESCE(t.bn, g.to_name), g.named_bn ORDER BY cents DESC LIMIT ?`,
     year, limit,
   ).map((g) => ({ ...g, toName: g.toName ?? NOT_NAMED, related: g.related === 1 }));

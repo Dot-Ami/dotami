@@ -50,10 +50,15 @@ export function readNonprofits(rows: string[][]): Nonprofit[] {
 
 /** Provinces other than Alberta, and the words a part of a larger body has in its bracket. */
 const ELSEWHERE = /\b(?:british columbia|b\.?c\.?|saskatchewan|manitoba|ontario|qu[eé]bec|nova scotia|new brunswick|newfoundland|prince edward island|yukon|nunavut|northwest territories)\b|\b(?:branch|chapter|region)\b/i;
+const PROVINCE_CODE = /\((?:NF|NFLD|NL|NS|NB|PEI|PE|QC|PQ|ON|ONT|MB|SK|SASK|BC|YT|NT|NWT|NU)\)/i;
 /** Does the register's bracket name a part of a body, "(Lethbridge Region)", where our records say nothing about one? */
 function isBranch(ours: string, theirs: string): boolean {
   const note = (raw: string) => /\(([^()]+)\)[\s.]*$/.exec(raw)?.[1].trim().toUpperCase() ?? "";
+  // "Pretend Care Society (NF) Inc." is another province's, wherever the bracket stands.
+  if (PROVINCE_CODE.test(theirs) && !PROVINCE_CODE.test(ours)) return true;
   if (note(ours) === note(theirs)) return false;
+  // And "Pretend Care Society (Calgary Region)" in our records isn't the whole society.
+  if (note(theirs) === "" && /\b(?:branch|chapter|region)\b/i.test(note(ours))) return true;
   // "Kids Foundation (Canada)" is the national body, and "Kids Foundation (Calgary)" one of its parts.
   if (bracketPlace(ours) && /^(?:CANADA|ALBERTA)$/.test(note(theirs))) return true;
   return !bracketPlace(ours) && (bracketPlace(theirs) !== null || ELSEWHERE.test(note(theirs)));

@@ -575,6 +575,7 @@ describe("the outside server", () => {
     expect(asked[0].url.searchParams.get("url")).toBe("https://invented-learning.example/");
     for (const args of [{}, { charity: number, url: "https://www.alberta.ca/pretend" }]) expect((await call("find_old_copies", args)).text).toMatch(/either url or charity/);
     expect((await call("find_old_copies", { charity: "000000002RR0001" })).text).toMatch(/no website/); // it gave a mailbox
+    expect((await call("find_old_copies", { charity: "999999999RR0001" })).text).toMatch(/No charity in our records has that number/);
     expect((await call("find_old_copies", { url: "https://invented-learning.example/" })).text).toMatch(/Only the official sites/);
     expect(asked).toHaveLength(1);
     await close();
@@ -596,13 +597,21 @@ describe("the outside server", () => {
 
   it("lists decisions an organisation is a party to, and hides a party that may be a person", async () => {
     const decision = (name_en: string, over = {}) => ({ dataset: "FC", name_en, citation_en: "2020 FC 1", document_date_en: "2020-01-02T00:00:00+00:00", url_en: "https://decisions.fct-cf.gc.ca/fc-cf/decisions/en/item/1/index.do", upstream_license: "x", ...over });
-    const { ask, asked } = world(() => json({ results: [decision("Quillfeather v. Fabricated Software Inc."), decision("Fabricated Software Inc. v. Canada (Attorney General)", { url_en: "https://example.com/" }), decision("Wimplethorpe v. Unrelated Example Corp"), decision("Fabricated Software Inc. (Wimplethorpe) v. Alberta Wimplethorpe"), decision("Pretend Services Ltd. and Wimplethorpe v. Fabricated Software Inc.")] }));
+    const { ask, asked } = world(() => json({ results: [decision("Quillfeather v. Fabricated Software Inc."), decision("Fabricated Software Inc. v. Canada (Attorney General)", { url_en: "https://example.com/" }), decision("Wimplethorpe v. Unrelated Example Corp"), decision("Fabricated Software Inc. (Wimplethorpe) v. Alberta Wimplethorpe"), decision("Pretend Services Ltd. and Wimplethorpe v. Fabricated Software Inc."), decision("Fabricated Software Ltd. v. Mary Church"), decision("Fabricated Software Inc. v. Pretend Union of Pretenders"), { dataset: "FC", name_en: null }] }));
     const { call, close } = await connect(outsideServer(ask));
     const { data, text } = await call("find_court_decisions", { slug: software });
-    expect(data.decisions).toMatchObject([{ parties: ["a party not shown, since the name may be a person's", "Fabricated Software Inc."], court: "Federal Court", date: "2020-01-02", page: expect.stringContaining("fct-cf.gc.ca") }, { parties: ["Fabricated Software Inc.", "Canada (Attorney General)"], page: null }, { parties: ["Fabricated Software Inc.", expect.stringContaining("not shown")] }, { parties: [expect.stringContaining("not shown"), "Fabricated Software Inc."] }]);
-    expect(data.underOtherNames).toBe(1);
+    expect(data.decisions).toMatchObject([{ parties: ["a party not shown, since the name may be a person's", "Fabricated Software Inc."], court: "Federal Court", date: "2020-01-02", page: expect.stringContaining("fct-cf.gc.ca") }, { parties: ["Fabricated Software Inc.", "Canada (Attorney General)"], page: null }, { parties: ["Fabricated Software Inc.", expect.stringContaining("not shown")] }, { parties: [expect.stringContaining("not shown"), "Fabricated Software Inc."] }, { parties: ["Fabricated Software Inc.", expect.stringContaining("not shown")], endingInTheCourtsRecord: "LTD" }, { parties: ["Fabricated Software Inc.", "Pretend Union of Pretenders"] }]);
+    expect(text.match(/"endingInTheCourtsRecord":/g)).toHaveLength(1);
+    expect(data).toMatchObject({ underOtherNames: 1, withNoNameToRead: 1, notes: expect.arrayContaining([expect.stringContaining("can mean another company")]) });
     expect(text).not.toMatch(/Quillfeather|Wimplethorpe|upstream/);
     expect(asked[0].url.searchParams.get("query")).toBe('"Fabricated Software"');
+    await close();
+  });
+
+  it("doesn't take court results it can't read for no results", async () => {
+    const { ask } = world(() => json({ results: [{ dataset: "FC", title: "Fabricated Software Inc. v. Canada" }] }));
+    const { call, close } = await connect(outsideServer(ask));
+    expect((await call("find_court_decisions", { slug: software })).text).toMatch(/Nothing was found out either way/);
     await close();
   });
 
@@ -621,7 +630,8 @@ describe("the outside server", () => {
     expect(found.data.releases).toEqual([{ date: "2025-09-25", title: "Investing in software & people", page: "https://www.alberta.ca/announcements.cfm?xID=ABC-1" }, { date: "2025-09-25", title: "Title not shown, since it may name a person", page: "https://www.alberta.ca/announcements.cfm?xID=ABC-1" }]);
     expect(found.text).not.toMatch(/Pennywhisk/);
     expect(found.asked[0].init.headers).toMatchObject({ accept: "text/html" });
-    expect((await news(page(""))).data.releases).toEqual([]);
+    expect((await news(new Response(`<div id="news-feed"><p>No Results Found</p></div>`))).data.releases).toEqual([]);
+    expect((await news(page(""))).text).toMatch(/Nothing was found out either way/); // an empty page that doesn't say so may only be a new layout
     for (const html of ["<html>something else</html>", `<div id="news-feed"><article><a href="announcements.cfm?xID=ABC-9">Laid out in a new way</a></article></div>`]) expect((await news(new Response(html))).text, html).toMatch(/Nothing was found out either way/);
   });
 

@@ -56,7 +56,9 @@ government file may be stored, and it judges the exact words that would be store
 street addresses and postal codes are cut there as well.
 
 An owner's name beside a business's own name is cut, however it is written: after "o/a", in a list of
-partners, or run on after "Ltd". One word alone is kept only when companies use it more than people do.
+partners, or run on after "Ltd". One word alone is kept only when companies use it more than people do. A few private
+people's names that no rule catches were found by reading. `withheld.ts` keeps them as codes, so the code
+doesn't name the people it is there to leave out. Some names still get through, and every page says so.
 
 A firm that carries its owner's name is still a firm. It can be looked up, but it isn't named in
 questions or ranked lists if it is small or one professional's own corporation. The build prints the
@@ -179,11 +181,24 @@ A gift goes to the charity whose number was written. With a wrong number, it goe
 that name if the form's province agrees, and the page says it was matched that way. A total left blank on a
 return stays blank: it's never shown as zero. The file that names directors is never downloaded.
 
+The returns are typed by hand, so four kinds of mistake are looked for and said on the page:
+
+| Mistake | How it is spotted | What happens |
+| --- | --- | --- |
+| A gift list in the file twice | It adds up to more than the return says, and taking out exact repeats brings the two together | Repeats are left out |
+| A gift too large to be real | It is over one and a half times all that its giver reported giving or spending | Listed last, and left out of totals |
+| One charity's number beside another's name | The two names share no telling word | Listed under the number, naming both |
+| A figure far too small or far too large | The years beside it, and the rest of the same return, don't bear it out | Shown as filed, with a note |
+
+Only the first two change a total. None of them says anyone meant to mislead.
+
 Charity income and the province's grants describe some of the same money, so they are never added.
 
 ## Look further (`lib/further/`)
 
 `/further` checks a name against Canada's own lists on this computer, then gives links a person opens.
+A listed body is found by its full name, its short name or the letters it goes by. The two people on the
+terrorist list are left out.
 `places.ts` holds each link with what it answers, what its answer doesn't mean, and its cost. A firm that
 may carry a person's name gets the links without its name in them.
 

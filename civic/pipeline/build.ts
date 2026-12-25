@@ -7,7 +7,7 @@ import { DB_FILE, INDEXES, SCHEMA } from "../lib/money/db.ts";
 import { ASK_AT, JOIN_AT, MatchModel, WordWeights, candidatePairs, compare, jaroWinkler, join, named, separateBodies, type Named } from "../lib/money/match.ts";
 import { FUNDING_TYPES, SOUND_GRANTS } from "../lib/money/known-issues.ts";
 import { displayName, nameParts, postalCode } from "../lib/money/names.ts";
-import { PersonWords, carriesPersonsName, mayListUnpaid, mayName, oneProfessional, storedDescription, storedName, storedNumber, type Judge } from "../lib/money/private.ts";
+import { PersonWords, carriesPersonsName, giftName, isInstitution, isPersonsName, mayListUnpaid, mayName, oneProfessional, storedDescription, storedName, storedNumber, type Judge } from "../lib/money/private.ts";
 import { KindModel, PEOPLE_PROGRAM, hasLegalForm, saysOrganisation, seeded, shuffle, sidesOf, type Labelled } from "../lib/money/recipient-kind.ts";
 import { byChance, findLeads, type Contract } from "../lib/money/leads.ts";
 import { LIST_SOURCES, listKey, mayShowOther, readListed } from "../lib/further/lists.ts";
@@ -238,7 +238,7 @@ export async function build({ raw, out, today = albertaDay(new Date()), log = co
   const stored = new Map<string, string>();
   let withheldNames = 0;
   for (const [key, info] of names) {
-    const text = storedName(info.raw, model);
+    const text = storedName(info.raw, judge);
     const byWords = saysOrganisation(text);
     // Where every payment came from a program for private people, only the words can vouch for a name.
     const byModel = !byWords && model !== null && !(info.peoplePayments > 0 && info.otherPayments === 0) && model.probability(text) >= KEEP_AT;
@@ -302,7 +302,7 @@ export async function build({ raw, out, today = albertaDay(new Date()), log = co
     slugs.add(slug);
     const publicBody = members.some((i) => GOVERNMENT.test(spellings[i].raw.toUpperCase())) ? 2 : Number(members.some((i) => isPublicBody(spellings[i].raw)));
     const carriesName = members.some((i) => carriesPersonsName(spellings[i].raw, judge));
-    const personNamed = members.some((i) => oneProfessional(spellings[i].raw)) || (size(members) < SMALL_BUSINESS && carriesName);
+    const personNamed = members.some((i) => oneProfessional(spellings[i].raw)) || (size(members) < SMALL_BUSINESS && carriesName && !members.some((i) => isInstitution(spellings[i].raw)));
     if (!personNamed && size(members) < SMALL_BUSINESS) smallAndNamed.set(id, name);
     insertOrg.run(id, name, slug, city ? ministryName(city) : null, publicBody, Number(personNamed), Number(personNamed || (carriesName && !publicBody)));
     const written = new Map<string, { score: number; records: number }>();
@@ -338,25 +338,25 @@ export async function build({ raw, out, today = albertaDay(new Date()), log = co
       if (ids.length) registers.nonprofitsMatched += 1;
       else if (!mayListUnpaid(line.name, judge)) registers.nonprofitsWithheld += 1;
       else ids.push(0);
-      for (const id of ids) insert.run(id || null, displayName(storedName(line.name, model)), line.kind, line.status, line.registered, line.city ? ministryName(line.city) : null);
+      for (const id of ids) insert.run(id || null, displayName(storedName(line.name, judge)), line.kind, line.status, line.registered, line.city ? ministryName(line.city) : null);
     }
   }
 
   const townOf = db.prepare("SELECT city FROM org WHERE id = ?");
-  const charities = loadCharities({ db, file, goingBy, cityOf: (id) => (townOf.get(id) as { city: string | null }).city, isPublicBody, mayShow: (name) => isPublicBody(name) || (saysOrganisation(name) && mayListUnpaid(name, judge)) });
+  const charities = loadCharities({ db, file, goingBy, cityOf: (id) => (townOf.get(id) as { city: string | null }).city, isPublicBody, typedName: (name) => giftName(name, judge, isPublicBody), isPerson: (name) => isPersonsName(name, judge) });
   log(`${charities.alberta.toLocaleString("en-CA")} Alberta charities, ${charities.returns.toLocaleString("en-CA")} yearly returns, ${charities.gifts.toLocaleString("en-CA")} gifts`);
 
   // --- Canada's own lists of sanctioned and terrorist organisations. Kept apart: nothing here is joined to an organisation by name.
-  const insertListed = db.prepare("INSERT INTO listed VALUES (?, ?, ?, ?, ?)");
+  const insertListed = db.prepare("INSERT INTO listed VALUES (?, ?, ?, ?, ?, ?)");
   let listed = 0;
   for (const source of LIST_SOURCES.filter((s) => existsSync(file(s.id)))) {
     readListed(source.id.replace("ca-listed-", ""), readFileSync(file(source.id), "utf8")).forEach((entry, i) => {
       listed += 1;
-      insertListed.run(source.id, i, listKey(entry.name), entry.name, entry.name);
+      insertListed.run(source.id, i, listKey(entry.name), entry.name, entry.name, entry.name);
       // Some of the other names are people's. Those are counted, and not kept.
-      for (const other of entry.others) {
-        if (mayShowOther(other, (n) => judge.words.names(n) !== null)) insertListed.run(source.id, i, listKey(other), other, entry.name);
-        else insertListed.run(source.id, i, "", "", entry.name);
+      for (const { name, printed, own } of entry.others) {
+        if (own || [name, printed].every((text) => mayShowOther(text, (n) => judge.words.names(n) !== null || judge.words.isGiven(n)))) insertListed.run(source.id, i, listKey(name), name, entry.name, printed);
+        else insertListed.run(source.id, i, "", "", entry.name, "");
       }
     });
   }

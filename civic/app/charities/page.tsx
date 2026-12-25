@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Bars } from "@/components/bars";
 import { MoneyTabs } from "@/components/money-tabs";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
-import { charityIncome, charityYears, inThousands, topCharities, topGifts } from "@/lib/charities/queries";
+import { charityIncome, charityYears, mistyped, topCharities, topGifts } from "@/lib/charities/queries";
 import { SAID_SO } from "@/lib/charities/words";
 import { isBuilt } from "@/lib/money/queries";
 import { dollars } from "@/lib/money/rules";
@@ -29,7 +29,10 @@ export default async function CharitiesPage({ searchParams }: { searchParams: Pr
   }
   const governments = income.federal + income.provincial + income.municipal + income.unsplit;
   const gifts = topGifts(year);
-  const thousands = inThousands(year, withPublic);
+  const odd = mistyped(year, withPublic);
+  const thousands = odd.filter((c) => c.how === "thousands");
+  const high = odd.filter((c) => c.how === "revenue");
+  const holdings = odd.filter((c) => c.how === "assets");
   return (
     <div className="space-y-10">
       <RecordsNote>{SAID_SO}</RecordsNote>
@@ -44,7 +47,12 @@ export default async function CharitiesPage({ searchParams }: { searchParams: Pr
         </p>
         {thousands.length > 0 && (
           <p className="mt-2 max-w-3xl text-sm">
-            Far too low for {thousands.map((c, i) => <span key={c.bn}>{i > 0 && ", "}<Link href={`/charity/${c.bn}`}>{c.name}</Link></span>)}. It looks as if {thousands.length === 1 ? "its return" : "their returns"} for this year {thousands.length === 1 ? "was" : "were"} written in thousands of dollars. The figures here are as filed.
+            Far too low for <Names of={thousands} />. It looks as if {thousands.length === 1 ? "its return" : "their returns"} for this year {thousands.length === 1 ? "was" : "were"} written in thousands of dollars. The figures here are as filed.
+          </p>
+        )}
+        {high.length > 0 && (
+          <p className="mt-2 max-w-3xl text-sm">
+            Probably far too high for <Names of={high} />, which wrote {dollars(high.reduce((sum, c) => sum + (c.cents ?? 0), 0))} in all. Nothing else in {high.length === 1 ? "its return" : "their returns"} bears that out, so it looks mistyped. The figures here are as filed.
           </p>
         )}
         <div className="mt-4 flex flex-wrap items-end gap-6">
@@ -98,13 +106,14 @@ export default async function CharitiesPage({ searchParams }: { searchParams: Pr
 
       <section>
         <h2 className="text-xl font-semibold">Largest gifts from one charity to another</h2>
-        <p className="max-w-3xl text-sm text-muted">With an Alberta charity at either end. Many are ordinary: a hospital&rsquo;s or university&rsquo;s own foundation raises money and hands it over. &ldquo;Related&rdquo; is the giver&rsquo;s own word on the form. Lists of gifts sent to the agency separately aren&rsquo;t published, so they aren&rsquo;t here.</p>
+        <p className="max-w-3xl text-sm text-muted">With an Alberta charity at either end. Many are ordinary: a hospital&rsquo;s or university&rsquo;s own foundation raises money and hands it over. &ldquo;Related&rdquo; is the giver&rsquo;s own word on the form. Lists of gifts sent to the agency separately aren&rsquo;t published, so they aren&rsquo;t here. Nor is any gift larger than everything its giver said it paid out, since that can&rsquo;t be right.</p>
         <ul className="mt-2 divide-y divide-line">
           {gifts.map((g, i) => (
             <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
               <span className="min-w-0">
                 <Link href={`/charity/${g.from}`}>{g.fromName}</Link> gave to {g.to ? <Link href={`/charity/${g.to}`}>{g.toName}</Link> : g.toName}
                 {g.related && <span className="text-sm text-muted"> (related)</span>}
+                {g.formNames && <span className="block text-sm text-muted">The form names {g.formNames}, beside this charity&rsquo;s number</span>}
               </span>
               <span className="tabular-nums">{dollars(g.cents)}</span>
             </li>
@@ -114,8 +123,17 @@ export default async function CharitiesPage({ searchParams }: { searchParams: Pr
 
       <section>
         <h2 className="text-xl font-semibold">Foundations holding the most</h2>
+        {holdings.length > 0 && <p className="max-w-3xl text-sm">What <Names of={holdings} /> said {holdings.length === 1 ? "it owned looks" : "they owned looks"} mistyped, so read {holdings.length === 1 ? "its" : "their"} other years first.</p>}
         <Bars caption="Everything each foundation said it owned at the end of its year. Some is promised to a purpose, and the rules make a foundation spend a share each year." unit="Dollars" bars={topCharities(year, "assets", withPublic, 15).map((c) => ({ label: c.name, value: c.cents, shown: dollars(c.cents), href: `/charity/${c.bn}` }))} />
       </section>
     </div>
   );
 }
+
+const Names = ({ of: list }: { of: { bn: string; name: string }[] }) =>
+  list.map((c, i) => (
+    <span key={c.bn}>
+      {i > 0 && ", "}
+      <Link href={`/charity/${c.bn}`}>{c.name}</Link>
+    </span>
+  ));

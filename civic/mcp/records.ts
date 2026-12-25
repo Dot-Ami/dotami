@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 
 import { charity, searchCharities } from "../lib/charities/queries.ts";
-import { SAID_SO, WHY_THEY_DIFFER } from "../lib/charities/words.ts";
+import { ABOUT_GIFTS, ABOUT_RETURNS, HOW_MANY, SAID_SO, WHY_THEY_DIFFER } from "../lib/charities/words.ts";
 import { lookFurther, sameNameOnLists } from "../lib/further/queries.ts";
 import type { RuleId } from "../lib/money/leads.ts";
 import { EVERY_DEPARTMENT } from "../lib/money/leads.ts";
@@ -73,7 +73,7 @@ export function recordsServer(): McpServer {
       inputSchema: z.object({ name: short("Words from the name, or a charity number such as 123456789RR0001") }).strict(),
       annotations: readOnly,
     },
-    ({ name }) => needsData(() => ({ charities: searchCharities(name), nonprofits: money.searchNonprofits(name), aboutNonprofits: "Alberta's list shows how each stands today, and nothing about money. slug: it is also in the payment records." })),
+    ({ name }) => needsData(() => ({ charities: searchCharities(name), nonprofits: money.searchNonprofits(name), howMany: HOW_MANY, aboutNonprofits: "Alberta's list shows how each stands today, and nothing about money. slug: it is also in the payment records." })),
   );
   server.registerTool(
     "get_charity",
@@ -86,14 +86,14 @@ export function recordsServer(): McpServer {
     ({ number }) =>
       needsData(() => {
         const found = charity(number);
-        return found && { ...found, about: `${SAID_SO} ${WHY_THEY_DIFFER}`, aboutGifts: "related is the giver's own word. bothWays lists charities it both gave to and got from. That is ordinary between a body and its own foundation." };
+        return found && { ...found, about: `${SAID_SO} ${WHY_THEY_DIFFER}`, aboutReturns: ABOUT_RETURNS, aboutGifts: ABOUT_GIFTS };
       }),
   );
   server.registerTool(
     "check_official_lists",
     {
       title: "Canada's sanctions and terrorist lists",
-      description: "Looks an organisation's name up in Canada's own sanctions regulations and terrorist list, kept on this computer. They hold organisations only: the people on them were left out. Works for any organisation, such as a parent company found elsewhere.",
+      description: "Looks an organisation's name up in Canada's own sanctions regulations and terrorist list, kept on this computer. Looked up by organisation only: the people on them were left out, so finding no entry says nothing about a person. Works for any organisation, such as a parent company found elsewhere.",
       inputSchema: z.object({ name: short("The organisation's full name") }).strict(),
       annotations: readOnly,
     },

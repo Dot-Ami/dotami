@@ -163,7 +163,7 @@ export const NONPROFITS: string[][] = [
 const LEARNING = "000000001RR0001";
 const FOUNDATION = "000000002RR0001";
 const who = (BN: string, name: string, City: string, Province = "AB", over: Row = {}): Row => ({ BN, Category: "0013", "Sub Category": "0001", Designation: "C", "Legal Name": name, "Account Name": name, "Address Line 1": "1 PRETEND STREET", "Address Line 2": "", City, Province, "Postal Code": "T0T0T0", Country: "CA", ...over });
-const books = (BN: string, FPE: string, lines: Row): Row => ({ BN, FPE, "Form ID": "27", "Section Used": "6", "4200": "", "4350": "", "4500": "", "4510": "", "4540": "", "4550": "", "4560": "", "4570": "", "4700": "", "4880": "", "5000": "", "5010": "", "5020": "", "5050": "", "5100": "", ...lines });
+const books = (BN: string, FPE: string, lines: Row): Row => ({ BN, FPE, "Form ID": "27", "Section Used": "6", "4200": "", "4350": "", "4500": "", "4510": "", "4540": "", "4550": "", "4560": "", "4565": "", "4570": "", "4700": "", "4880": "", "5000": "", "5010": "", "5020": "", "5040": "", "5045": "", "5050": "", "5100": "", ...lines });
 const gave = (BN: string, FPE: string, donee: string, name: string, total: string, over: Row = {}): Row => ({ BN, FPE, "Form ID": "27", "#": "1", "Donee BN": donee, "Donee Name": name, Associated: "N", City: "", Province: "", "Total Gifts": total, "Gifts in Kind": "", ...over });
 export const CHARITIES: Record<string, Row[]> = {
   "names-2023": [who(LEARNING, "INVENTED LEARNING SOCIETY", "NOWHERE"), who(FOUNDATION, "THE PRETEND GIVING FOUNDATION", "NOWHERE", "AB", { Designation: "A", Category: "0210" })],
@@ -179,11 +179,15 @@ export const CHARITIES: Record<string, Row[]> = {
   "money-2024": [
     books(LEARNING, "2024-08-31", { "4700": "1000000", "4550": "700000", "4560": "1000", "4510": "200000", "4500": "99000", "5100": "950000", "5000": "900000", "5010": "50000", "4200": "300000" }),
     books(FOUNDATION, "2024-12-31", { "Section Used": "D", "4700": "40000", "4570": "30000", "5100": "250000", "5050": "250000", "4200": "5000000" }),
-    books("000000005RR0001", "2024-12-31", { "4700": "1" }),
+    books("000000005RR0001", "2024-12-31", { "4700": "1", "5100": "10000", "5050": "9123" }),
     // every total left empty, though it says what governments gave
     books("000000003RR0002", "2024-12-31", { "4570": "500", "5050": "70" }),
   ],
-  "gifts-2023": [gave(FOUNDATION, "2023-12-31", LEARNING, "INVENTED LEARNING SOC", "100000")],
+  "gifts-2023": [
+    gave(FOUNDATION, "2023-12-31", LEARNING, "INVENTED LEARNING SOC", "100000"),
+    // ten times all that its own return says it paid out
+    gave(LEARNING, "2023-08-31", FOUNDATION, "Pretend Giving Foundation", "8800000"),
+  ],
   "gifts-2024": [
     // a number typed by hand, then the same gift list with the number left out
     gave(FOUNDATION, "2024-12-31", "000000001 rr 0001", "Invented Learning Society", "150000", { Associated: "Y" }),
@@ -195,6 +199,10 @@ export const CHARITIES: Record<string, Row[]> = {
     gave(FOUNDATION, "2024-12-31", "", "Provided Separately", "3000"),
     // only one charity has this name, and it is in another province than the form says
     gave(FOUNDATION, "2024-12-31", "", "FARAWAY GIVING OF ELSEWHERE", "60", { City: "Somewhere", Province: "BC" }),
+    // the same line twice, on a list that fits its return only without it
+    gave("000000005RR0001", "2024-12-31", LEARNING, "INVENTED LEARNING SOCIETY", "7000"),
+    // one charity's number beside another's name
+    gave("000000005RR0001", "2024-12-31", LEARNING, "Pretend Giving Foundation", "2000"),
     // neither end is in Alberta
     gave("000000005RR0001", "2024-12-31", "000000004RR0001", "GROWING EXAMPLE", "123"),
   ],

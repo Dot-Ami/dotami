@@ -1,12 +1,14 @@
 import type { DataSource } from "../money/sources.ts";
+import { LISTED_PEOPLE, fingerprint } from "../money/withheld.ts";
 
 /**
  * Canada's own lists of organisations it has sanctioned or named as terrorist, read from the
  * regulations themselves. The Department of Justice keeps them as open XML files.
  *
  * The same files list people. Those parts are never read into anything: only lists whose heading says
- * "Entities" are taken, and the terrorist list, which holds groups. Regulations that mix people and
- * bodies in one list (Zimbabwe) or list only people are left out whole.
+ * "Entities" are taken, and the terrorist list. That one is of groups, except for two people, who are
+ * left out (lib/money/withheld.ts). Regulations that mix people and bodies in one list (Zimbabwe) or
+ * list only people are left out whole.
  */
 const REGULATIONS: [id: string, about: string][] = [
   ["SOR-2002-284", "Listed terrorist entities"],
@@ -40,8 +42,15 @@ export const LIST_SOURCES: DataSource[] = REGULATIONS.map(([id, about]) => ({
 
 export interface Listed {
   name: string;
-  /** Other names the regulation gives in brackets. */
-  others: string[];
+  others: OtherName[];
+}
+export interface OtherName {
+  /** What to look it up by. */
+  name: string;
+  /** What the regulation prints. The same, unless `name` is a piece of it. */
+  printed: string;
+  /** A piece of the name the body is listed under, such as "PKK" from "Kurdistan Workers Party (PKK)". */
+  own: boolean;
 }
 
 const plain = (xml: string) =>
@@ -99,22 +108,44 @@ function standsAlone(part: string, main: string): boolean {
   const mains = new Set(wordsOf(main).filter((w) => w.length > 3 && !GENERAL.has(w) && !isEnding(w)));
   return words.length > 1 && (words.some(isEnding) || words.some((w) => mains.has(w)));
 }
-const GENERAL = new Set("BANK CENTER CENTRE COMMERCIAL COMPANY CORPORATION DESIGN DEVELOPMENT ENGINEERING ENTERPRISE FACTORY FEDERAL GROUP INDUSTRIAL INDUSTRIES INDUSTRY INSTITUTE INSTRUMENTS INTERNATIONAL MECHANICS NATIONAL ORGANIZATION PLANT PRODUCTION RESEARCH RUSSIAN SCIENCE SCIENTIFIC SERVICES STATE SYSTEMS TECHNICAL TECHNOLOGICAL TECHNOLOGIES TECHNOLOGY TRADING UNITED WITH".split(" "));
+const GENERAL = new Set("BANK CENTER CENTRE COMMERCIAL COMPANY CORPORATION DESIGN DEVELOPMENT ENGINEERING ENTERPRISE FACTORY FEDERAL GROUP INDUSTRIAL INDUSTRIES INDUSTRY INSTITUTE INSTRUMENTS INTERNATIONAL MECHANICS NATIONAL ORGANIZATION PLANT PRODUCTION RESEARCH RUSSIAN SCIENCE SCIENTIFIC SERVICES STATE SYSTEMS TECHNICAL TECHNOLOGICAL TECHNOLOGIES TECHNOLOGY TRADING UNITED WITH ARMY BRANCH BRIGADE COMBAT GUARDIANS JIHAD".split(" "));
+
+/** Brackets at the end of a name, and what stands before them. One in the middle, "Club (City) Ltd.", is part of the name. */
+const AT_THE_END = /^(.*?)((?:\s*\([^()]*\))+)[\s.]*$/;
+/** "Hamas (Harakat Example) (“Example Movement”)": the name without its brackets, and what is in each. */
+function ownPieces(name: string, oneWord: boolean): string[] {
+  const [, before, brackets] = AT_THE_END.exec(name) ?? [];
+  if (!before) return [];
+  const inside = [...brackets.matchAll(/\(([^()]*)\)/g)].map(([, text]) => text.replace(/^(?:and|or)\s+/, "").replace(/[“”"]/g, "").trim());
+  // "(PKK)" is a name, and "(Kolomna)" or "(Belarus)" only says where. One plain word counts only on a list that gives no places.
+  return [before.trim(), ...inside.filter((t) => t.length > 2 && !/^P?JSC?$/.test(t) && (oneWord || /\s/.test(t) || /\p{Lu}.*\p{Lu}/u.test(t)))];
+}
 
 /** "Bank Example (also known as Example Bank and EB)" as its name and its others. */
-export function splitNames(text: string): Listed {
+export function splitNames(text: string, { oneWord = false } = {}): Listed {
   const name = text.replace(/\s*\((?=[^()]*\b(?:also known|a\.?k\.?a|formerly|known as|including|other names?)\b)[\s\S]*$/i, "").trim();
   const inside = text.slice(name.length).replace(/[()]/g, " ; ").replace(/\b(?:also known(?: among other names)?(?: as)?|a\.?k\.?a\.?|formerly(?: known as)?|known as|including|among other names|other names?)\b:?/gi, ";");
   const parts = inside.split(/\s*[;,]\s*/).map((t) => t.replace(/^(?:and|or)\s+/, "").trim()).filter(Boolean);
-  // "A, B and C": the last "and" ends the list, or belongs to a name, as in "Unity and Holy Struggle". It is
-  // cut only where both halves can be names, and the whole is kept too.
+  // "A, B and C": the last "and" ends the list, or belongs to a name, as in "Unity and Holy Struggle". Both
+  // halves can be looked up, but only where both are plainly names is a half shown as one.
   const last = parts.at(-1) ?? "";
   const halves = last.split(/\s+or\s+/).flatMap((t) => {
     const both = /^(.+)\s+and\s+(.+)$/.exec(t)?.slice(1) ?? []; // at the last "and"
-    return both.length && both.every((half) => standsAlone(half, name)) ? [t, ...both] : [t];
+    const sure = both.every((half) => standsAlone(half, name));
+    return [{ name: t, printed: t }, ...both.map((half) => ({ name: half, printed: sure ? half : t }))];
   });
-  const others = [...parts, ...halves].filter((t) => t.length > 2 && /\p{L}{2}/u.test(t));
-  return { name: name.replace(/[;,]+$/, ""), others: [...new Set(others)].filter((o) => o !== name) };
+  const mains = new Set(wordsOf(name));
+  const others = [...parts.map((t) => ({ name: t, printed: t })), ...halves]
+    .filter((o) => o.name.length > 2 && /\p{L}{2}/u.test(o.name))
+    // One everyday word, or a legal ending left by a comma, is a piece of a name.
+    .filter((o) => wordsOf(o.name).length > 1 || !wordsOf(o.name).some((w) => GENERAL.has(w) || isEnding(w)))
+    // "… Needy – Canada": one word out of its own name isn't another name for it.
+    .filter((o) => /\s/.test(o.name) || !mains.has(wordsOf(o.name)[0]))
+    .map((o) => ({ ...o, own: false }));
+  const own = ownPieces(name, oneWord).map((piece) => ({ name: piece, printed: name, own: true }));
+  // The same name can come up twice: a piece of the listed name counts first, then a name printed whole.
+  const once = new Map([...own, ...others].reverse().map((o) => [o.name, o]));
+  return { name: name.replace(/[;,]+$/, ""), others: [...once.values()].filter((o) => o.name !== name).reverse() };
 }
 
 /** Words that only a group has, on these lists. "Abdullah Example Brigades" is a group's name, whoever it honours. */
@@ -133,7 +164,9 @@ export function readListed(id: string, xml: string): Listed[] {
     if (tag !== "Item" || inside.includes("<Repealed")) continue;
     if (!terrorist && (!/\bentit/i.test(heading) || /\bindividuals?\b|\bpersons?\b|\bforeign national/i.test(heading))) continue;
     const text = plain(inside);
-    if (text) found.push(splitNames(text));
+    if (!text) continue;
+    const entry = splitNames(text, { oneWord: terrorist });
+    if (!LISTED_PEOPLE.has(fingerprint(entry.name))) found.push(entry);
   }
   if (found.length === 0) throw new Error(`${id}: no organisations found, so the file's layout may have changed`);
   return found;

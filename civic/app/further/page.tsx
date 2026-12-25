@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { NotBuilt, RecordsNote } from "@/components/records-note";
+import { type Asked, first } from "@/lib/asked";
 import { charity } from "@/lib/charities/queries";
 import { lookFurther, sameNameOnLists, type SameName } from "@/lib/further/queries";
 import { isBuilt, organisation } from "@/lib/money/queries";
@@ -10,9 +11,10 @@ import { isBuilt, organisation } from "@/lib/money/queries";
 export const metadata: Metadata = { title: "Look further" };
 
 /** Where to look next for one organisation: a check on this computer, then pages a person opens. */
-export default async function FurtherPage({ searchParams }: { searchParams: Promise<{ org?: string; charity?: string }> }) {
+export default async function FurtherPage({ searchParams }: { searchParams: Promise<Asked> }) {
   if (!isBuilt()) return <NotBuilt />;
-  const params = await searchParams;
+  const asked = await searchParams;
+  const params = { org: first(asked.org), charity: first(asked.charity) };
   const org = params.org ? organisation(params.org) : null;
   // With both in the address, the organisation decides: a charity's website may not be its own.
   const listed = !params.org && params.charity ? charity(params.charity) : null;

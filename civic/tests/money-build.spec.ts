@@ -64,7 +64,7 @@ describe("the federal charity files", () => {
     expect(all("SELECT spent, assets, debts FROM charity_year WHERE revenue IS NULL")).toEqual([{ spent: null, assets: null, debts: null }]);
   });
   it("follows gifts to an Alberta charity from either end, and finds a missing number by a name only one charity has", () => {
-    expect(all("SELECT from_bn, to_bn, to_name, year, cents, goods, related, no_name FROM gift ORDER BY from_bn, year, cents")).toEqual([
+    expect(all("SELECT from_bn, to_bn, to_name, year, cents, goods, related, no_name FROM gift WHERE named_bn IS NULL AND paid_out IS NULL ORDER BY from_bn, year, cents")).toEqual([
       { from_bn: LEARNING, to_bn: "000000002RR0001", to_name: null, year: 2024, cents: 1_000_00, goods: 0, related: 0, no_name: null },
       { from_bn: "000000002RR0001", to_bn: LEARNING, to_name: null, year: 2023, cents: 100_000_00, goods: 0, related: 0, no_name: null },
       // the one charity with this name is in another province than the form says, and nothing in the name says "organisation"
@@ -76,6 +76,16 @@ describe("the federal charity files", () => {
       { from_bn: "000000002RR0001", to_bn: LEARNING, to_name: null, year: 2024, cents: 200_000_00, goods: 50_000_00, related: 1, no_name: null },
       { from_bn: "000000005RR0001", to_bn: LEARNING, to_name: null, year: 2024, cents: 7_000_00, goods: 0, related: 0, no_name: null },
     ]);
+  });
+  it("keeps a gift that can't be right, and one whose number and name disagree, apart from the rest", () => {
+    expect(all("SELECT from_bn, to_bn, named_bn, year, cents, paid_out FROM gift WHERE named_bn IS NOT NULL OR paid_out IS NOT NULL ORDER BY from_bn")).toEqual([
+      { from_bn: LEARNING, to_bn: "000000002RR0001", named_bn: null, year: 2023, cents: 8_800_000_00, paid_out: 880_000_00 },
+      { from_bn: "000000005RR0001", to_bn: LEARNING, named_bn: "000000002RR0001", year: 2024, cents: 2_000_00, paid_out: null },
+    ]);
+  });
+  it("counts a line listed twice once when the giver's own return shows it was, and says so", () => {
+    expect(all("SELECT bn, repeats FROM charity WHERE repeats > 0")).toEqual([{ bn: "000000005RR0001", repeats: 1 }]);
+    expect(quality.registers.charities).toMatchObject({ filed: 3 });
   });
   it("leaves street addresses behind", () => {
     expect(readFileSync(out).toString("latin1").toUpperCase()).not.toContain("1 PRETEND STREET");

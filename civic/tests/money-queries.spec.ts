@@ -77,6 +77,17 @@ describe("charities", () => {
     expect(charity("000000001RR0001")!.gaveNothing).toBeNull();
     expect(charity("000000005RR0001")!.gotNothing).toMatch(/from an Alberta charity is in these files/); // not from Alberta, so its other gifts aren't here
   });
+  it("leaves an amount that can't be right out of every total, and still shows it", () => {
+    const learning = charity("000000001RR0001")!;
+    expect(learning.gave).toMatchObject({ cents: 1_000_00, leftOut: 1 });
+    expect(learning.gave.list.at(-1)).toMatchObject({ cents: 8_800_000_00, paidOut: 880_000_00 });
+    expect(charity("000000002RR0001")!.got).toMatchObject({ cents: 1_000_00, leftOut: 1 });
+    expect(topGifts(2023).map((g) => g.cents)).toEqual([100_000_00]);
+  });
+  it("shows both charities when a form gives one's number and another's name", () => {
+    expect(charity("000000001RR0001")!.got.list.find((g) => g.formNames)).toMatchObject({ name: "Faraway Giving of Elsewhere", formNames: "The Pretend Giving Foundation", cents: 2_000_00 });
+    expect(charity("000000002RR0001")!.underAnotherNumber).toEqual([{ bn: "000000001RR0001", name: "Invented Learning Society", cents: 2_000_00 }]);
+  });
   it("a list sent separately is shown as one, and is never among the largest gifts", () => {
     expect(charity("000000002RR0001")!.gave.list.map((g) => g.name)).toContainEqual(expect.stringMatching(/sent separately, which isn’t published/));
     expect(topGifts(2024).map((g) => g.cents)).not.toContain(3_000_00);

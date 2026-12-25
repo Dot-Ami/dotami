@@ -45,7 +45,19 @@ describe("checking yourself", () => {
     expect(opened).toBe(steps.filter((s) => s.seen === "page").length);
     expect(all).toBe(steps.length + PLATFORMS.length * 2);
     // What this computer could open on the day: anything else marked as read would be untrue.
-    for (const s of steps.filter((x) => x.seen === "page")) expect(new URL(s.url).host, s.title).toMatch(/^(?:www\.alberta\.ca|www\.canada\.ca|www\.elections\.ab\.ca)$/);
+    for (const s of steps.filter((x) => x.seen === "page")) expect(new URL(s.url).host, s.title).toMatch(/^(?:www\.alberta\.ca|open\.alberta\.ca|www\.canada\.ca|www\.elections\.ab\.ca)$/);
+  });
+  it("tells someone caught in the theft what to do, not only what to avoid", () => {
+    expect(`${THEFT.act.before}${THEFT.act.link}${THEFT.act.after}`).toMatch(/your bank.*both credit bureaus.*fraud alert.*Service Canada/);
+    expect(PARTS.some((p) => `#${p.id}` === THEFT.act.to)).toBe(true);
+    expect(THEFT.does).toMatch(/put online/);
+  });
+  it("sends someone a company ignored straight to the commissioner", () => {
+    const step = steps.find((s) => s.title.startsWith("Refused or ignored? Alberta"))!;
+    expect(step.does).toMatch(/never answers in its 45 days[^.]*, you can ask for a review then/);
+  });
+  it("says when a source is a catalogue page, not the act itself", () => {
+    for (const c of [...LETTER_SOURCES, ...LIMIT_SOURCES].filter((x) => x.url.startsWith("https://open.alberta.ca/"))) expect(c.title).toMatch(/A2AJ law database.*catalogue page/);
   });
   it("promises no right to be deleted, and leaves blanks for the person to fill", () => {
     expect(LIMITS[0]).toMatch(/no general right to be deleted/);

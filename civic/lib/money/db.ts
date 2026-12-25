@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 export const DB_FILE = process.env.CIVIC_DB ?? path.join(process.cwd(), "data", "alberta.db");
 
 /** Raised whenever a table changes, so a file from an older version asks to be rebuilt instead of breaking a page. */
-const VERSION = 7;
+const VERSION = 8;
 
 export const SCHEMA = `
 PRAGMA user_version = ${VERSION};
@@ -52,21 +52,27 @@ CREATE TABLE charity (
   whole INTEGER NOT NULL /* 1: its returns are here. 0: known only from gifts to or from one that is */,
   public_body INTEGER NOT NULL /* a school board, university or health body, as far as the name shows */,
   first_year INTEGER NOT NULL, last_year INTEGER NOT NULL,
-  site TEXT /* the host of the website it gave, with no path: some give a page or a mailbox */) WITHOUT ROWID;
+  site TEXT /* the host of the website it gave, with no path: some give a page or a mailbox */,
+  repeats INTEGER NOT NULL /* lines its gift lists held twice, counted once in gift */) WITHOUT ROWID;
 CREATE TABLE charity_year (
   bn TEXT NOT NULL REFERENCES charity(bn), ended TEXT NOT NULL, year INTEGER NOT NULL, revenue INTEGER /* this, spent, assets and debts: null when the charity left the box empty */,
-  federal INTEGER, provincial INTEGER, municipal INTEGER /* null: it gave one figure for all governments */, government INTEGER NOT NULL,
+  federal INTEGER, provincial INTEGER, municipal INTEGER /* null: it gave one figure for all governments */, government INTEGER /* null: it said yes to such money and gave no amount */,
   charities INTEGER NOT NULL, receipted INTEGER NOT NULL, spent INTEGER, programs INTEGER NOT NULL, management INTEGER NOT NULL,
-  fundraising INTEGER NOT NULL, gifts INTEGER NOT NULL, pay INTEGER NOT NULL, assets INTEGER, debts INTEGER,
+  fundraising INTEGER NOT NULL, gifts INTEGER NOT NULL, grants INTEGER NOT NULL /* to groups that aren't registered charities */, other_spending INTEGER NOT NULL, pay INTEGER NOT NULL, assets INTEGER, debts INTEGER,
   in_thousands INTEGER NOT NULL /* 1: a thousand times smaller than its other years, so it looks as if it was written in thousands of dollars */,
+  too_high TEXT /* "revenue" or "assets": far above its other years, and nothing else in the return bears it out */,
   PRIMARY KEY (bn, ended)) WITHOUT ROWID;
 CREATE TABLE gift (
   from_bn TEXT NOT NULL, to_bn TEXT, to_name TEXT /* as typed, when the number is missing or isn't a charity's */, year INTEGER NOT NULL,
   cents INTEGER NOT NULL, goods INTEGER NOT NULL, related INTEGER NOT NULL, by_name INTEGER NOT NULL /* 1: the number was missing or wrong, and only one charity has the name */,
+  named_bn TEXT /* the charity the form names, when it gives to_bn's number beside it */,
+  paid_out INTEGER /* the most the giver's own return says it paid out, when this gift is over one and a half times that. Left out of totals */,
+  own_number INTEGER NOT NULL /* 1: the form gives the giver's own number, so it doesn't say who */,
   no_name TEXT /* why nobody is named: "list" (sent apart), "nobody" (the form doesn't say) or "person" (it may be a person's) */);
 CREATE TABLE listed (
   list TEXT NOT NULL /* the source's id */, entry INTEGER NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
-  main TEXT NOT NULL /* the name it is listed under, when this row is one of its others */) /* never joined to org: a name isn't proof */;
+  main TEXT NOT NULL /* the name it is listed under, when this row is one of its others */,
+  whole TEXT NOT NULL /* what the regulation prints, when name is one half of "A and B" */) /* never joined to org: a name isn't proof */;
 CREATE TABLE mla (riding TEXT PRIMARY KEY, name TEXT NOT NULL, title TEXT, party TEXT, email TEXT, phone TEXT);
 CREATE TABLE role (
   id INTEGER PRIMARY KEY, person TEXT NOT NULL, source TEXT NOT NULL, given TEXT NOT NULL, surname TEXT NOT NULL, office TEXT NOT NULL, body TEXT NOT NULL, place TEXT,
@@ -87,6 +93,7 @@ CREATE INDEX charity_org ON charity(org_id);
 CREATE INDEX listed_key ON listed(key);
 CREATE INDEX gift_from ON gift(from_bn);
 CREATE INDEX gift_to ON gift(to_bn);
+CREATE INDEX gift_named ON gift(named_bn);
 CREATE INDEX maybe_a ON maybe_same(a); CREATE INDEX maybe_b ON maybe_same(b);
 `;
 

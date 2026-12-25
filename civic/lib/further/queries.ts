@@ -7,7 +7,7 @@ import { placesFor } from "./places.ts";
 export interface SameName {
   list: string;
   page: string;
-  /** The name as the regulation writes it. */
+  /** What the regulation prints. */
   name: string;
   /** What the body is listed under, when `name` is one of its other names. */
   listedAs: string | null;
@@ -27,10 +27,19 @@ export function sameNameOnLists(name: string) {
   if (!db || !key) return null;
   const read = db.prepare("SELECT COUNT(DISTINCT list) lists, COUNT(DISTINCT list || ' ' || entry) organisations, COALESCE(SUM(name = ''), 0) otherNamesLeftOut FROM listed").get() as { lists: number; organisations: number; otherNamesLeftOut: number };
   const here = new Set((db.prepare("SELECT DISTINCT list FROM listed").all() as { list: string }[]).map((r) => r.list));
-  const rows = db.prepare("SELECT list, name, main FROM listed WHERE key = ? AND name <> '' ORDER BY list, entry").all(key) as { list: string; name: string; main: string }[];
+  // "VTB Bank (Belarus)" is printed "VTB Bank (Belarus) JSC", so a name is also looked up with its brackets opened.
+  const asked = [name, name.replace(/[()]/g, " ")];
+  const rows = db.prepare("SELECT list, entry, name, main, whole FROM listed WHERE key IN (?, ?) AND name <> '' ORDER BY list, entry, rowid").all(key, listKey(asked[1]) || key) as { list: string; entry: number; name: string; main: string; whole: string }[];
+  const agrees = (listed: string) => (["same", "ending"] as const).find((how) => asked.some((a) => sameListName(a, listed) === how));
   const about = new Map(LIST_SOURCES.map((s) => [s.id, s]));
+  // One line for each entry, by whichever of its names comes closest.
+  const best = new Map<string, { how: "same" | "ending"; row: (typeof rows)[number] }>();
+  for (const row of rows) {
+    const [id, how] = [`${row.list} ${row.entry}`, agrees(row.name)];
+    if (how && (how === "same" || !best.has(id)) && best.get(id)?.how !== "same") best.set(id, { how, row });
+  }
   const like = (how: "same" | "ending"): SameName[] =>
-    rows.filter((r) => sameListName(name, r.name) === how).map((r) => ({ list: about.get(r.list)?.title ?? r.list, page: about.get(r.list)?.page ?? "", name: r.name, listedAs: r.main === r.name ? null : r.main }));
+    [...best.values()].filter((b) => b.how === how).map(({ row: r }) => ({ list: about.get(r.list)?.title ?? r.list, page: about.get(r.list)?.page ?? "", name: r.whole, listedAs: r.whole === r.main ? null : r.main }));
   return {
     read: { ...read },
     /** Lists whose file isn't on this computer, so nothing was checked against them. */

@@ -129,7 +129,7 @@ export default function ReportPage() {
       </section>
 
       <p className="max-w-3xl">
-        Have a question about spending, not evidence of a crime? <Link href="/questions">Start with the records</Link>. Someone using your name? <Link href="/check-yourself#identity">Stop it here</Link>.
+        Have a question about spending, not evidence of a crime? <Link href="/questions">Start with the records</Link>. Someone using your name? <a href="/check-yourself#identity">Stop it here</a>.
       </p>
     </div>
   );

@@ -9,7 +9,7 @@ export function RecordsNote({ children }: { children?: React.ReactNode }) {
   return (
     <p role="note" data-testid="records-note" className="mb-6 rounded border border-doc bg-doc-bg px-4 py-2 text-sm">
       <strong className="text-doc">Real government records</strong>
-      {day && <>, as downloaded on {formatDate(day)}</>}. {children ?? "Totals cover only what each file covers, and private people are never named."}{" "}
+      {day && <>, as downloaded on {formatDate(day)}</>}. {children ?? "Totals cover only what each file covers. We try to leave private people out, but some names get through, and a firm can carry its owner’s name."}{" "}
       <Link href="/data">Sources and limits</Link>
     </p>
   );

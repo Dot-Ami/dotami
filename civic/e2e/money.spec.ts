@@ -218,6 +218,15 @@ test("the API labels real records, sends the ordinary reasons with a question, a
   expect((await (await request.get("/api/v0/say")).json()).data.find((r: { id: string }) => r.id === "recall").availability.state).toBe("closed");
 });
 
+test("a word written twice in an address is read once", async ({ page }) => {
+  for (const url of ["/money/search?q=invented&q=other", "/money/ministry?name=Testing&name=Other&year=x&year=y", "/further?org=a&org=b&charity=c&charity=d"]) {
+    const answer = await page.goto(url);
+    expect(answer!.status(), url).toBeLessThan(500);
+  }
+  await page.goto("/money/search?q=invented&q=other");
+  await expect(page.getByRole("textbox")).toHaveValue("invented");
+});
+
 test("check yourself: help comes first, and a letter you type is gone when you leave", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Check yourself" }).first().click();
@@ -225,7 +234,8 @@ test("check yourself: help comes first, and a letter you type is gone when you l
   await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText("Is someone following, watching or threatening you?");
   // a fold opens when a link points into it
   await expect(page.getByRole("link", { name: "Your free credit reports", exact: true })).toBeHidden();
-  await page.goto("/check-yourself#identity");
+  await page.goto("/report");
+  await page.getByRole("link", { name: "Stop it here" }).click();
   await expect(page.getByRole("link", { name: "Your free credit reports", exact: true })).toBeVisible();
   await page.getByText("Letter 2: tell me what you hold about me").click();
   const letter = page.getByRole("textbox");

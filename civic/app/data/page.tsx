@@ -47,7 +47,7 @@ export default function DataPage() {
           {q.registers.nonprofits > 0 && <li>{n(q.registers.nonprofits)} non-profits on Alberta&rsquo;s own list, {n(q.registers.nonprofitsMatched)} of them with the same name as an organisation in the payment records</li>}
           {q.registers.charities.returns > 0 && (
             <li>
-              {n(q.registers.charities.returns)} yearly returns from {n(q.registers.charities.alberta + q.registers.charities.matchedElsewhere)} charities, {q.registers.charities.from} to {q.registers.charities.to}, and {n(q.registers.charities.gifts)} gifts with one of them at either end
+              {n(q.registers.charities.returns)} yearly returns from {n(q.registers.charities.filed)} charities, {q.registers.charities.from} to {q.registers.charities.to}, and {n(q.registers.charities.gifts)} gifts with one of them at either end
             </li>
           )}
           {q.rows.unreadable > 0 && <li>{n(q.rows.unreadable)} lines had no readable amount, year or date and were left out</li>}

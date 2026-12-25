@@ -6,22 +6,24 @@ import { Bars } from "@/components/bars";
 import { OpinionBox } from "@/components/opinion-box";
 import { Caution } from "@/components/caution";
 import { NotBuilt, RecordsNote } from "@/components/records-note";
+import { type Asked, first } from "@/lib/asked";
 import { issuesFor } from "@/lib/money/known-issues";
 import { grantParts, isBuilt, programs, topRecipients, yearLabel, years } from "@/lib/money/queries";
 import { dollars } from "@/lib/money/rules";
 import { mlaLetter } from "@/lib/say/letters";
 
-type Search = Promise<{ name?: string; year?: string }>;
+type Search = Promise<Asked>;
 
 export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
-  return { title: (await searchParams).name ?? "Ministry" };
+  return { title: first((await searchParams).name) ?? "Ministry" };
 }
 
 const NOTE = { organisations: "", unnamed: " (nobody named)", people: " (people, not named)", unsure: " (names we couldn't place)", small: " (small payments)" };
 
 export default async function MinistryPage({ searchParams }: { searchParams: Search }) {
   if (!isBuilt()) return <NotBuilt />;
-  const { name = "", year: asked } = await searchParams;
+  const params = await searchParams;
+  const [name = "", asked] = [first(params.name), first(params.year)];
   const year = years().includes(Number(asked)) ? Number(asked) : years()[1];
   const { list, others } = programs(name, year);
   if (list.length === 0) notFound();

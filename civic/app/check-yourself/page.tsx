@@ -18,7 +18,7 @@ export default function CheckYourselfPage() {
         <h1 className="text-2xl font-semibold">Check yourself</h1>
         <p className="mt-2">See what others can find about you online, take down what you can, and make companies tell you what they hold.</p>
         <p className="mt-2 text-sm text-muted">
-          This page asks you nothing and keeps nothing. Everything on it is a link you open or a letter you send. We opened {opened} of its {all} links on {formatDate(CHECKED_ON)} and saw the rest only in search results, so read each page before you rely on it.
+          This page asks you nothing and keeps nothing. Everything on it is a link you open or a letter you send. We opened {opened} of the {all} links in the steps below on {formatDate(CHECKED_ON)} and saw the rest only in search results, so read each page before you rely on it. Some details come from the laws themselves, read in a law database, so you may not find them on the linked page.
         </p>
       </header>
 
@@ -52,6 +52,11 @@ export default function CheckYourselfPage() {
           <a href={THEFT.url}>{THEFT.title}</a>
         </h2>
         <p className="mt-1">{THEFT.does}</p>
+        <p className="mt-1">
+          {THEFT.act.before}
+          <a href={THEFT.act.to}>{THEFT.act.link}</a>
+          {THEFT.act.after}
+        </p>
         <p className="mt-1">{THEFT.careful}</p>
         <div className="mt-2">
           <Cites items={THEFT.sources} />
@@ -83,7 +88,7 @@ export default function CheckYourselfPage() {
                     ))}
                   </ol>
                   <p className="mt-2">
-                    A photo can also give away where and when it was taken. <Link href="/evidence">Check one of yours</Link>: it&rsquo;s read in your browser and never uploaded.
+                    A photo can also give away where and when it was taken. <Link href="/evidence">Check one of yours</Link>: it&rsquo;s never uploaded, but a copy stays in this browser until you remove it, so don&rsquo;t do this on a shared computer.
                   </p>
                 </div>
               )}
@@ -126,7 +131,7 @@ export default function CheckYourselfPage() {
       <section className="rounded border border-line bg-card p-4">
         <h2 className="text-lg font-semibold">This page is for you, not for looking someone up</h2>
         <p className="mt-1">
-          We leave out tools that search for anyone by face, username, email or phone number, because they work the same on someone hiding from an abuser. Know about a crime? <Link href="/report">Take it to people who can act on it</Link>.
+          We leave out tools made for looking other people up, by face, username, email or phone number, because they work the same on someone hiding from an abuser. A few sites here can be used that way too. We link to them because they also let you check or hide your own details. Know about a crime? <Link href="/report">Take it to people who can act on it</Link>.
         </p>
       </section>
     </div>
@@ -149,7 +154,7 @@ function Steps({ steps }: { steps: Step[] }) {
   );
 }
 
-/** The id sits inside the fold, so a link to it opens the fold. */
+/** The id sits inside the fold, so the browser opens the fold when it jumps there. An in-app Link doesn't: use a plain one. */
 function Fold({ id, title, open, children }: { id: string; title: string; open?: boolean; children: React.ReactNode }) {
   return (
     <details open={open} className="rounded border border-line bg-card px-4 py-3">

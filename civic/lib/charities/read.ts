@@ -14,7 +14,8 @@ export interface Return {
   federal: number | null;
   provincial: number | null;
   municipal: number | null;
-  government: number;
+  /** Null when it ticked "yes" to money from governments and then gave no amount. */
+  government: number | null;
   charities: number;
   receipted: number;
   spent: number | null;
@@ -22,6 +23,10 @@ export interface Return {
   management: number;
   fundraising: number;
   gifts: number;
+  /** To groups that aren't registered charities. On the form since 2022. */
+  grants: number;
+  /** What the form itself calls other spending. */
+  otherSpending: number;
   pay: number;
   assets: number | null;
   debts: number | null;
@@ -60,7 +65,7 @@ const need = (row: Row, file: string, ...columns: string[]) => {
 };
 
 export function readReturn(row: Row): Return | null {
-  need(row, "charity money", "BN", "FPE", "4700", "4540", "4550", "4560", "4570", "4510", "4500", "5100", "5050");
+  need(row, "charity money", "BN", "FPE", "4700", "4540", "4550", "4560", "4565", "4570", "4510", "4500", "5100", "5050", "5045", "5040");
   const bn = charityNumber(row.BN);
   const ended = /^\d{4}-\d\d-\d\d/.exec(row.FPE)?.[0];
   if (!bn || !ended) return null;
@@ -69,16 +74,17 @@ export function readReturn(row: Row): Return | null {
   const [federal, provincial, municipal] = [at("4540"), at("4550"), at("4560")];
   // The short form ("Section D") has one line for all governments together: 4570. The long one splits it in three.
   const together = at("4570");
-  const split = federal !== 0 || provincial !== 0 || municipal !== 0 || together === 0;
+  const noAmount = (row["4565"] ?? "").trim() === "Y" && ["4540", "4550", "4560", "4570"].every((line) => (row[line] ?? "").trim() === "");
+  const split = !noAmount && (federal !== 0 || provincial !== 0 || municipal !== 0 || together === 0);
   return {
     bn, ended,
     revenue: total("4700"),
     federal: split ? federal : null,
     provincial: split ? provincial : null,
     municipal: split ? municipal : null,
-    government: split ? federal + provincial + municipal : together,
+    government: noAmount ? null : split ? federal + provincial + municipal : together,
     charities: at("4510"), receipted: at("4500"),
-    spent: total("5100"), programs: at("5000"), management: at("5010"), fundraising: at("5020"), gifts: at("5050"), pay: at("4880"),
+    spent: total("5100"), programs: at("5000"), management: at("5010"), fundraising: at("5020"), gifts: at("5050"), grants: at("5045"), otherSpending: at("5040"), pay: at("4880"),
     assets: total("4200"), debts: total("4350"),
   };
 }
@@ -115,9 +121,12 @@ export interface Gift {
   toProvince: string;
   /** The form gives no name here because the list was sent apart, so this is many gifts added up. */
   sentApart: boolean;
+  /** The last day of the giver's own year, which says which of its returns this is from. */
+  ended: string;
   year: number;
+  /** 0 when the form names who got it and gives no amount. */
   cents: number;
-  /** The part given as goods, not money. */
+  /** The part given as goods, not money. All of it, when the form fills in only the goods. */
   goods: number;
   /** The giver said the two are related, such as a hospital and its foundation. */
   related: boolean;
@@ -140,8 +149,9 @@ export function readGift(row: Row): Gift | null {
   const year = Number(/^\d{4}/.exec(row.FPE)?.[0]);
   if (!from || !year) return null;
   const typed = tidy(row["Donee Name"]);
+  const [total, goods] = [dollarsIn(row["Total Gifts"]), dollarsIn(row["Gifts in Kind"])];
   const sentApart = SENT_APART.test(typed);
-  return { from, to: charityNumber(row["Donee BN"]), toName: sentApart || NOBODY.test(typed) ? "" : typed, toProvince: provinceCode(row.Province ?? ""), sentApart, year, cents: dollarsIn(row["Total Gifts"]), goods: dollarsIn(row["Gifts in Kind"]), related: row.Associated.trim() === "Y" };
+  return { from, to: charityNumber(row["Donee BN"]), toName: sentApart || NOBODY.test(typed) ? "" : typed, toProvince: provinceCode(row.Province ?? ""), sentApart, ended: row.FPE.slice(0, 10), year, cents: total || goods, goods, related: row.Associated.trim() === "Y" };
 }
 
 /** Sites many bodies share. Their age and old copies say nothing about one charity. */
