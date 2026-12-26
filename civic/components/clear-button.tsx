@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { clearItems } from "@/lib/evidence/store";
+import { clearEverything } from "@/lib/evidence/store";
 import { clearAll } from "@/lib/local-store";
 
-/** Wipes the opinions, letters, notes, photos, videos and riding this browser kept, for anyone on a shared computer. */
+/** Wipes the opinions, letters, notes, cases, photos, videos and riding this browser kept, for anyone on a shared computer. */
 export function ClearButton() {
   const [step, setStep] = useState<"idle" | "sure" | "done" | "failed">("idle");
   // Another tab still holds what it read before, and would write it back at the next keystroke. So every tab starts afresh.
@@ -25,14 +25,14 @@ export function ClearButton() {
       )}
       {step === "sure" && (
         <span className="flex flex-wrap gap-x-4 gap-y-1">
-          Your riding, opinions, letters, case notes, photos and videos will be gone from this browser for good.
+          Your riding, opinions, letters, cases, notes, photos and videos will be gone from this browser for good.
           <button
             type="button"
             className="font-semibold underline"
             onClick={async () => {
               clearAll();
               try {
-                await clearItems();
+                await clearEverything();
               } catch {
                 return setStep("failed");
               } finally {
@@ -50,7 +50,7 @@ export function ClearButton() {
         </span>
       )}
       <span role="status">{step === "done" && "Cleared."}
-        {step === "failed" && "The photos and videos couldn't be cleared. Clear this site's data in your browser's own settings."}</span>
+        {step === "failed" && "The cases, photos and videos couldn't be cleared. Clear this site's data in your browser's own settings."}</span>
     </p>
   );
 }

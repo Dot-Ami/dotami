@@ -54,7 +54,7 @@ describe("the records server", () => {
   it("only reads, says so, and takes nothing it doesn't know", async () => {
     const { client, call, close } = await connect(recordsServer);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["search_organisations", "get_organisation", "search_charities", "get_charity", "check_official_lists", "where_to_look", "get_supplier_payments", "list_questions", "get_question", "find_public_office", "who_was_minister", "list_sources"]);
+    expect(tools.map((t) => t.name)).toEqual(["search_organisations", "get_organisation", "compare_organisations", "search_charities", "get_charity", "check_official_lists", "where_to_look", "get_supplier_payments", "list_questions", "get_question", "find_public_office", "who_was_minister", "list_sources"]);
     for (const t of tools) {
       expect(t.annotations, t.name).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
       expect(t.inputSchema.additionalProperties, t.name).toBe(false);
@@ -166,7 +166,7 @@ describe("the records server", () => {
     const client = new Client({ name: "test", version: "0" });
     await server.connect(a);
     await client.connect(b);
-    expect((await client.listTools()).tools).toHaveLength(12);
+    expect((await client.listTools()).tools).toHaveLength(13);
     expect((await client.getPrompt({ name: "follow_the_money", arguments: { about: "Town of Nowhere" } })).messages[0].content).toMatchObject({ type: "text" });
     await client.close();
     await server.close();

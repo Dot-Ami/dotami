@@ -26,6 +26,11 @@
   /* Chart bars: one hue for size, a second for the one bar being pointed at. */
   --color-bar: #0b5cad;
   --color-bar-strong: #a4370c;
+  /* Who, what and where on a case map. Checked for colour blindness, and each has its own shape and word. */
+  --color-event: #1a80e0;
+  --color-person: #7a2097;
+  --color-organisation: #a84a10;
+  --color-place: #1fa06f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -49,6 +54,10 @@
     --color-demo-bg: #2e1834;
     --color-bar: #4f9bea;
     --color-bar-strong: #e0703f;
+    --color-event: #6a8efb;
+    --color-person: #a52fd6;
+    --color-organisation: #e0681c;
+    --color-place: #24a89d;
   }
 }
 
@@ -105,6 +114,10 @@ a:hover {
 @media print {
   .no-print {
     display: none !important;
+  }
+  /* A file for police is printed by itself, without this site's own top and bottom. */
+  body:has(.print-alone) > :is(header, footer) {
+    display: none;
   }
 }
 

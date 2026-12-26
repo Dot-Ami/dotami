@@ -4,6 +4,7 @@ import * as z from "zod/v4";
 import { charity, charityToShare, searchCharities } from "../lib/charities/queries.ts";
 import { ABOUT_RETURNS, HOW_MANY, SAID_SO } from "../lib/charities/words.ts";
 import { lookFurther, sameNameOnLists } from "../lib/further/queries.ts";
+import { MOST_COMPARED, between } from "../lib/money/between.ts";
 import { aboutBodies } from "../lib/money/corporations.ts";
 import type { RuleId } from "../lib/money/leads.ts";
 import { EVERY_DEPARTMENT } from "../lib/money/leads.ts";
@@ -65,6 +66,16 @@ export function recordsServer(): McpServer {
         const { person_named: _, maybe_person: __, id: ___, ...shown } = found;
         return { ...shown, spellings: shown.spellings.slice(0, 20), contracts: shown.contracts.slice(0, 30), grants: shown.grants.slice(0, 20), federal: shown.federal.slice(0, 20), ...(shown.corporations.length > 0 ? { aboutCorporations: aboutBodies(shown.corporations) } : {}), aboutQuestions: "leads are questions. An empty list doesn't mean there are none: one about a small firm that may be a single person's own is listed without its name, in list_questions." };
       }),
+  );
+  server.registerTool(
+    "compare_organisations",
+    {
+      title: "What two or more organisations share in the records",
+      description: `For every pair among 2 to ${MOST_COMPARED} organisations: gifts one gave the other, a federal register line they share, contracts without competition that started the same day, small grant programs they share, and a department that paid both. "others" is how many more organisations share the same thing: the more there are, the less it says. "but" is the ordinary reason, and always goes with it. An empty list means nothing in these files, not that there is no tie.`,
+      inputSchema: z.object({ slugs: z.array(short("A slug from search_organisations")).min(2).max(MOST_COMPARED) }).strict(),
+      annotations: readOnly,
+    },
+    ({ slugs }) => needsData(() => between(slugs)),
   );
   server.registerTool(
     "search_charities",

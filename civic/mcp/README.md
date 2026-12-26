@@ -50,6 +50,7 @@ you type to Claude does. The app itself has no Claude in it.
 | On this computer | |
 | --- | --- |
 | `search_organisations`, `get_organisation` | Find one, then everything on record: grants, payments, contracts, spellings joined, open questions |
+| `compare_organisations` | What two to six organisations share: gifts, a federal register line, contracts that started the same day, small grant programs, a department. Each says how many others share it |
 | `search_charities`, `get_charity` | What a charity reported each year, and who it gave to and got from |
 | `check_official_lists` | Whether an organisation's name is on Canada's sanctions or terrorist lists. A shared name isn't shown to be the same body |
 | `where_to_look` | Links a person opens: registers, courts, barred suppliers, lobbying and more, each with its limits |

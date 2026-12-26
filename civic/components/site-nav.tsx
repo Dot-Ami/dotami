@@ -7,6 +7,7 @@ const LINKS = [
   { href: "/money", label: "Follow the money", also: ["/org", "/charities", "/charity"] },
   { href: "/questions", label: "Questions" },
   { href: "/offices", label: "Who held office" },
+  { href: "/case", label: "Your cases" },
   { href: "/evidence", label: "Photos and videos" },
   { href: "/say", label: "Have your say" },
   { href: "/report", label: "Report wrongdoing" },

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { build } from "../pipeline/build.ts";
 import { charity, charityIncome, searchCharities, topGifts } from "../lib/charities/queries.ts";
+import { MOST_COMPARED, between } from "../lib/money/between.ts";
 import * as q from "../lib/money/queries.ts";
 import { EXAMPLES, PERSON_FIRM, TESTING, writeInventedRecords } from "./helpers/invented-records.ts";
 
@@ -137,5 +138,33 @@ describe("charities", () => {
     expect(income).toMatchObject({ noTotal: 1, revenue: 1_040_000_00 });
     const { federal, provincial, municipal, unsplit, receipted, charities, other } = income;
     expect(federal + provincial + municipal + unsplit + receipted + charities + other).toBe(income.revenue);
+  });
+});
+
+describe("two organisations side by side", () => {
+  const shared = (a: string, b: string) => between([a, b])![0].shared;
+  it("says what they share, how many others share it, and the ordinary reason", () => {
+    const found = shared("pretend-pumps", "singular-widgets");
+    expect(found.map((s) => [s.kind, s.others])).toEqual([["same-day", 1], ["same-day", 8]]);
+    for (const s of found) expect(s.but.length, s.text).toBeGreaterThan(20);
+  });
+  it("counts a gift only when our own checks trust the line", () => {
+    const db = new DatabaseSync(path.join(work, "a.db"));
+    const { id } = db.prepare("SELECT id FROM org WHERE slug = 'pretend-pumps'").get() as { id: number };
+    db.prepare("UPDATE charity SET org_id = ? WHERE bn = '000000002RR0001'").run(id);
+    const gifts = shared("invented-learning-society", "pretend-pumps").filter((s) => s.kind === "gift");
+    // The $8.8 million line is ten times what its giver's own return paid out, so it is not here.
+    expect(gifts.map((g) => [g.from, g.to, g.text.match(/\$[\d,]+/)![0]])).toEqual([["invented-learning-society", "pretend-pumps", "$1,000"], ["pretend-pumps", "invented-learning-society", "$300,000"]]);
+    expect(gifts[1].text).toContain("associated with");
+    db.prepare("UPDATE charity SET org_id = NULL WHERE bn = '000000002RR0001'").run();
+    db.close();
+  });
+  it("compares every pair once, skips what isn't on record, and stops at a readable number", () => {
+    expect(between(["pretend-pumps", "no-such-thing", "pretend-pumps"])).toEqual([]);
+    expect(between(["pretend-pumps", "singular-widgets", "fabricated-software"])).toHaveLength(3);
+    expect(between(q.searchOrganisations("example", 20).map((o) => o.slug))!.length).toBeLessThanOrEqual((MOST_COMPARED * (MOST_COMPARED - 1)) / 2);
+  });
+  it("gives no word on whether a name may be a person's", () => {
+    expect(JSON.stringify(between(q.searchOrganisations("day home", 5).map((o) => o.slug).concat("pretend-pumps")))).not.toMatch(/person_named|maybe_person/);
   });
 });

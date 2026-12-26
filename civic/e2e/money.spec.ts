@@ -20,7 +20,7 @@ test("every screen opens cleanly, fits a phone, and carries the right label", as
   const question = (await page.locator("main li a").first().getAttribute("href"))!;
   for (const width of [1100, 360]) {
     await page.setViewportSize({ width, height: 800 });
-    for (const path of ["/", "/money", "/money/ministry?name=Examples+and+Samples&year=2025", "/money/paid", "/money/paid?year=2025&department=Testing", "/money/search?q=invented", "/charities", "/charities?year=2023&public=1", "/charity/000000001RR0001", "/charity/000000005RR0001", "/further", "/further?org=fabricated-software", "/further?charity=000000001RR0001", "/org/fabricated-software", "/questions", question, "/evidence", "/say", "/report", "/check-yourself", "/learn", "/data", "/method"]) {
+    for (const path of ["/", "/money", "/money/ministry?name=Examples+and+Samples&year=2025", "/money/paid", "/money/paid?year=2025&department=Testing", "/money/search?q=invented", "/charities", "/charities?year=2023&public=1", "/charity/000000001RR0001", "/charity/000000005RR0001", "/further", "/further?org=fabricated-software", "/further?charity=000000001RR0001", "/org/fabricated-software", "/questions", question, "/evidence", "/case", "/say", "/report", "/check-yourself", "/learn", "/data", "/method"]) {
       const answer = await page.goto(path);
       expect(answer!.status(), path).toBe(200);
       await expect(page.locator("h1"), path).toHaveCount(1);
