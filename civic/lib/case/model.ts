@@ -104,6 +104,8 @@ export interface Job {
   text: string;
   state: JobState;
   answer: string;
+  /** The cards it names, when the app wrote it. If one is kept out of the file for police, so is this. */
+  about?: string[];
   made: string;
 }
 
@@ -132,14 +134,18 @@ export interface CaseDoc {
 }
 
 /** Far past what one person can follow, and small enough to draw. */
-export const MOST = { cards: 400, ties: 1500, ideas: 8, jobs: 300 };
+export const MOST = { cards: 400, ties: 1500, ideas: 8, jobs: 300, names: 40 };
+
+/** How many changes the last backup doesn't have. */
+export const sinceBackup = (doc: CaseDoc) => Math.max(0, doc.rev - (doc.backedUp?.rev ?? 0));
 
 export const newCase = (id: string, title: string, asking: string, now: string): CaseDoc => ({
   version: 1, id, title: title.trim() || "My case", asking: asking.trim(), made: now, changed: now, rev: 0, backedUp: null, cards: {}, ties: {}, ideas: {}, jobs: {}, passed: {}, out: {}, spots: {},
 });
 
+/** A card that doesn't say how it is known is a guess, never something seen. */
 export const newCard = (id: string, kind: Kind, now: string, given: Partial<Card> = {}): Card => ({
-  id, kind, title: "", text: "", also: [], day: "", time: "", until: "", roughly: false, where: "", basis: "saw", source: "", link: "", role: "", sure: "", records: null, made: now, changed: now, ...given,
+  id, kind, title: "", text: "", also: [], day: "", time: "", until: "", roughly: false, where: "", basis: "guess", source: "", link: "", role: "", sure: "", records: null, made: now, changed: now, ...given,
 });
 
 export const newTie = (id: string, from: string, to: string, how: string, basis: Basis, now: string, given: Partial<Tie> = {}): Tie => ({ id, from, to, how, basis, proof: [], note: "", made: now, changed: now, ...given });
@@ -162,10 +168,10 @@ export function withoutCard(doc: CaseDoc, id: string): CaseDoc {
 
 // --- History ---------------------------------------------------------------------------------------
 
-/** The parts of a case that history follows. Where a card sits on the map isn't one: nobody wants to undo a drag. */
+/** The parts of a case that history follows. Where one card sits on the map isn't followed: nobody wants to undo a drag. */
 const FOLLOWED = ["cards", "ties", "ideas", "jobs", "passed", "out"] as const;
 type Part = (typeof FOLLOWED)[number];
-export type Patch = { part: Part; id: string; before: unknown; after: unknown } | { part: "about"; id: "title" | "asking"; before: string; after: string };
+export type Patch = { part: Part; id: string; before: unknown; after: unknown } | { part: "about"; id: "title" | "asking"; before: string; after: string } | { part: "spots"; id: "all"; before: CaseDoc["spots"]; after: null };
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
@@ -178,6 +184,8 @@ export function changes(before: CaseDoc, after: CaseDoc): Patch[] {
     if (was === is) continue;
     for (const id of new Set([...Object.keys(was), ...Object.keys(is)])) if (!same(was[id], is[id])) found.push({ part, id, before: was[id] ?? null, after: is[id] ?? null });
   }
+  // A map cleared to be drawn afresh is one thing to take back: someone may have spent an hour on it.
+  if (Object.keys(before.spots).length > 0 && Object.keys(after.spots).length === 0) found.push({ part: "spots", id: "all", before: before.spots, after: null });
   return found;
 }
 
@@ -188,6 +196,10 @@ export function takeBack(doc: CaseDoc, patches: Patch[]): CaseDoc | null {
     if (p.part === "about") {
       if (next[p.id] !== p.after) return null;
       next[p.id] = p.before;
+      continue;
+    }
+    if (p.part === "spots") {
+      next.spots = { ...next.spots, ...p.before }; // Cards made since keep the place they were given.
       continue;
     }
     const all = { ...(next[p.part] as Record<string, unknown>) };
@@ -211,10 +223,12 @@ export const isId = (v: unknown): v is string => typeof v === "string" && ID.tes
 export const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
 export const isTime = (v: unknown): v is string => typeof v === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
 const moment = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : "1970-01-01T00:00:00.000Z");
-/** A web address a person can press, or a page of this site. Never "javascript:". */
-export const safeLink = (v: unknown): string => (typeof v === "string" && (/^https?:\/\/[^\s"'<>]+$/i.test(v) || /^\/(?!\/)[^\s"'<>\\]*$/.test(v)) ? v.slice(0, 1000) : "");
+export const LONGEST = { title: 120, text: 6000, where: 200, source: 300, how: 80, note: 600, sure: 400, asking: 500, link: 2000, job: 1000, idea: 300 };
 
-export const LONGEST = { title: 120, text: 6000, where: 200, source: 300, how: 80, note: 600, sure: 400, asking: 500 };
+/** A web address a person can press, or a page of this site. Never "javascript:". One that is too long is refused, because half an address goes nowhere. */
+export const safeLink = (v: unknown): string => (typeof v === "string" && v.length <= LONGEST.link && (/^https?:\/\/[^\s"'<>]+$/i.test(v) || /^\/(?!\/)[^\s"'<>\\]*$/.test(v)) ? v : "");
+/** An address as people write one, "www.example.ca/page", made whole. Empty when it isn't an address at all. */
+export const wholeLink = (typed: string): string => safeLink(typed.trim()) || (/^[\p{L}\d-]+(?:\.[\p{L}\d-]+)+(?:[:/?#]|$)/u.test(typed.trim()) ? safeLink(`https://${typed.trim()}`) : "");
 
 function entries<T>(v: unknown, most: number, read: (raw: Raw, id: string) => T | null): Record<string, T> {
   if (!isObject(v)) return {};
@@ -240,9 +254,9 @@ export function readCase(raw: unknown, files: ReadonlySet<string> = new Set()): 
   if (!isObject(raw) || raw.version !== 1 || !isId(raw.id)) return null;
   const cards = entries<Card>(raw.cards, MOST.cards, (c, id) => {
     const kind = oneOf<Kind>(c.kind, KINDS, "note");
-    const records = isObject(c.records) && typeof c.records.slug === "string" && /^[a-z0-9-]{1,200}$/.test(c.records.slug) && isDay(c.records.read) ? { slug: c.records.slug, read: c.records.read, facts: (Array.isArray(c.records.facts) ? c.records.facts : []).slice(0, 20).map((f) => text(f, 400)).filter(Boolean) } : null;
+    const records = isObject(c.records) && typeof c.records.slug === "string" && /^[a-z0-9-]{1,200}$/.test(c.records.slug) && isDay(c.records.read) ? { slug: c.records.slug, read: c.records.read, facts: (Array.isArray(c.records.facts) ? c.records.facts : []).slice(0, 20).map((f) => text(f, 1000)).filter(Boolean) } : null;
     return {
-      id, kind: kind === "file" ? "note" : kind, title: text(c.title, LONGEST.title), text: text(c.text, LONGEST.text), also: (Array.isArray(c.also) ? c.also : []).slice(0, 12).map((a) => text(a, LONGEST.title)).filter(Boolean),
+      id, kind: kind === "file" ? "note" : kind, title: text(c.title, LONGEST.title), text: text(c.text, LONGEST.text), also: (Array.isArray(c.also) ? c.also : []).slice(0, MOST.names).map((a) => text(a, LONGEST.title)).filter(Boolean),
       day: isDay(c.day) ? c.day : "", time: isTime(c.time) ? c.time : "", until: isDay(c.until) ? c.until : "", roughly: c.roughly === true, where: text(c.where, LONGEST.where), basis: oneOf<Basis>(c.basis, BASES, "guess"),
       source: text(c.source, LONGEST.source), link: safeLink(c.link), role: oneOf<Role>(c.role, ROLES, ""), sure: text(c.sure, LONGEST.sure), records, made: moment(c.made), changed: moment(c.changed),
     };
@@ -253,8 +267,8 @@ export function readCase(raw: unknown, files: ReadonlySet<string> = new Set()): 
       ? { id, from: t.from, to: t.to, how: text(t.how, LONGEST.how) || "is joined to", basis: oneOf<Basis>(t.basis, BASES, "guess"), proof: (Array.isArray(t.proof) ? t.proof : []).filter(here).slice(0, 50), note: text(t.note, LONGEST.note), made: moment(t.made), changed: moment(t.changed) }
       : null,
   );
-  const ideas = entries<Idea>(raw.ideas, MOST.ideas, (i, id) => ({ id, text: text(i.text, 300), ordinary: i.ordinary === true, marks: Object.fromEntries(Object.entries(isObject(i.marks) ? i.marks : {}).filter(([k, m]) => here(k) && (m === "for" || m === "against"))) as Record<string, Mark>, made: moment(i.made) }));
-  const jobs = entries<Job>(raw.jobs, MOST.jobs, (j, id) => ({ id, text: text(j.text, 400), state: oneOf<JobState>(j.state, JOB_STATES, "todo"), answer: text(j.answer, 1000), made: moment(j.made) }));
+  const ideas = entries<Idea>(raw.ideas, MOST.ideas, (i, id) => ({ id, text: text(i.text, LONGEST.idea), ordinary: i.ordinary === true, marks: Object.fromEntries(Object.entries(isObject(i.marks) ? i.marks : {}).filter(([k, m]) => here(k) && (m === "for" || m === "against"))) as Record<string, Mark>, made: moment(i.made) }));
+  const jobs = entries<Job>(raw.jobs, MOST.jobs, (j, id) => ({ id, text: text(j.text, LONGEST.job), state: oneOf<JobState>(j.state, JOB_STATES, "todo"), answer: text(j.answer, 1000), ...(Array.isArray(j.about) ? { about: j.about.filter(here).slice(0, 50) } : {}), made: moment(j.made) }));
   const spots = entries(raw.spots, MOST.cards * 2, (s, id) => (here(id) && Number.isFinite(s.x) && Number.isFinite(s.y) ? { x: Math.max(0, Math.min(20_000, Number(s.x))), y: Math.max(0, Math.min(20_000, Number(s.y))) } : null));
   const out = Object.fromEntries(Object.keys(ticks(raw.out, MOST.cards * 2)).filter(here).map((k) => [k, true as const]));
   const backedUp = isObject(raw.backedUp) && Number.isInteger(raw.backedUp.rev) ? { at: moment(raw.backedUp.at), rev: Number(raw.backedUp.rev) } : null;
@@ -271,6 +285,7 @@ export function renamed(doc: CaseDoc, ids: ReadonlyMap<string, string>, caseId: 
     cards: keys(doc.cards, (c) => ({ ...c, id: to(c.id) })),
     ties: Object.fromEntries(Object.entries(doc.ties).map(([k, t]) => [k, { ...t, from: to(t.from), to: to(t.to), proof: t.proof.map(to) }])),
     ideas: Object.fromEntries(Object.entries(doc.ideas).map(([k, i]) => [k, { ...i, marks: keys(i.marks) }])),
+    jobs: Object.fromEntries(Object.entries(doc.jobs).map(([k, j]) => [k, j.about ? { ...j, about: j.about.map(to) } : j])),
     out: keys(doc.out),
     spots: keys(doc.spots),
     passed: Object.fromEntries(Object.keys(doc.passed).map((k) => [k.split("|").map(to).join("|"), true as const])),

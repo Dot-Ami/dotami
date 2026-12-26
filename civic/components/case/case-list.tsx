@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { BUTTON, FIELD, MAIN } from "@/components/case/kit";
 import { openBackup } from "@/lib/case/backup";
-import { LONGEST, type CaseDoc } from "@/lib/case/model";
+import { LONGEST, sinceBackup, type CaseDoc } from "@/lib/case/model";
 import { listCases, makeCase, putBack } from "@/lib/case/store";
 import { exampleCase } from "@/lib/case/words";
 import { formatDate } from "@/lib/dates";
@@ -16,7 +16,7 @@ const NO_ROOM = "This browser won’t keep a case. A private window, or a settin
 
 export function CaseList() {
   const router = useRouter();
-  const [cases, setCases] = useState<{ doc: CaseDoc; files: number }[] | null>(null);
+  const [cases, setCases] = useState<{ doc: CaseDoc; cards: number; ties: number }[] | null>(null);
   const [title, setTitle] = useState("");
   const [asking, setAsking] = useState("");
   const [busy, setBusy] = useState("");
@@ -65,15 +65,15 @@ export function CaseList() {
             Your cases
           </h2>
           <ul className="mt-2 grid gap-3 sm:grid-cols-2" data-testid="cases">
-            {cases.map(({ doc, files }) => {
-              const [cards, ties] = [Object.keys(doc.cards).length + files, Object.keys(doc.ties).length];
+            {cases.map(({ doc, cards, ties }) => {
+              const behind = sinceBackup(doc);
               return (
                 <li key={doc.id}>
                   <Link href={`/case/${doc.id}`} className="block h-full rounded border border-line bg-card p-3 text-ink no-underline hover:border-ink [overflow-wrap:anywhere]">
                     <span className="font-semibold underline underline-offset-2">{doc.title}</span>
                     <span className="mt-1 block text-sm text-muted">
                       {cards} card{cards === 1 ? "" : "s"}, {ties} link{ties === 1 ? "" : "s"}. Changed {formatDate(albertaDay(new Date(doc.changed)))}.{" "}
-                      {doc.backedUp ? (doc.backedUp.rev === doc.rev ? "Backed up." : "Changed since its last backup.") : "Never backed up."}
+                      {!doc.backedUp ? "No backup yet." : behind === 0 ? "Backed up." : `${behind} change${behind === 1 ? "" : "s"} since the last backup.`}
                     </span>
                   </Link>
                 </li>

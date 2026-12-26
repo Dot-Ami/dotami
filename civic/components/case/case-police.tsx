@@ -69,8 +69,21 @@ export function CasePolice({ desk, checks }: { desk: Desk; checks: Check[] }) {
             </button>
           </p>
         )}
+        {file.stillNamed.length > 0 && (
+          <div role="alert" className="max-w-3xl rounded border border-warn bg-warn-bg px-3 py-2 [overflow-wrap:anywhere]">
+            <p className="font-semibold">You left {file.stillNamed.length === 1 ? "a card" : "some cards"} out, but the name is still in your own words:</p>
+            <ul className="list-disc pl-5">
+              {file.stillNamed.map((s) => (
+                <li key={s.name}>
+                  “{s.name}”, or part of it, is under {s.under.join(" and ")}.
+                </li>
+              ))}
+            </ul>
+            <p>If they need to stay out, change those words first.</p>
+          </div>
+        )}
         <div className="flex flex-wrap gap-3">
-          <button type="button" className={MAIN} disabled={busy} onClick={() => void folder()}>
+          <button type="button" className={MAIN} aria-disabled={busy} onClick={() => void (busy || folder())}>
             Save the folder
           </button>
           <button type="button" className={BUTTON} onClick={() => window.print()}>

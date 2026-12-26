@@ -1,6 +1,7 @@
 import type { EvidenceItem } from "../evidence/store.ts";
 import type { Live } from "./cards.ts";
 import { BASES, isFirm, isSubject, weakest, type Basis, type Card, type CaseDoc, type Idea, type Tie } from "./model.ts";
+import { putsThere } from "./story.ts";
 
 /**
  * How well a case holds together. It weighs links, never people: which one everything hangs on, what
@@ -115,6 +116,8 @@ export interface Check {
   todo: string;
   card?: string;
   tie?: string;
+  /** Every card its words name. */
+  about: string[];
   /** 1 first. */
   order: number;
 }
@@ -128,20 +131,27 @@ export const tieWords = (t: Tie, by: Live["by"]) => `${named(by.get(t.from)!)} $
 export function toCheck(doc: CaseDoc, state: Live, items: EvidenceItem[]): Check[] {
   const { cards, by, ties } = state;
   const found: Check[] = [];
-  const add = (order: number, id: string, text: string, todo: string, at: Pick<Check, "card" | "tie"> = {}) => found.push({ id, text, todo, order, ...at });
+  const add = (order: number, id: string, text: string, todo: string, at: Partial<Pick<Check, "card" | "tie" | "about">> = {}) => {
+    const tie = at.tie && ties.find((t) => t.id === at.tie);
+    found.push({ id, text, todo, order, about: tie ? [tie.from, tie.to] : at.card ? [at.card] : [], ...at });
+  };
 
   const hanging = hinges(state).filter((h) => !isFirm(h.tie.basis));
   for (const h of hanging)
     add(1, `hinge|${h.tie.id}`, `${h.loose} cards are joined to the rest only by this: ${tieWords(h.tie, by)}. You marked it “${BASES[h.tie.basis].short.toLowerCase()}”.`, "Check this link before any other. If it’s wrong, that whole part comes away.", { tie: h.tie.id });
 
-  // One person in two places at once: one of the two is wrong, or it isn't the same person.
-  const at = (id: string) => ties.flatMap((t) => (t.from === id ? [by.get(t.to)!] : t.to === id ? [by.get(t.from)!] : [])).filter((c) => (c.kind === "event" || c.kind === "file") && c.day && c.time && c.where && !c.roughly);
-  for (const who of cards.filter((c) => c.kind === "person")) {
+  // One person put in two places at once: one of the two is wrong, or it isn't the same person. Only links that say they were there count, and a guess says nothing.
+  const at = (id: string) =>
+    ties.flatMap((t) => {
+      const c = t.from === id ? by.get(t.to)! : t.to === id ? by.get(t.from)! : null;
+      return c && t.basis !== "guess" && c.basis !== "guess" && putsThere(t, c) && c.day && c.time && c.where && !c.roughly ? [c] : [];
+    });
+  for (const who of cards.filter((c) => c.kind === "person" && c.basis !== "guess")) {
     const list = [...new Set(at(who.id))];
     for (let i = 0; i < list.length; i++)
       for (let j = i + 1; j < list.length; j++) {
         const [a, b] = [list[i], list[j]];
-        if (a.day === b.day && Math.abs(minutes(a)! - minutes(b)!) <= 10 && plain(a.where) !== plain(b.where)) add(1, `clash|${who.id}|${a.id}|${b.id}`, `${named(who)} is at “${a.where}” and “${b.where}” within ten minutes: ${named(a)} and ${named(b)}.`, "Both may be right if the two names are for one place. If not, a time is off, or it isn’t the same person.", { card: who.id });
+        if (a.day === b.day && Math.abs(minutes(a)! - minutes(b)!) <= 10 && plain(a.where) !== plain(b.where)) add(1, `clash|${who.id}|${a.id}|${b.id}`, `Your cards put ${named(who)} at “${a.where}” and “${b.where}” within ten minutes: ${named(a)} and ${named(b)}. Is one of them wrong?`, "Both may be right if the two names are for one place. If not, a time is off, or it isn’t the same person.", { card: who.id, about: [who.id, a.id, b.id] });
       }
   }
 
@@ -158,6 +168,7 @@ export function toCheck(doc: CaseDoc, state: Live, items: EvidenceItem[]): Check
 
   for (const c of cards) {
     if (c.basis === "told" && !c.source) add(3, `who|${c.id}`, `${named(c)} is something you were told, and it doesn’t say by whom.`, "Write who told you, and when. Police will ask.", { card: c.id });
+    if (c.basis === "guess" && (c.kind === "person" || c.kind === "event")) add(4, `part|${c.id}`, `${named(c)} is marked as a guess, so the file for police sets it apart from what you know.`, c.kind === "person" ? "Open the card and say how you know they’re part of this. If you can’t yet, leave it as a guess." : "Open the card and say how you know it happened. If you can’t yet, leave it as a guess.", { card: c.id });
     if (c.kind === "event" && !c.day) add(4, `day|${c.id}`, `${named(c)} has no day.`, "A rough day is fine if you mark it as rough.", { card: c.id });
     if (c.kind === "file" && !c.day) add(4, `day|${c.id}`, `The file ${named(c)} has no date in it, and you haven’t given one.`, "Ask whoever took it for the original, or write what you know.", { card: c.id });
     if (c.kind === "file" && !c.source) add(4, `came|${c.id}`, `Nothing says how the file ${named(c)} came to you.`, "Say who took it and how you got it.", { card: c.id });
@@ -179,10 +190,11 @@ export function toCheck(doc: CaseDoc, state: Live, items: EvidenceItem[]): Check
 
 // --- Which explanation is left standing ------------------------------------------------------------
 
+/** The cards marked for and against each, by their ids. */
 export interface Weighed {
   idea: Idea;
-  against: number;
-  for: number;
+  against: string[];
+  for: string[];
 }
 
 /**
@@ -193,21 +205,23 @@ export function weighIdeas(doc: CaseDoc, { by }: Live): Weighed[] {
   return Object.values(doc.ideas)
     .map((idea) => {
       const marks = Object.entries(idea.marks).filter(([id]) => by.has(id) && by.get(id)!.basis !== "guess");
-      return { idea, against: marks.filter(([, m]) => m === "against").length, for: marks.filter(([, m]) => m === "for").length };
+      const marked = (as: "for" | "against") => marks.flatMap(([id, m]) => (m === as ? [id] : []));
+      return { idea, against: marked("against"), for: marked("for") };
     })
-    .sort((a, b) => a.against - b.against || a.idea.made.localeCompare(b.idea.made) || a.idea.id.localeCompare(b.idea.id));
+    .sort((a, b) => a.against.length - b.against.length || a.idea.made.localeCompare(b.idea.made) || a.idea.id.localeCompare(b.idea.id));
 }
 
 /** Where the explanations stand, in one or two sentences. It never says one is true. */
 export function ideaSummary(weighed: Weighed[], pieces: number): string {
   if (weighed.length === 0) return "Write at least two explanations: the one you suspect, and the most innocent one that fits.";
   if (weighed.length === 1) return "One explanation can’t be tested against anything. Add another, and make it an ordinary one.";
-  const marked = weighed.reduce((n, w) => n + w.against + w.for, 0);
+  const marked = weighed.reduce((n, w) => n + w.against.length + w.for.length, 0);
   if (marked === 0) return pieces === 0 ? "Add notes, records or photos first. Then mark what each one says about each explanation." : "Go through the pieces below and mark what goes against each explanation.";
   const [first, second] = weighed;
-  const ties = weighed.filter((w) => w.against === first.against);
+  const least = first.against.length;
+  const ties = weighed.filter((w) => w.against.length === least);
   const said = (n: number) => (n === 0 ? "Nothing" : n === 1 ? "One thing" : `${n} things`);
-  if (ties.length > 1) return `${said(first.against)} ${first.against === 1 || first.against === 0 ? "goes" : "go"} against ${ties.length === 2 ? "either" : "any of"} ${ties.map((t) => `“${t.idea.text}”`).join(ties.length === 2 ? " or " : ", ")}. So your evidence doesn’t tell them apart yet. Look for something that fits one and not the other.`;
-  return `“${first.idea.text}” has the least against it (${first.against}, and the next has ${second.against}). That makes it the one to test next. It doesn’t make it true.`;
+  if (ties.length > 1) return `${said(least)} ${least <= 1 ? "goes" : "go"} against ${ties.length === 2 ? "either" : "any of"} ${ties.map((t) => `“${t.idea.text}”`).join(ties.length === 2 ? " or " : ", ")}. So your evidence doesn’t tell them apart yet. Look for something that fits one and not the other.`;
+  return `“${first.idea.text}” has the least against it (${least}, and the next has ${second.against.length}). That makes it the one to test next. It doesn’t make it true.`;
 }
 

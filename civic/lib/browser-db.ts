@@ -32,6 +32,9 @@ function open(): Promise<IDBDatabase> {
   });
 }
 
+/** The work itself decided not to go on. Nothing of it was kept. */
+export class CalledOff extends Error {}
+
 /** One piece of work on some of the stores. It counts as done only once the browser has committed it, and all of it or none. */
 export async function work<T>(shelves: Shelf[], mode: IDBTransactionMode, run: (tx: IDBTransaction) => () => T): Promise<T> {
   const db = await open();
@@ -40,7 +43,7 @@ export async function work<T>(shelves: Shelf[], mode: IDBTransactionMode, run: (
       const tx = db.transaction(shelves, mode);
       const answer = run(tx);
       tx.oncomplete = () => resolve(answer());
-      tx.onabort = () => reject(tx.error ?? new Error("not saved"));
+      tx.onabort = () => reject(tx.error ?? new CalledOff("Nothing was kept."));
     });
   } finally {
     db.close();

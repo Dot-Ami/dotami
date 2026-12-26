@@ -88,6 +88,24 @@ method, are kept in § 6.*
 | E11 | What public records say about someone's public role | Offices built, with who counts written down. Lobbying and appointments are links to search by hand, because copying them isn't clearly allowed. Not joined to payments or questions, on purpose |
 | E12 | The minister who answered for a department on a day | Built |
 
+### Your cases
+
+| ID | Requirement | State |
+| --- | --- | --- |
+| W1 | Keep events, people, organisations, places, notes, records and photos as cards, in the browser only | Built |
+| W2 | Every card and link says how it is known: seen, on record, told, or a guess. The person has to pick, and nothing is picked for them. Nothing is shown as surer than what it rests on | Built |
+| W3 | Pick names, days, phone numbers, plates and sums out of a note, and offer them. Nothing is added until the person says so | Built, by fixed rules. It misses some and offers a few wrong ones |
+| W4 | Draw the case as a map, and show how any two cards are joined | Built |
+| W5 | Draw it as a storyboard in date order, with the gaps written out and a table of who was there. Being named, or telling someone about it, never counts as being there | Built |
+| W6 | Suggest possible links, each with its reason and why it may be chance. A person says yes or no, and a no is remembered | Built |
+| W7 | Compare two organisations in the public records, and say how many others share the same thing. Never send a name that is on a person's card | Built |
+| W8 | List the weakest points of the case, and what to try when stuck | Built |
+| W9 | Weigh explanations by what goes against each, with an ordinary one always asked for | Built. It helps with order. Studies found it doesn't cure bias |
+| W10 | Write down every change, and let the last one be undone | Built. Undo doesn't reach photos, and says so |
+| W11 | Save the whole case as one file with a fingerprint for each part, and open it again | Built. Not locked with a password |
+| W12 | Make a file for police, to print or save as a folder with the untouched originals. Guesses go in their own part, and a warning shows when a name that was left out is still in the text | Built. No police service has looked at it |
+| W13 | Look up or identify a person | Not offered |
+
 ### Having a say
 
 | ID | Requirement | State |
@@ -141,7 +159,7 @@ tested:
 - Target: WCAG 2.2 AA. Checked at phone width with no sideways scrolling, in light and dark.
 - *Not done:* an audit with people who use assistive technology, a reading-level test, French.
 - No accounts, cookies, analytics or third-party scripts. The app answers only on this computer.
-- Photos and videos are kept in the browser's own storage. The clear button removes them.
+- Cases, photos and videos are kept in the browser's own storage. The clear button removes them.
 - Search words stay on the machine, because the app does.
 
 ## 8. How we'll know it works

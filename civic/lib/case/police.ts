@@ -3,7 +3,8 @@ import { fileLines } from "../evidence/checks.ts";
 import type { EvidenceItem } from "../evidence/store.ts";
 import { albertaDay } from "../evidence/sun.ts";
 import { byWhen, whenLabel, type Live } from "./cards.ts";
-import { BASES, JOB_STATES, KINDS, ROLES, isFirm, type Card, type CaseDoc, type Tie } from "./model.ts";
+import { phrases } from "./extract.ts";
+import { BASES, JOB_STATES, KINDS, ROLES, isFirm, isSubject, type Card, type CaseDoc, type Tie } from "./model.ts";
 import { tieWords, weighIdeas } from "./weigh.ts";
 
 /**
@@ -24,6 +25,8 @@ export interface PoliceFile {
   /** The files that go with it, in the order they are numbered. */
   files: { item: EvidenceItem; n: number; path: string }[];
   leftOut: number;
+  /** Names of people and bodies left out that are still in the words of this file, and under which headings. */
+  stillNamed: { name: string; under: string[] }[];
 }
 
 export const FILE_RULES = [
@@ -34,8 +37,21 @@ export const FILE_RULES = [
 /** The day in Alberta, where an evening is already the next day by the clock moments are kept in. */
 const dayOf = (moment: string) => formatDate(albertaDay(new Date(moment)));
 const flat = (s: string) => s.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
-/** A name that stays inside its folder on any computer. */
-export const safeName = (name: string) => name.replace(/[\p{Cc}\p{Cf}<>:"/\\|?*]+/gu, "_").replace(/^\.+/, "_").slice(-120) || "file";
+/** A name that stays inside its folder on any computer. It is cut first, so half an emoji left by the cut goes too. */
+export const safeName = (name: string) => name.slice(-120).replace(/[\p{Cc}\p{Cf}\p{Cs}<>:"/\\|?*]+/gu, "_").replace(/^\.+/, "_") || "file";
+
+const NAME = /^\p{Lu}[\p{L}\p{M}'’-]+(?: (?:\p{Lu}[\p{L}\p{M}.'’-]*))+$/u;
+/** Whether some words name a card, by any name on it. For a person, the first or last name alone is enough: “Zephyrine says” gives Zephyrine Quillfeather away. */
+function naming(c: Card): (words: string) => boolean {
+  const whole = [c.title, ...c.also].map((n) => phrases(n).trim()).filter((n) => n.length >= 3);
+  const parts = c.kind === "person" ? [c.title, ...c.also].filter((n) => NAME.test(n.trim())).flatMap((n) => n.split(/[^\p{L}\p{M}]+/u)).filter((w) => w.length >= 3) : [];
+  return (words) => {
+    const said = phrases(words);
+    if (whole.some((n) => said.includes(` ${n} `))) return true;
+    const each = new Set(words.split(/[^\p{L}\p{M}]+/u)); // Capitals kept, so “rose” isn't Rose.
+    return parts.some((w) => each.has(w));
+  };
+}
 
 export function policeFile(doc: CaseDoc, all: Live, items: EvidenceItem[], today: string): PoliceFile {
   const isOut = (id: string) => Object.hasOwn(doc.out, id);
@@ -45,15 +61,22 @@ export function policeFile(doc: CaseDoc, all: Live, items: EvidenceItem[], today
   const files = kept.map((item, i) => ({ item, n: i + 1, path: `files/${i + 1}/${safeName(item.name)}` }));
   const number = new Map(files.map((f) => [f.item.id, f.n]));
 
-  // Every note and record gets a letter-number too, so a line can point at what shows it.
+  // Someone left out mustn't come back in by a line the app itself writes, or in who told it.
+  const gone = all.cards.filter((c) => isOut(c.id) && isSubject(c.kind)).map((c) => ({ c, in: naming(c) }));
+  const namesGone = (words: string) => gone.some((g) => g.in(words));
+  const HIDDEN = "someone or something left out of this file";
+
+  // Every note and record gets a number too, so a line can point at what shows it.
   const papers = cards.filter((c) => c.kind === "note" || c.kind === "record").sort((a, b) => a.made.localeCompare(b.made) || a.id.localeCompare(b.id));
   papers.forEach((c, i) => number.set(c.id, i + 1));
-  const ref = (id: string) => (all.by.get(id)?.kind === "file" ? `File ${number.get(id)}` : `Note ${number.get(id)}`);
+  const isGuess = (id: string) => all.by.get(id)!.basis === "guess";
+  const ref = (id: string) => `${all.by.get(id)!.kind === "file" ? "File" : "Note"} ${number.get(id)}${isGuess(id) ? (all.by.get(id)!.kind === "file" ? " (says AI made it)" : " (a guess)") : ""}`;
   const refs = (ids: string[]) => [...new Set(ids)].filter((id) => number.has(id)).map(ref).join(", ");
-  const shownBy = (id: string) => refs(ties.flatMap((t) => (t.from === id ? [t.to, ...t.proof] : t.to === id ? [t.from, ...t.proof] : [])));
+  // What shows a thing. A link that is only a guess shows nothing, and neither does a note that is one.
+  const shownBy = (id: string) => refs(ties.filter((t) => t.basis !== "guess").flatMap((t) => (t.from === id ? [t.to, ...t.proof] : t.to === id ? [t.from, ...t.proof] : [])).filter((of) => !isGuess(of)));
   // A page of this site is no use on someone else's computer.
   const page = (c: Card) => (c.link.startsWith("http") ? c.link : "");
-  const how = (c: Pick<Card, "basis" | "source">) => `${BASES[c.basis].short}${c.source ? `: ${flat(c.source)}` : ""}`;
+  const how = (c: Pick<Card, "basis" | "source">) => `${BASES[c.basis].short}${c.source ? `: ${namesGone(c.source) ? HIDDEN : flat(c.source)}` : ""}`;
 
   const blocks: Block[] = [];
   const h = (text: string, level: 2 | 3 = 2) => blocks.push({ t: "h", level, text });
@@ -92,7 +115,7 @@ export function policeFile(doc: CaseDoc, all: Live, items: EvidenceItem[], today
   // A guessed event may not have happened, and a guessed person may be someone else, so nothing said of either stands. A firm or a place is there all the same: only its part in this is a guess.
   const shaky = (id: string) => all.by.get(id)!.basis === "guess" && all.by.get(id)!.kind !== "organisation" && all.by.get(id)!.kind !== "place";
   const sound = (t: Tie) => t.basis !== "guess" && !shaky(t.from) && !shaky(t.to);
-  const line = (t: Tie) => `${tieWords(t, all.by)}. ${BASES[t.basis].short}${t.basis !== "guess" && !sound(t) ? ", but one end of it is a guess" : ""}.${t.note ? ` ${flat(t.note)}` : ""}${refs(t.proof) ? ` See ${refs(t.proof)}.` : ""}`;
+  const line = (t: Tie) => `${tieWords(t, all.by)}. ${BASES[t.basis].short}${t.basis !== "guess" && !sound(t) ? ", but one end of it is a guess" : ""}.${t.note ? ` ${namesGone(t.note) ? `(A note here names ${HIDDEN}.)` : flat(t.note)}` : ""}${refs(t.proof) ? ` See ${refs(t.proof)}.` : ""}`;
   const firm = ties.filter((t) => sound(t) && isFirm(t.basis));
   const told = ties.filter((t) => sound(t) && t.basis === "told");
   if (firm.length > 0) {
@@ -115,20 +138,27 @@ export function policeFile(doc: CaseDoc, all: Live, items: EvidenceItem[], today
     });
   }
 
-  const guesses = [...cards.filter((c) => c.basis === "guess").map((c) => `${KINDS[c.kind].name}: ${[c.title, whenLabel(c), c.text].filter(Boolean).map(flat).join(". ")}`), ...ties.filter((t) => t.basis === "guess" || !sound(t)).map(line)];
+  const guessed = (c: Card) => {
+    const said = [c.title, whenLabel(c), c.kind !== "file" && c.where && `At ${c.where}`, c.kind !== "file" && c.text].filter((s): s is string => Boolean(s)).map(flat).join(". ");
+    if (c.kind === "file") return `File ${number.get(c.id)}: ${said}. The file says AI made it, or part of it.`;
+    return `${c.kind === "note" || c.kind === "record" ? `Note ${number.get(c.id)}, ${c.kind === "note" ? "a note" : "a record"}` : KINDS[c.kind].name}: ${said}`;
+  };
+  const guesses = [...cards.filter((c) => c.basis === "guess").map(guessed), ...ties.filter((t) => t.basis === "guess" || !sound(t)).map(line)];
   if (guesses.length > 0) {
     h("What I think, but can’t show");
     p("These are guesses. Please don’t read them as facts.", true);
     blocks.push({ t: "list", items: guesses });
   }
 
-  const weighed = weighIdeas(doc, all);
+  const weighed = weighIdeas(doc, { cards, by: new Map(cards.map((c) => [c.id, c])), ties });
   if (weighed.length > 0) {
     h("Explanations I considered");
-    blocks.push({ t: "table", head: ["Explanation", "Goes against it", "Fits it"], rows: weighed.map((w) => [`${w.idea.text}${w.idea.ordinary ? " (an ordinary reason)" : ""}`, String(w.against), String(w.for)]) });
+    p("These are my own ideas, not findings. Beside each is what I thought went against it, and what I thought fitted.");
+    const cite = (ids: string[]) => ids.map((id) => (number.has(id) ? ref(id) : `“${all.by.get(id)!.title || "No title"}”`)).join(", ") || "Nothing marked";
+    blocks.push({ t: "table", head: ["Explanation", "Goes against it", "Fits it"], rows: weighed.map((w) => [`${w.idea.text}${w.idea.ordinary ? " (an ordinary reason)" : ""}`, cite(w.against), cite(w.for)]) });
   }
 
-  const jobs = Object.values(doc.jobs).sort((a, b) => a.made.localeCompare(b.made));
+  const jobs = Object.values(doc.jobs).filter((j) => !j.about?.some(isOut)).sort((a, b) => a.made.localeCompare(b.made));
   if (jobs.length > 0) {
     h("What I checked, and what I don’t know");
     blocks.push({ t: "list", items: jobs.map((j) => `${j.text} ${JOB_STATES[j.state]}.${j.answer ? ` ${flat(j.answer)}` : ""}`) });
@@ -143,12 +173,12 @@ export function policeFile(doc: CaseDoc, all: Live, items: EvidenceItem[], today
       blocks.push({
         t: "file", n, id: item.id, name: item.name, path, type: item.type,
         lines: [
-          item.said.note && `What it shows: ${flat(item.said.note)}`,
+          item.said.note && `What it shows, by my account: ${flat(item.said.note)}`,
           `When: ${whenLabel(c) ? `${whenLabel(c)}, by ${item.said.when ? "my account" : "the file’s own date"}` : "not known"}`,
           item.said.where && `Where, by my account: ${flat(item.said.where)}`,
           d.place && `Where, by the file: ${d.place.lat}, ${d.place.lon}`,
           d.camera && `Made with: ${flat(d.camera)}`,
-          `How it came to me: ${flat(item.said.source) || "not written down"}`,
+          `How it came to me: ${namesGone(item.said.source) ? HIDDEN : flat(item.said.source) || "not written down"}`,
           item.from && `A still from ${flat(item.from.name)}, ${item.from.second.toFixed(1)} seconds in`,
           `Added ${dayOf(item.addedAt)}. Fingerprint: ${item.sha256}`,
           ...fileLines(item),
@@ -166,7 +196,22 @@ export function policeFile(doc: CaseDoc, all: Live, items: EvidenceItem[], today
       leftOut === 0 ? "Nothing in the case was left out." : `${leftOut} ${leftOut === 1 ? "thing" : "things"} in the case ${leftOut === 1 ? "was" : "were"} left out of this file. I can explain why.`,
     ],
   });
-  return { title: doc.title, blocks, files, leftOut };
+
+  // The person's own sentences are never cut. They are told where a name is still in them.
+  const under = new Map<string, Set<string>>();
+  let heading = "The title";
+  const look = (words: string) => {
+    for (const g of gone) if (g.in(words)) under.set(g.c.title, (under.get(g.c.title) ?? new Set()).add(heading));
+  };
+  look(doc.title);
+  for (const b of blocks) {
+    if (b.t === "h" && b.level === 2) heading = b.text;
+    if (b.t === "h" || b.t === "p") look(b.text);
+    else if (b.t === "list") b.items.forEach(look);
+    else if (b.t === "table") b.rows.flat().forEach(look);
+    else [b.name, ...b.lines].forEach(look);
+  }
+  return { title: doc.title, blocks, files, leftOut, stillNamed: [...under].map(([name, at]) => ({ name, under: [...at] })) };
 }
 
 /** The fingerprints as sha256sum writes them, so any computer can check the whole folder at once. */

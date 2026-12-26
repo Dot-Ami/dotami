@@ -1,8 +1,8 @@
 import type { EvidenceItem } from "../evidence/store.ts";
 import { samePicture } from "../evidence/likeness.ts";
 import type { Live } from "./cards.ts";
-import { DETAIL_NAMES, details } from "./extract.ts";
-import { isSubject, sameTie, type Basis, type Card } from "./model.ts";
+import { DETAIL_NAMES, details, phrases, plain } from "./extract.ts";
+import { isSubject, sameTie, weakest, type Basis, type Card } from "./model.ts";
 
 /**
  * Looks through one case for links the person may have missed. Each is a suggestion with its reason
@@ -22,17 +22,15 @@ export interface Possible {
   because: string;
   /** What else it could be. */
   but: string;
-  /** 3: hard to explain by chance. 1: worth a glance. */
+  /** 3: look at this first. 1: worth a glance. */
   strength: 1 | 2 | 3;
 }
 
-/** A name with its accents, case and marks taken off, to compare by. */
-export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/['’`]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const words = (c: Card) => [c.title, c.text, c.where, c.source].join("\n");
 
 /** What a card can be found by in someone's words. One short word would turn up everywhere. */
-function callNames(c: Card): string[] {
-  return [c.title, ...c.also].map(plain).filter((n) => n.length >= 4 && (n.includes(" ") || n.length >= 6 || c.kind !== "person"));
+export function callNames(c: Card): string[] {
+  return [c.title, ...c.also].map((n) => phrases(n).trim()).filter((n) => n.length >= 4 && (n.includes(" ") || n.length >= 6 || c.kind !== "person"));
 }
 
 /** Metres between two points, near enough over a few kilometres. */
@@ -57,14 +55,15 @@ export function findLinks({ cards, by, ties }: Live, items: EvidenceItem[], pass
 
   // A name that is in a note, but not joined to it.
   for (const piece of cards) {
-    const said = ` ${plain(isSubject(piece.kind) ? piece.text : words(piece))} `;
+    const said = (isSubject(piece.kind) ? [piece.text] : [piece.title, piece.text, piece.where, piece.source]).map(phrases).join("|");
     for (const s of subjects) {
       if (s.id === piece.id) continue;
       const name = callNames(s).find((n) => said.includes(` ${n} `));
       if (!name) continue;
-      const where = s.kind === "place" && ` ${plain(piece.where)} `.includes(` ${name} `);
+      const where = s.kind === "place" && phrases(piece.where).includes(` ${name} `);
+      const alone = s.kind === "person" && !name.includes(" ");
       const ends = where && piece.kind === "event" ? { from: piece.id, to: s.id, how: "happened at" } : { from: s.id, to: piece.id, how: "is named in" };
-      add({ rule: "named", ...ends, basis: piece.basis === "guess" ? "guess" : "record", proof: [], because: `“${s.title}” is named in “${piece.title}”.`, but: s.kind === "person" ? "Two people can share a name. Check that it’s the same one." : "Being named isn’t the same as being involved.", strength: 2 });
+      add({ rule: "named", ...ends, basis: piece.basis, proof: [], because: `“${s.title}” is named in “${piece.title}”.`, but: alone ? "One name by itself can be a town, a street or someone else." : s.kind === "person" ? "Two people can share a name. Check that it’s the same one." : "Being named isn’t the same as being involved.", strength: alone ? 1 : 2 });
     }
   }
 
@@ -78,7 +77,7 @@ export function findLinks({ cards, by, ties }: Live, items: EvidenceItem[], pass
   for (const [key, { shown, kind, at }] of holders)
     for (let i = 0; i < at.length; i++)
       for (let j = i + 1; j < at.length; j++)
-        add({ rule: "detail", from: at[i], to: at[j], how: `has the same ${DETAIL_NAMES[kind]} as`, basis: "record", proof: [], because: `Both have the ${DETAIL_NAMES[kind]} ${shown}.`, but: kind === "money" ? "The same sum can be chance, a set price or one payment written down twice." : "One may have been copied from the other. An office or a family can share one too.", strength: kind === "money" || kind === "web" ? 2 : 3 }, key);
+        add({ rule: "detail", from: at[i], to: at[j], how: `has the same ${DETAIL_NAMES[kind]} as`, basis: weakest([by.get(at[i])!.basis, by.get(at[j])!.basis]), proof: [], because: `Both have the ${DETAIL_NAMES[kind]} ${shown}.`, but: kind === "money" ? "The same sum can be chance, a set price or one payment written down twice." : kind === "plate" ? "One may have been copied from the other. More than one person can drive a vehicle, too." : "One may have been copied from the other. An office, a family or a public line can share one too.", strength: kind === "money" || kind === "web" ? 2 : 3 }, key);
 
   // Pictures that may be one picture, or were taken close together.
   for (let i = 0; i < items.length; i++)
@@ -98,7 +97,7 @@ export function findLinks({ cards, by, ties }: Live, items: EvidenceItem[], pass
   for (const at of spots.values())
     for (let i = 1; i < at.length; i++) {
       const sameDay = at[i].day !== "" && at[i].day === at[i - 1].day;
-      add({ rule: "same-spot", from: at[i - 1].id, to: at[i].id, how: sameDay ? "was the same day and place as" : "was in the same place as", basis: "record", proof: [], because: `Both were at “${at[i].where}”${sameDay ? " on the same day" : ""}.`, but: "A busy place has many things happen in it.", strength: sameDay ? 2 : 1 });
+      add({ rule: "same-spot", from: at[i - 1].id, to: at[i].id, how: sameDay ? "was the same day and place as" : "was in the same place as", basis: weakest([at[i - 1].basis, at[i].basis]), proof: [], because: `Both were at “${at[i].where}”${sameDay ? " on the same day" : ""}.`, but: "A busy place has many things happen in it.", strength: sameDay ? 2 : 1 });
     }
 
   // Two people or bodies that keep turning up in the same places, by accounts that don't come from one mouth.

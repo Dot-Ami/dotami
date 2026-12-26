@@ -1,6 +1,6 @@
 import { daysBetween } from "../dates.ts";
 import { byWhen, type Live } from "./cards.ts";
-import { isSubject, type Basis, type Card, type Tie } from "./model.ts";
+import { isSubject, weakest, type Basis, type Card, type Tie } from "./model.ts";
 
 /**
  * The case as a storyboard: one frame for each dated thing, in order, and under them who and what was
@@ -17,7 +17,7 @@ export interface Frame {
 export interface Story {
   frames: Frame[];
   /** One row for each subject joined to at least one frame, in the order they first appear. */
-  rows: { card: Card; at: ({ tie: Tie; there: boolean } | null)[] }[];
+  rows: { card: Card; at: ({ tie: Tie; there: boolean; basis: Basis } | null)[] }[];
   /** Events and files with no day. */
   undated: Card[];
 }
@@ -25,6 +25,9 @@ export interface Story {
 /** The only words that put somebody there. Being named, or telling somebody about it, doesn't, and neither do words we don't know. */
 const THERE = new Set(["was at", "saw", "took part in", "happened at", "was taken at", "shows", "is shown in"]);
 export const putsThere = (tie: Tie, moment: Card) => (moment.kind === "event" || moment.kind === "file") && THERE.has(tie.how.trim().toLowerCase());
+
+/** How well it is known that they were there. A sure link to a person who may be somebody else, or to a night that may not have happened, is no better than that. */
+export const presence = (tie: Tie, moment: Card, who: Card) => weakest([tie.basis, moment.basis, ...(who.kind === "person" ? [who.basis] : [])]);
 
 const some = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"} later`;
 export function gapLabel(from: string, to: string): string {
@@ -45,7 +48,7 @@ export function story({ cards, by, ties }: Live): Story {
     gap: i === 0 ? "" : gapLabel(dated[i - 1].day, card.day),
     who: joins(card.id).flatMap((t) => {
       const other = by.get(t.from === card.id ? t.to : t.from)!;
-      return isSubject(other.kind) ? [{ id: other.id, basis: t.basis }] : [];
+      return isSubject(other.kind) ? [{ id: other.id, basis: presence(t, card, other) }] : [];
     }),
   }));
   const seen: string[] = [];
@@ -56,8 +59,9 @@ export function story({ cards, by, ties }: Live): Story {
     .sort((a, b) => order[a.kind] - order[b.kind] || seen.indexOf(a.id) - seen.indexOf(b.id))
     .map((card) => ({ card, at: frames.map(({ card: moment }) => {
         const both = ties.filter((t) => (t.from === card.id && t.to === moment.id) || (t.to === card.id && t.from === moment.id));
-        const tie = both.find((t) => putsThere(t, moment)) ?? both.at(0);
-        return tie ? { tie, there: putsThere(tie, moment) } : null;
+        // The one best known, when two links say it.
+        const best = both.filter((t) => putsThere(t, moment)).concat(both).reduce<Tie | null>((a, t) => (!a || (putsThere(t, moment) === putsThere(a, moment) && weakest([a.basis, t.basis]) === a.basis && t.basis !== a.basis) ? t : a), null);
+        return best ? { tie: best, there: putsThere(best, moment), basis: presence(best, moment, card) } : null;
       }) }));
   return { frames, rows, undated: moments.filter((c) => !c.day && (c.kind === "event" || c.kind === "file")) };
 }

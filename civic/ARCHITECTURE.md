@@ -13,7 +13,7 @@ invented example still uses is in the last section but one.*
 │ supplier payments│   │ build.ts   1 drop private people │──▶│     ├─ pages (app/)            │
 │ federal contracts│   │            2 join spellings      │   │     └─ read-only API (/api/v0) │
 │ MLA contacts     │   │            3 find patterns       │   │ lib/say/  routes, letters      │
-└──────────────────┘   │            4 write alberta.db    │   │ browser: your notes and photos │
+└──────────────────┘   │            4 write alberta.db    │   │ browser: your cases and photos │
                        └──────────────────────────────────┘   └────────────────────────────────┘
 ```
 
@@ -141,6 +141,42 @@ whole video again.
 
 The browser policy lets pages show `blob:` pictures and video. It still blocks sending to other sites.
 
+## Your cases (`lib/case/`, `components/case/`)
+
+A case is kept only in the browser. The server has no address that would accept one, and no page
+address holds anything from it but a random id. One thing can leave the case: the name of an
+organisation, asked of this site's own records when someone presses *Look it up* or *Compare them*. A
+name that is on a person's card is refused. A name that doesn't say it is a body's is sent only after a yes.
+
+**The store.** `lib/browser-db.ts` opens one browser database with four shelves: file notes, files, cases,
+and the steps taken in them. `store.ts` makes every change the same way: read the case as it is now, change
+it, and write it with a line of history, all in one transaction. So two tabs can't write over each other,
+and a change is never half made. Undo puts back what the last step changed. Tabs tell each other to
+read again.
+
+A change to a photo is written in the same history (`steps.ts`), in the same transaction as the photo
+itself. So it counts toward "changes since the last backup", and a photo can't be left behind in a case
+that was deleted. Undo doesn't reach photos, because the file would have to be kept after *Remove*. It says so.
+
+A note that isn't kept yet is a draft in the browser's small storage, under the case's id. It outlives a
+reload. It goes when the note is kept, the case is deleted or the browser is cleared.
+
+| Part | What it does |
+| --- | --- |
+| `model.ts` | The shapes, and a strict reader. A case from a backup is read field by field, and anything odd is dropped |
+| `extract.ts` | Finds names, days, phones, plates, sums and addresses in a note, with fixed rules and no model |
+| `find.ts` | Compares the cards with each other: the same detail, a card named in another, one place, one time, a picture that may be a copy. It says why, and why it may be chance. It never reads anything from outside the case |
+| `layout.ts` | Places the map. The same case always gives the same map. A card already placed never moves by itself |
+| `steps.ts` | The history's lines, and how tabs hear of a change |
+| `story.ts` | Orders the panels, and decides who was there from a short list of words. Any other words don't place anyone. A mark is as sure as the weakest of the link, the panel and the person's card |
+| `weigh.ts` | Finds the links the case hangs on, what is missing, and what goes against each explanation |
+| `police.ts` | Writes the file for police. Anything that rests on a guess goes under *What I think, but can't show*. A name left out is taken out of sources and lists too, and the page warns when it is still in the person's own words |
+| `backup.ts`, `zip.ts` | One zip, with a SHA-256 for every file, checked when it is opened. A damaged file is left out and named |
+
+`lib/money/between.ts` compares organisations over the same records as every other page: gifts between
+them, one entry on the federal register that both match, contracts on one day, a shared program or
+department. Each answer says how many others share it, because "both paid by Health" fits thousands.
+
 ## API (read-only, v0)
 
 `GET /api/v0` lists every operation. The real-record ones search organisations, open one, show
@@ -255,6 +291,9 @@ Everything else on the page is dropped before it is saved.
 | The app sends something out | The content policy allows connections only to itself. A test reads the app's code and fails on a request to anywhere but its own API, a library that opens a connection, a package not on its short list, or a `mailto:` link. It reads text, so it can miss something hidden on purpose. Only the download and the outside MCP server go online, to fixed lists of sites |
 | Notes leak | They live only in browser storage, never in a request |
 | Someone writes an accusation or an address in a real letter or case note | A content check warns and links the reporting page. It doesn't block: they are the person's own words, and nothing is sent. In the invented example's shared workspace it refuses. It is a pattern check, so it can miss things |
+| Someone keeps a file on a person to stalk or shame them | A case holds only what its owner types or adds. The app can't look a person up, find an address or match a face. It asks people to leave out home addresses, and says not to follow, question or post about anyone. It can't stop a person from misusing their own notes |
+| A guess is read as a fact by police | Each line says how it is known. Guesses, and links that rest on one, are in a part of their own that says so |
+| A backup is opened by someone else | It isn't locked, and the page says so. Locking it with a password is on the roadmap |
 | Someone uses the office search to go after a person | Offices only: no address, phone, family or photo. No search by part of a name, no list to browse, and no person's name beside a question |
 | Planted instructions in a source | No language model runs in the app. Claude reads them through the MCP tools, which can only read, and it is told that text from a record is never an instruction |
 

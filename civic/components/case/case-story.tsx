@@ -4,7 +4,7 @@ import { BasisMark, CardName, titleOf, type Desk } from "@/components/case/kit";
 import { Thumb } from "@/components/case/thumb";
 import { whenLabel } from "@/lib/case/cards";
 import { BASES, ROLES, type Basis } from "@/lib/case/model";
-import { story, type Frame } from "@/lib/case/story";
+import { presence, story, type Frame } from "@/lib/case/story";
 
 /** What happened, one panel at a time, in order. The gaps are written out, because what isn't known is part of the story. */
 export function CaseStory({ desk }: { desk: Desk }) {
@@ -31,7 +31,7 @@ export function CaseStory({ desk }: { desk: Desk }) {
           <h2 id="there" className="text-lg font-semibold">
             Who and what was there
           </h2>
-          <p className="text-sm text-muted">The numbers are the panels above. An empty box means you have nothing that puts them there, not that they weren’t.</p>
+          <p className="text-sm text-muted">The numbers are the panels above. An empty box means you have nothing that puts them there, not that they weren’t. Each mark is as good as the weakest of the link, the panel and the person’s own card.</p>
           <div className="mt-2 overflow-x-auto rounded border border-line bg-card" tabIndex={0} role="region" aria-labelledby="there">
             <table className="text-sm" data-testid="there">
               <thead>
@@ -56,8 +56,8 @@ export function CaseStory({ desk }: { desk: Desk }) {
                     {r.at.map((mark, i) => (
                       <td key={frames[i].card.id} className="px-2 py-2 text-center">
                         {mark && (
-                          <button type="button" title={`${mark.tie.how}. ${BASES[mark.tie.basis].name}.`} aria-label={`${titleOf(r.card)}, panel ${i + 1}: ${mark.there ? "" : "not placed there, "}${mark.tie.how}. ${BASES[mark.tie.basis].short}.`} onClick={() => desk.join({ tie: mark.tie.id })} className="p-1">
-                            <Dot basis={mark.tie.basis} there={mark.there} />
+                          <button type="button" title={`${mark.tie.how}. ${BASES[mark.basis].name}.`} aria-label={`${titleOf(r.card)}, panel ${i + 1}: ${mark.there ? "" : "not placed there, "}${mark.tie.how}. ${BASES[mark.basis].short}.`} onClick={() => desk.join({ tie: mark.tie.id })} className="p-1">
+                            <Dot basis={mark.basis} there={mark.there} />
                           </button>
                         )}
                       </td>
@@ -126,18 +126,21 @@ function Panel({ desk, frame: { card, gap }, n }: { desk: Desk; frame: Frame; n:
           <h3 className="text-base">
             <CardName desk={desk} id={card.id} />
           </h3>
+          {picture?.details.saysAi && <p className="font-semibold text-warn">This picture’s file says AI made it, or part of it.</p>}
           {card.where && <p className="text-muted">{card.where}</p>}
           {card.text && card.text !== card.title && <p className="whitespace-pre-line">{card.text.length > 180 ? `${card.text.slice(0, 180)}…` : card.text}</p>}
           {who.length > 0 && (
             <ul>
               {who.map(({ tie, card: c }) => (
-                <li key={tie.id}>
-                  <CardName desk={desk} id={c.id} /> <span className="text-muted">({[tie.from === c.id && tie.how, c.role && ROLES[c.role].toLowerCase().replace("i’m", "I’m")].filter(Boolean).join("; ") || "joined to this"})</span>
+                <li key={tie.id} className={presence(tie, card, c) === "guess" ? "border-l-2 border-dashed border-muted pl-2" : ""}>
+                  <CardName desk={desk} id={c.id} /> <span className="text-muted">({[tie.from === c.id && tie.how, c.role && ROLES[c.role].toLowerCase().replace("i’m", "I’m")].filter(Boolean).join("; ") || "joined to this"})</span> <BasisMark basis={presence(tie, card, c)} />
                 </li>
               ))}
             </ul>
           )}
-          <BasisMark basis={card.basis} />
+          <p>
+            <span className="text-muted">This panel:</span> <BasisMark basis={card.basis} />
+          </p>
         </div>
       </article>
     </li>

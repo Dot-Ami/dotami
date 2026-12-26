@@ -4,9 +4,6 @@ import { formatDate } from "../dates.ts";
 import type { CaseDoc, Card, Tie } from "./model.ts";
 import { newCard } from "./model.ts";
 
-/** Which files belong to a case: the photo store keeps them under this name. */
-export const filesOf = (caseId: string) => `board:${caseId}`;
-
 /** What the person says comes first, then what the file says. A file's time is put on Alberta's clock when it gives an offset. */
 export function whenTaken(item: EvidenceItem): { day: string; time: string; from: "said" | "file" | "" } {
   if (item.said.when) return { day: item.said.when.slice(0, 10), time: item.said.when.slice(11, 16), from: "said" };
@@ -16,7 +13,7 @@ export function whenTaken(item: EvidenceItem): { day: string; time: string; from
   return at ? { day: albertaDay(at.when), time: albertaClock(at.when), from: "file" } : { day: taken.slice(0, 10), time: taken.slice(11, 16), from: "file" };
 }
 
-/** A photo or video as a card. It is worked out from the file every time, so the two can't disagree. */
+/** A photo or video as a card. It is worked out from the file every time, so the two can't disagree. One that says AI made it shows nothing that happened, so it counts as a guess. */
 export function fileCard(item: EvidenceItem): Card {
   const { day, time } = whenTaken(item);
   const place = item.details.place;
@@ -26,7 +23,7 @@ export function fileCard(item: EvidenceItem): Card {
     day,
     time,
     where: item.said.where || (place ? `${place.lat}, ${place.lon}` : ""),
-    basis: "record",
+    basis: item.details.saysAi ? "guess" : "record",
     source: item.said.source,
   });
 }

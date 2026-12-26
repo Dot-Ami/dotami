@@ -112,6 +112,18 @@ Four AI researchers looked, and four others tried to prove them wrong.
 how many we opened. Someone has to open every link, and each number, before anyone else uses it. The two
 privacy acts were read in the A2AJ law database, because Alberta's own law site was down.
 
+## Building a case for police (checked 2026-12-26)
+
+All of this was seen in search results only. Someone has to open each page before launch.
+
+| Finding | Where | What we do |
+| --- | --- | --- |
+| Police want original photos and videos, unaltered and in their own format, with the details inside | Waterloo Regional Police (wrps.ca/node/153); Delta Police guide IP34 | The folder holds the untouched originals with their fingerprints. The page says to bring the phone or camera |
+| Edmonton Police say not to report online when there is evidence. Go to a station or call the non-emergency line | edmontonpolice.ca, online crime reporting | Nothing is sent. The person takes it in |
+| Calgary Police's online form warns that a false report is a crime | Calgary Police online reporting | Guesses are kept apart, and the file says it is one person's account |
+| Weighing explanations by what goes against each is a known method for analysts. Studies found it doesn't cure confirmation bias | Judgment and Decision Making 15(6), 2020; Cognitive Research, doi 10.1186/s41235-024-00560-y | Offered as a way to pick what to test next, never as an answer |
+| Analysts draw link charts and event charts | UNODC, *Criminal Intelligence Manual for Analysts*, 2011 | The map and the storyboard. We didn't confirm its rule for dotted lines, so ours are explained on the page |
+
 ## Problems in the government's files
 
 | File | Problem | What we do |

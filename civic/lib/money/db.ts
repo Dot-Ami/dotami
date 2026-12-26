@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 export const DB_FILE = process.env.CIVIC_DB ?? path.join(process.cwd(), "data", "alberta.db");
 
 /** Raised whenever a table changes, so a file from an older version asks to be rebuilt instead of breaking a page. */
-const VERSION = 9;
+const VERSION = 10;
 
 export const SCHEMA = `
 PRAGMA user_version = ${VERSION};
@@ -89,7 +89,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 export const INDEXES = `
 CREATE INDEX contract_org ON contract(org_id); CREATE INDEX contract_buyer ON contract(buyer, year);
-CREATE INDEX grant_org ON grant_total(org_id, year); CREATE INDEX grant_ministry ON grant_total(ministry, year);
+CREATE INDEX grant_org ON grant_total(org_id, year); CREATE INDEX grant_ministry ON grant_total(ministry, year); CREATE INDEX grant_program ON grant_total(program, org_id);
 CREATE INDEX paid_org ON paid(org_id, year); CREATE INDEX paid_buyer ON paid(buyer, year);
 CREATE INDEX federal_org ON federal(org_id); CREATE INDEX alias_org ON alias(org_id); CREATE INDEX lead_rule ON lead(rule, strength); CREATE INDEX lead_org ON lead(org_id);
 CREATE INDEX nonprofit_org ON nonprofit(org_id);

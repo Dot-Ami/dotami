@@ -1,16 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
-import { BUTTON, BasisMark, CardName, FIELD, KindIcon, MAIN, titleOf, type Desk } from "@/components/case/kit";
+import { BUTTON, BasisMark, CardName, FIELD, KindIcon, MAIN, titleOf, useOne, type Desk } from "@/components/case/kit";
 import { whenLabel } from "@/lib/case/cards";
 import type { Possible } from "@/lib/case/find";
-import { JOB_STATES, KINDS, MOST, isFirm, isSubject, newTie, sameTie, type Card, type Idea, type JobState, type Mark } from "@/lib/case/model";
+import { JOB_STATES, KINDS, LONGEST, MOST, isFirm, isSubject, newCard, newTie, sameTie, type Card, type Idea, type JobState, type Mark } from "@/lib/case/model";
 import { ideaSummary, weighIdeas, type Check } from "@/lib/case/weigh";
 import type { Pair, Shared } from "@/lib/money/between";
 
 const FIRST = 5;
-const SURE = { 3: "Hard to explain by chance", 2: "Worth checking", 1: "Says little" } as const;
+const SURE = { 3: "Look at this one first", 2: "Worth checking", 1: "Says little" } as const;
 
 /** What may be missing, what doesn't add up, and which explanation is still standing. */
 export function CaseSense({ desk, possible, checks }: { desk: Desk; possible: Possible[]; checks: Check[] }) {
@@ -28,9 +28,11 @@ export function CaseSense({ desk, possible, checks }: { desk: Desk; possible: Po
 function PossibleLinks({ desk, possible }: { desk: Desk; possible: Possible[] }) {
   const [all, setAll] = useState(false);
   const refused = Object.keys(desk.doc.passed).length;
+  const top = useRef<HTMLHeadingElement>(null);
+  const answer = (...change: Parameters<Desk["act"]>) => void desk.act(...change).then((kept) => kept && top.current?.focus()); // The suggestion that was answered is gone.
   return (
     <section aria-labelledby="possible">
-      <h2 id="possible" className="text-lg font-semibold">
+      <h2 id="possible" ref={top} tabIndex={-1} className="text-lg font-semibold">
         Possible links ({possible.length})
       </h2>
       <p className="max-w-3xl text-sm text-muted">Found by comparing your own cards: names, numbers, days and places. Each one is a question. Say yes only if you can stand behind it.</p>
@@ -52,7 +54,7 @@ function PossibleLinks({ desk, possible }: { desk: Desk; possible: Possible[] })
                   type="button"
                   className={BUTTON}
                   onClick={() =>
-                    void desk.act(`Joined: ${titleOf(desk.state.by.get(p.from))} ${p.how} ${titleOf(desk.state.by.get(p.to))}`, (doc) => {
+                    answer(`Joined: ${titleOf(desk.state.by.get(p.from))} ${p.how} ${titleOf(desk.state.by.get(p.to))}`, (doc) => {
                       if (Object.values(doc.ties).some((t) => sameTie(t, p))) return doc; // Pressed twice, or joined in another tab.
                       const id = crypto.randomUUID();
                       return { ...doc, ties: { ...doc.ties, [id]: newTie(id, p.from, p.to, p.how, p.basis, new Date().toISOString(), { proof: p.proof, note: p.because }) } };
@@ -61,7 +63,7 @@ function PossibleLinks({ desk, possible }: { desk: Desk; possible: Possible[] })
                 >
                   Yes, join them{p.basis === "guess" ? " as a guess" : ""}
                 </button>
-                <button type="button" className={BUTTON} onClick={() => void desk.act(`Said no to: ${titleOf(desk.state.by.get(p.from))} ${p.how} ${titleOf(desk.state.by.get(p.to))}`, (doc) => ({ ...doc, passed: { ...doc.passed, [p.id]: true } }))}>
+                <button type="button" className={BUTTON} onClick={() => answer(`Said no to: ${titleOf(desk.state.by.get(p.from))} ${p.how} ${titleOf(desk.state.by.get(p.to))}`, (doc) => ({ ...doc, passed: { ...doc.passed, [p.id]: true } }))}>
                   No
                 </button>
               </div>
@@ -76,7 +78,7 @@ function PossibleLinks({ desk, possible }: { desk: Desk; possible: Possible[] })
           </button>
         )}
         {refused > 0 && (
-          <button type="button" className="underline" onClick={() => void desk.act("Asked to see the links I said no to", (doc) => ({ ...doc, passed: {} }))}>
+          <button type="button" className="underline" onClick={() => answer("Asked to see the links I said no to", (doc) => ({ ...doc, passed: {} }))}>
             Ask me again about the {refused} I said no to
           </button>
         )}
@@ -130,8 +132,8 @@ function PublicRecords({ desk }: { desk: Desk }) {
       // The line itself is kept as a record, so the link has something to stand on in the file for police.
       return {
         ...doc,
-        cards: { ...doc.cards, [record]: { id: record, kind: "record", title: `Public records: ${pair.a.name} and ${pair.b.name}`.slice(0, 120), text: `${shared.text}\n${shared.but}`, also: [], day: "", time: "", until: "", roughly: false, where: "", basis: "record", source: `Government records gathered on ${read}, put together by Civic Trace`, link: `/org/${from.records!.slug}`, role: "", sure: "", records: null, made: now, changed: now } },
-        ties: { ...doc.ties, [tie]: newTie(tie, from.id, to.id, shared.how, "record", now, { proof: [record] }) },
+        cards: { ...doc.cards, [record]: newCard(record, "record", now, { title: `Public records: ${pair.a.name} and ${pair.b.name}`.slice(0, LONGEST.title), text: `${shared.text}\n${shared.but}`, basis: "record", source: `Government records gathered on ${read}, put together by Civic Trace`, link: `/org/${from.records!.slug}` }) },
+        ties: { ...doc.ties, [tie]: newTie(tie, from.id, to.id, shared.how, shared.basis, now, { proof: [record] }) },
       };
     });
   }
@@ -176,7 +178,7 @@ function PublicRecords({ desk }: { desk: Desk }) {
                       {s.text} <span className="text-muted">{s.but}</span>
                       {s.strength > 1 && (
                         <button type="button" className={`${BUTTON} ml-2`} onClick={() => join(pair, s)}>
-                          Add this link
+                          Add this link{s.basis === "guess" ? " as a guess" : ""}
                         </button>
                       )}
                     </li>
@@ -214,13 +216,10 @@ function ToCheck({ desk, checks }: { desk: Desk; checks: Check[] }) {
                     Open it
                   </button>
                 )}
-                {listed.has(c.text) ? (
-                  <span className="text-muted">On your list</span>
-                ) : (
-                  <button type="button" className="underline" aria-label={`Put on my list: ${c.text}`} onClick={() => void addJob(desk, c.text)}>
-                    Put it on my list
-                  </button>
-                )}
+                {/* One button before and after, so the focus stays on it. */}
+                <button type="button" className={listed.has(c.text) ? "text-muted" : "underline"} aria-disabled={listed.has(c.text)} aria-label={`${listed.has(c.text) ? "On your list" : "Put on my list"}: ${c.text}`} onClick={() => void (listed.has(c.text) || addJob(desk, c.text, c.about))}>
+                  {listed.has(c.text) ? "On your list" : "Put it on my list"}
+                </button>
               </div>
             </li>
           ))}
@@ -235,13 +234,17 @@ function ToCheck({ desk, checks }: { desk: Desk; checks: Check[] }) {
   );
 }
 
-function addJob(desk: Desk, text: string) {
+/** `about` is only for lines the app wrote: the cards named in them, so a line about somebody left out of the file for police is left out too. */
+function addJob(desk: Desk, text: string, about?: string[]) {
   const id = crypto.randomUUID();
-  return desk.act(`Put on the list: ${text}`, (doc) => ({ ...doc, jobs: { ...doc.jobs, [id]: { id, text, state: "todo", answer: "", made: new Date().toISOString() } } }));
+  return desk.act(`Put on the list: ${text}`, (doc) =>
+    about && Object.values(doc.jobs).some((j) => j.text === text) ? doc : { ...doc, jobs: { ...doc.jobs, [id]: { id, text, state: "todo", answer: "", ...(about ? { about } : {}), made: new Date().toISOString() } } },
+  );
 }
 
 function Jobs({ desk }: { desk: Desk }) {
   const [text, setText] = useState("");
+  const one = useOne();
   const jobs = Object.values(desk.doc.jobs).sort((a, b) => Number(a.state === "done") - Number(b.state === "done") || a.made.localeCompare(b.made));
   return (
     <section aria-labelledby="jobs" className="text-sm">
@@ -281,12 +284,12 @@ function Jobs({ desk }: { desk: Desk }) {
         className="mt-2 flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (text.trim()) void addJob(desk, text.trim()).then((kept) => kept && setText(""));
+          if (text.trim()) void one(() => addJob(desk, text.trim()).then((kept) => kept && setText("")));
         }}
       >
         <label className="grow font-semibold">
           Something to find out or ask
-          <input value={text} onChange={(e) => setText(e.target.value)} maxLength={500} className={FIELD} />
+          <input value={text} onChange={(e) => setText(e.target.value)} maxLength={LONGEST.asking} className={FIELD} />
         </label>
         <button type="submit" className={MAIN}>
           Add to the list
@@ -328,6 +331,7 @@ function Explanations({ desk }: { desk: Desk }) {
   const { doc, state } = desk;
   const [text, setText] = useState("");
   const [ordinary, setOrdinary] = useState(false);
+  const one = useOne();
   const ideas = Object.values(doc.ideas).sort((a, b) => a.made.localeCompare(b.made));
   const pieces = state.cards.filter((c) => !isSubject(c.kind) && c.basis !== "guess").sort((a, b) => Number(isFirm(b.basis)) - Number(isFirm(a.basis)) || (a.day || "9").localeCompare(b.day || "9"));
   const weighed = weighIdeas(doc, state);
@@ -364,7 +368,7 @@ function Explanations({ desk }: { desk: Desk }) {
             </thead>
             <tbody>
               {pieces.map((c) => (
-                <Row key={c.id} desk={desk} card={c} ideas={ideas} onMark={(idea, mark) => change(`Marked “${titleOf(c)}” against “${idea.text}”`, idea.id, (i) => ({ ...i, marks: mark ? { ...i.marks, [c.id]: mark } : Object.fromEntries(Object.entries(i.marks).filter(([k]) => k !== c.id)) }))} />
+                <Row key={c.id} desk={desk} card={c} ideas={ideas} onMark={(idea, mark) => change(`Marked “${titleOf(c)}” as ${mark === "for" ? "fitting" : mark === "against" ? "going against" : "saying nothing about"} “${idea.text}”`, idea.id, (i) => ({ ...i, marks: mark ? { ...i.marks, [c.id]: mark } : Object.fromEntries(Object.entries(i.marks).filter(([k]) => k !== c.id)) }))} />
               ))}
               <tr className="border-t-2 border-line font-semibold">
                 <th scope="row" className="px-3 py-2 text-left">
@@ -372,7 +376,7 @@ function Explanations({ desk }: { desk: Desk }) {
                 </th>
                 {ideas.map((i) => (
                   <td key={i.id} className="px-3 py-2">
-                    {weighed.find((w) => w.idea.id === i.id)!.against}
+                    {weighed.find((w) => w.idea.id === i.id)!.against.length}
                   </td>
                 ))}
               </tr>
@@ -387,8 +391,8 @@ function Explanations({ desk }: { desk: Desk }) {
             e.preventDefault();
             if (!text.trim()) return;
             const id = crypto.randomUUID();
-            void desk.act(`Added the explanation: ${text.trim()}`, (d) => ({ ...d, ideas: { ...d.ideas, [id]: { id, text: text.trim(), ordinary, marks: {}, made: new Date().toISOString() } } })).then((kept) => {
-              if (!kept) return;
+            void one(async () => {
+              if (!(await desk.act(`Added the explanation: ${text.trim()}`, (d) => ({ ...d, ideas: { ...d.ideas, [id]: { id, text: text.trim(), ordinary, marks: {}, made: new Date().toISOString() } } })))) return;
               setText("");
               setOrdinary(false);
             });
@@ -396,7 +400,7 @@ function Explanations({ desk }: { desk: Desk }) {
         >
           <label className="block font-semibold">
             One way to explain it all
-            <input value={text} onChange={(e) => setText(e.target.value)} maxLength={300} className={FIELD} />
+            <input value={text} onChange={(e) => setText(e.target.value)} maxLength={LONGEST.idea} className={FIELD} />
           </label>
           <div className="flex flex-wrap items-center gap-4">
             <button type="submit" className={MAIN}>

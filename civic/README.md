@@ -10,6 +10,8 @@ you can do about it. It runs on your own computer.
   reasons, and a case file for working it through.
 - **Photos and videos.** Keep them with a question, check when and where they were taken, and cover faces
   before sharing. They stay in your browser.
+- **Your cases.** Photos, dates, notes and records as cards. See how they join on a map and as a
+  storyboard, check possible links, and make a file to hand to police. It stays in your browser.
 - **Have your say.** Your MLA, letters to start from, and fifteen ways in, from an email to running for
   office.
 - **Charities and non-profits.** What each Alberta charity reported since 2014: income from governments,
@@ -77,9 +79,10 @@ that each planted pattern is found, that look-alikes aren't, and that no invente
 4. **Questions**: open one. Read the ordinary reasons first, then work through the steps under it.
 5. **Photos and videos**: add a picture. See what the file says about itself, check its shadows against
    the sun, and save a copy with faces covered.
-6. **Who held office**: find who ran a department on the day a contract started.
-7. **Have your say**: find your MLA, then open any route.
-8. **Where the numbers come from** (`/data`): every file, its fingerprint, how often the name filter and the matching
+6. **Your cases**: press *Look around a made-up case*, then open each part from left to right.
+7. **Who held office**: find who ran a department on the day a contract started.
+8. **Have your say**: find your MLA, then open any route.
+9. **Where the numbers come from** (`/data`): every file, its fingerprint, how often the name filter and the matching
    get it wrong, and the faults we found in the government's files.
 
 ## The documents
@@ -103,8 +106,11 @@ that each planted pattern is found, that look-alikes aren't, and that no invente
 - **No lawyer and no person has checked it.** The rules and phone numbers were read by AI models on
   2026-12-23, some only in search results.
 - **The photo checks were tested on files we made**, not on pictures from a range of real phones.
-- **Photos and videos live in the browser.** Clearing it deletes them, so keep the originals. The limit
+- **Cases, photos and videos live in the browser.** Clearing it deletes them, so keep the originals and
+  save backups. A backup isn't locked: anyone who gets the file can read it. The limit
   is 500 MB a file. Some phone formats (HEIC, HEVC) can be kept but not shown in every browser.
+- **No police service or lawyer has looked at the file for police.** A possible link is a question. It
+  isn't evidence.
 - **It hasn't been tried with real users**, or by people who use assistive technology. English only.
 - **There's no way to ask for a correction yet**, which is one reason it isn't online.
 - **The office list has gaps.** Most councils aren't in it. Neither are past councillors, MPs and

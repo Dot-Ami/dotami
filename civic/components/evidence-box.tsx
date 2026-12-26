@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { EvidenceCard } from "@/components/evidence-card";
+import { CalledOff } from "@/lib/browser-db";
+import { caseOf, whenChanged } from "@/lib/case/steps";
 import { readDetails, sha256 } from "@/lib/evidence/details";
 import { samePicture } from "@/lib/evidence/likeness";
 import { pictureLikeness } from "@/lib/evidence/picture";
@@ -56,6 +58,9 @@ export function EvidenceBox({ caseId, question, onChange }: { caseId: string; qu
     onChange?.();
   }, [caseId, onChange]);
   useEffect(() => void refresh(), [refresh]);
+  // A case's files can also be added, moved or removed somewhere else: brought in from another page, or in another tab.
+  const board = caseOf(caseId);
+  useEffect(() => (board ? whenChanged(board, () => void refresh()) : undefined), [board, refresh]);
   // The picker is switched off while files are read, which drops the focus. This gives it back.
   useEffect(() => {
     if (!busy && wasPicking.current && document.activeElement === document.body) picker.current?.focus();
@@ -88,6 +93,10 @@ export function EvidenceBox({ caseId, question, onChange }: { caseId: string; qu
           await addItem({ id: crypto.randomUUID(), caseId, question, name, type, size: file.size, sha256: fingerprint, addedAt: new Date().toISOString(), details, likeness: await pictureLikeness(file), from, said: { when: "", where: "", source: "", note: "" } }, file);
           added += 1;
         } catch (error) {
+          if (error instanceof CalledOff) {
+            wrong.push(`This case was deleted, so ${name} wasn't kept.`);
+            break;
+          }
           wrong.push(error instanceof DOMException && error.name === "QuotaExceededError" ? `There isn't enough room in this browser for ${name}.` : `${name} couldn't be added.`);
         }
     }
@@ -103,7 +112,7 @@ export function EvidenceBox({ caseId, question, onChange }: { caseId: string; qu
 
   async function remove(item: EvidenceItem) {
     try {
-      await removeItem(item.id);
+      await removeItem(item);
     } catch {
       return setProblems([`${item.name} couldn't be removed.`]);
     }

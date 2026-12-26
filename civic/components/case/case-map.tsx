@@ -31,13 +31,15 @@ function lines(title: string): string[] {
 export function CaseMap({ desk }: { desk: Desk }) {
   const { doc, state, act } = desk;
   const [shown, setShown] = useState<ReadonlySet<Kind>>(new Set(EVERY));
-  const [picked, setPicked] = useState("");
+  const [pressed, setPicked] = useState("");
   const [joining, setJoining] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [moving, setMoving] = useState<{ id: string; spot: Spot } | null>(null);
   const [ends, setEnds] = useState({ from: "", to: "" });
   const frame = useRef<HTMLDivElement>(null);
   const grip = useRef<{ id: string; x: number; y: number; spot: Spot; moved: boolean } | null>(null);
+  /** The press that is ending was a drag, so its click means nothing. */
+  const dragged = useRef(false);
 
   const spots = useMemo(() => layout(state.cards.map((c) => c.id), state.ties, doc.spots), [state, doc.spots]);
   // Once a card has been drawn it stays put, so the map a person has learned doesn't shuffle when they add to it.
@@ -51,13 +53,24 @@ export function CaseMap({ desk }: { desk: Desk }) {
   const ties = state.ties.filter((t) => shown.has(state.by.get(t.from)!.kind) && shown.has(state.by.get(t.to)!.kind));
   const path = useMemo(() => (ends.from && ends.to && ends.from !== ends.to ? pathBetween(state, ends.from, ends.to) : null), [state, ends]);
   const onPath = new Set(path?.steps.flatMap((s) => [s.card.id, s.tie?.id ?? ""]));
+  // A card whose kind is switched off isn't on the map, so it can't dim the rest.
+  const picked = pressed && shown.has(state.by.get(pressed)?.kind ?? "file") && state.by.has(pressed) ? pressed : "";
   const near = new Set(ties.flatMap((t) => (t.from === picked || t.to === picked ? [t.from, t.to] : [])));
   const faded = (id: string) => (path ? !onPath.has(id) : picked !== "" && picked !== id && !near.has(id));
-  const place = (id: string, spot: Spot) => void act("", (d) => ({ ...d, spots: { ...d.spots, [id]: spot } }));
+  /** From where the card is kept, not from where it was last drawn, so a key held down loses no steps. */
+  const nudge = (id: string, [right, down]: number[]) =>
+    void act("", (d) => {
+      const was = d.spots[id] ?? spots.get(id)!;
+      return { ...d, spots: { ...d.spots, [id]: { x: Math.max(0, was.x + right), y: Math.max(0, was.y + down) } } };
+    });
 
   const width = Math.max(320, ...cards.map((c) => at(c.id).x + BOX.width + EDGE));
   const height = Math.max(240, ...cards.map((c) => at(c.id).y + BOX.height + EDGE));
-  const fit = (least = 0.3) => frame.current && setZoom(Math.max(least, Math.min(1, (frame.current.clientWidth - 4) / width)));
+  const fit = () => {
+    if (!frame.current) return;
+    setZoom(Math.max(0.3, Math.min(1, (frame.current.clientWidth - 4) / width, (window.innerHeight * 0.7 - 4) / height)));
+    frame.current.scrollTo(0, 0);
+  };
 
   // Opens with the whole map in sight where it can still be read, and on the best joined card where it can't.
   const opened = useRef(false);
@@ -115,10 +128,10 @@ export function CaseMap({ desk }: { desk: Desk }) {
           <button type="button" className={BUTTON} aria-label="Bigger" onClick={() => setZoom((z) => Math.min(2, z * 1.25))}>
             +
           </button>
-          <button type="button" className={BUTTON} onClick={() => fit()}>
+          <button type="button" className={BUTTON} onClick={fit}>
             Fit
           </button>
-          <button type="button" className={BUTTON} onClick={() => void act("", (d) => ({ ...d, spots: {} }))}>
+          <button type="button" className={BUTTON} title="Lays the map out afresh. Undo puts yours back." onClick={() => void act("Tidied up the map", (d) => ({ ...d, spots: {} }))}>
             Tidy up
           </button>
         </div>
@@ -161,9 +174,10 @@ export function CaseMap({ desk }: { desk: Desk }) {
                   aria-label={`${KINDS[c.kind].name}: ${titleOf(c)}. ${BASES[c.basis].short}.`}
                   transform={`translate(${spot.x} ${spot.y})`}
                   opacity={faded(c.id) ? 0.35 : 1}
-                  className="cursor-grab outline-none [&:focus-visible>rect]:stroke-[4]"
-                  style={{ touchAction: "none" }}
+                  // A finger lands on what is drawn, not on the group around it. A drag must move the card and not the page.
+                  className="cursor-grab outline-none [&:focus-visible>rect]:stroke-[4] [&_*]:touch-none"
                   onPointerDown={(e) => {
+                    dragged.current = false;
                     if (e.button !== 0) return;
                     grip.current = { id: c.id, x: e.clientX, y: e.clientY, spot, moved: false };
                     e.currentTarget.setPointerCapture(e.pointerId);
@@ -179,19 +193,25 @@ export function CaseMap({ desk }: { desk: Desk }) {
                   onPointerUp={() => {
                     const held = grip.current;
                     grip.current = null;
-                    if (!held?.moved) return held ? press(c.id) : undefined;
+                    if (!held?.moved) return;
+                    dragged.current = true;
                     if (moving) void act("", (d) => ({ ...d, spots: { ...d.spots, [c.id]: moving.spot } })).then(() => setMoving(null));
                   }}
                   onPointerCancel={() => {
                     grip.current = null;
                     setMoving(null);
                   }}
+                  // Answered at the click, which a finger sends last. Any sooner, and what opens under the finger gets the click.
+                  onClick={() => {
+                    if (!dragged.current) press(c.id);
+                    dragged.current = false;
+                  }}
                   onDoubleClick={() => desk.open(c.id)}
                   onKeyDown={(e) => {
                     const step = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key];
                     if (step) {
                       e.preventDefault();
-                      place(c.id, { x: Math.max(0, spot.x + step[0]), y: Math.max(0, spot.y + step[1]) });
+                      nudge(c.id, step);
                     } else if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       press(c.id);
@@ -216,8 +236,8 @@ export function CaseMap({ desk }: { desk: Desk }) {
           </svg>
         </div>
 
-        <div className="grid items-start gap-4 text-sm [overflow-wrap:anywhere] sm:grid-cols-2">
-          <section aria-label="The card you picked" aria-live="polite" className="space-y-2 rounded border border-line bg-card p-3">
+        {/* Stays at the foot of the screen while the map is in view, so a press shows its answer without moving the page. */}
+          <section aria-label="The card you picked" aria-live="polite" className={`space-y-2 rounded border border-line bg-card p-3 text-sm [overflow-wrap:anywhere] ${card ? "sticky bottom-2 z-10 max-h-[45vh] overflow-y-auto shadow-lg" : ""}`}>
             {!card ? (
               <p>Press a card to see what it’s joined to. Drag one to move it, or use the arrow keys.</p>
             ) : joining ? (
@@ -229,9 +249,14 @@ export function CaseMap({ desk }: { desk: Desk }) {
               </p>
             ) : (
               <>
-                <p className="font-semibold">
-                  <KindIcon kind={card.kind} /> {titleOf(card)}
-                </p>
+                <div className="flex items-start justify-between gap-3">
+                  <p className="font-semibold">
+                    <KindIcon kind={card.kind} /> {titleOf(card)}
+                  </p>
+                  <button type="button" className="shrink-0 underline" onClick={() => setPicked("")}>
+                    Put it away
+                  </button>
+                </div>
                 <p className="flex flex-wrap gap-x-3 text-muted">
                   <BasisMark basis={card.basis} />
                   {whenLabel(card)}
@@ -260,16 +285,18 @@ export function CaseMap({ desk }: { desk: Desk }) {
             )}
           </section>
 
-          <section aria-labelledby="between" className="space-y-2 rounded border border-line bg-card p-3">
+          <section aria-labelledby="between" className="space-y-2 rounded border border-line bg-card p-3 text-sm [overflow-wrap:anywhere]">
             <h2 id="between" className="font-semibold">
               How are these two joined?
             </h2>
-            {(["from", "to"] as const).map((end) => (
-              <select key={end} aria-label={end === "from" ? "First card" : "Second card"} value={ends[end]} onChange={(e) => (setPicked(""), setEnds({ ...ends, [end]: e.target.value }))} className={FIELD}>
-                <option value="">Pick a card</option>
-                <CardOptions cards={state.cards} without={end === "from" ? ends.to : ends.from} />
-              </select>
-            ))}
+            <div className="grid gap-x-3 sm:grid-cols-2">
+              {(["from", "to"] as const).map((end) => (
+                <select key={end} aria-label={end === "from" ? "First card" : "Second card"} value={ends[end]} onChange={(e) => (setPicked(""), setEnds({ ...ends, [end]: e.target.value }))} className={FIELD}>
+                  <option value="">Pick a card</option>
+                  <CardOptions cards={state.cards} without={end === "from" ? ends.to : ends.from} />
+                </select>
+              ))}
+            </div>
             <div role="status">
               {ends.from &&
                 ends.to &&
@@ -296,7 +323,6 @@ export function CaseMap({ desk }: { desk: Desk }) {
                 ))}
             </div>
           </section>
-        </div>
       </div>
 
       <details className="text-sm">

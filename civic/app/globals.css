@@ -111,7 +111,34 @@ a:hover {
   background: var(--color-open-bg);
 }
 
+/* Paper is white, whatever the screen is set to. */
 @media print {
+  :root {
+    color-scheme: light;
+    --color-paper: #ffffff;
+    --color-ink: #1f2328;
+    --color-muted: #59636e;
+    --color-line: #d8dee4;
+    --color-card: #ffffff;
+    --color-doc: #0b5cad;
+    --color-doc-bg: #eef5fc;
+    --color-interp: #6a3fb5;
+    --color-interp-bg: #f4effb;
+    --color-open: #8a5a00;
+    --color-open-bg: #fdf6e3;
+    --color-act: #1a7f37;
+    --color-act-bg: #eef8f0;
+    --color-warn: #a4370c;
+    --color-warn-bg: #fdf0ea;
+    --color-demo: #7a2e8c;
+    --color-demo-bg: #f8eefa;
+    --color-bar: #0b5cad;
+    --color-bar-strong: #a4370c;
+    --color-event: #1a80e0;
+    --color-person: #7a2097;
+    --color-organisation: #a84a10;
+    --color-place: #1fa06f;
+  }
   .no-print {
     display: none !important;
   }

@@ -1,6 +1,7 @@
 "use client";
 
-import { ask, work } from "../browser-db";
+import { ask, work, type Shelf } from "../browser-db";
+import { caseOf, noteFile, tell } from "../case/steps";
 import type { FileDetails } from "./details";
 
 /**
@@ -44,36 +45,56 @@ export async function getFile(id: string): Promise<Blob | null> {
   return (await ask<Blob | undefined>(["files"], (tx) => tx.objectStore("files").get(id))) ?? null;
 }
 
+/** A file on a case is part of that case, so whatever is done to one is counted and written down there in the same piece of work. */
+const SHELVES: Shelf[] = ["items", "files", "cases", "steps"];
+
+/** Keeps a file. Refused when it is for a case that has been deleted meanwhile. */
 export async function addItem(item: EvidenceItem, file: Blob): Promise<void> {
-  await work(["items", "files"], "readwrite", (tx) => {
+  const board = caseOf(item.caseId);
+  await work(SHELVES, "readwrite", (tx) => {
     tx.objectStore("files").put(file, item.id);
     tx.objectStore("items").put(item);
+    if (board) noteFile(tx, board, `Added ${item.name}`);
     return () => undefined;
   });
+  if (board) tell(board);
 }
 
 /** Changes one item as it stands now, not as this tab last saw it. False when the file has been removed. */
-function alter(id: string, how: (item: EvidenceItem) => EvidenceItem): Promise<boolean> {
-  return work(["items"], "readwrite", (tx) => {
+async function alter(id: string, words: (name: string) => string, how: (item: EvidenceItem) => EvidenceItem): Promise<boolean> {
+  let board: string | null = null;
+  const kept = await work(SHELVES, "readwrite", (tx) => {
     const items = tx.objectStore("items");
     const found = items.get(id) as IDBRequest<EvidenceItem | undefined>;
-    found.onsuccess = () => found.result && items.put(how(found.result));
+    found.onsuccess = () => {
+      if (!found.result) return;
+      const next = how(found.result);
+      items.put(next);
+      board = caseOf(next.caseId);
+      if (board) noteFile(tx, board, words(next.name));
+    };
     return () => found.result !== undefined;
   });
+  if (board) tell(board);
+  return kept;
 }
 
 /** Saves one answer, leaving the others as another tab may have left them. */
-export const saveSaid = (id: string, answer: Partial<EvidenceItem["said"]>) => alter(id, (item) => ({ ...item, said: { ...item.said, ...answer } }));
+export const saveSaid = (id: string, answer: Partial<EvidenceItem["said"]>) => alter(id, (name) => `Wrote beside ${name}`, (item) => ({ ...item, said: { ...item.said, ...answer } }));
 
 /** Moves a file to another question or case. The file itself isn't touched. */
-export const moveItem = (id: string, caseId: string) => alter(id, (item) => ({ ...item, caseId, question: undefined }));
+export const moveItem = (id: string, caseId: string) => alter(id, (name) => `Brought in ${name}`, (item) => ({ ...item, caseId, question: undefined }));
 
-export async function removeItem(id: string): Promise<void> {
-  await work(["items", "files"], "readwrite", (tx) => {
+/** Takes a file out for good. */
+export async function removeItem({ id, name, caseId }: Pick<EvidenceItem, "id" | "name" | "caseId">): Promise<void> {
+  const board = caseOf(caseId);
+  await work(SHELVES, "readwrite", (tx) => {
     tx.objectStore("files").delete(id);
     tx.objectStore("items").delete(id);
+    if (board) noteFile(tx, board, `Removed ${name}`);
     return () => undefined;
   });
+  if (board) tell(board);
 }
 
 /** Everything the browser's database holds: photos, videos, and cases with their history. */

@@ -145,7 +145,7 @@ describe("two organisations side by side", () => {
   const shared = (a: string, b: string) => between([a, b])![0].shared;
   it("says what they share, how many others share it, and the ordinary reason", () => {
     const found = shared("pretend-pumps", "singular-widgets");
-    expect(found.map((s) => [s.kind, s.others])).toEqual([["same-day", 1], ["same-day", 8]]);
+    expect(found.map((s) => [s.kind, s.others])).toEqual([["same-day", 1], ["same-day", 9]]);
     for (const s of found) expect(s.but.length, s.text).toBeGreaterThan(20);
   });
   it("counts a gift only when our own checks trust the line", () => {

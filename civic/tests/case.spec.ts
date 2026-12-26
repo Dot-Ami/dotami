@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { live, whenTaken } from "@/lib/case/cards";
-import { days, details, names } from "@/lib/case/extract";
+import { days, details, isPlainlyOrganisation, names } from "@/lib/case/extract";
 import { findLinks, metresApart } from "@/lib/case/find";
 import { BOX, layout } from "@/lib/case/layout";
-import { changes, newCard, newCase, newTie, readCase, renamed, safeLink, takeBack, weakest, withoutCard, type Card, type CaseDoc, type Kind, type Tie } from "@/lib/case/model";
+import { changes, newCard, newCase, newTie, readCase, renamed, safeLink, sinceBackup, takeBack, weakest, wholeLink, withoutCard, type Card, type CaseDoc, type Kind, type Tie } from "@/lib/case/model";
 import { fingerprints, policeFile, policeHtml, safeName } from "@/lib/case/police";
 import { factsOf } from "@/lib/case/records";
 import { gapLabel, story } from "@/lib/case/story";
@@ -14,7 +14,7 @@ import type { EvidenceItem } from "@/lib/evidence/store";
 
 /** Every person, firm and place in this file is invented. */
 const NOW = "2026-12-26T12:00:00.000Z";
-const card = (id: string, kind: Kind, given: Partial<Card> = {}) => newCard(id, kind, NOW, { title: id, ...given });
+const card = (id: string, kind: Kind, given: Partial<Card> = {}) => newCard(id, kind, NOW, { title: id, basis: "saw", ...given });
 const tie = (from: string, to: string, given: Partial<Tie> = {}) => newTie(`${from}-${to}`, from, to, given.how ?? "was at", given.basis ?? "saw", NOW, given);
 const of = <T extends { id: string }>(list: T[]) => Object.fromEntries(list.map((x) => [x.id, x]));
 const made = (cards: Card[], ties: Tie[] = [], more: Partial<CaseDoc> = {}): CaseDoc => ({ ...newCase("case-1", "Pretend case", "Who took the pretend sign?", NOW), cards: of(cards), ties: of(ties), ...more });
@@ -40,6 +40,16 @@ describe("history", () => {
   it("doesn't count moving a card on the map", () => {
     const before = made([card("a", "note")]);
     expect(changes(before, { ...before, spots: { a: { x: 5, y: 5 } } })).toEqual([]);
+  });
+  it("puts the map back as it was after tidying up", () => {
+    const before = made([card("a", "note"), card("b", "note")], [], { spots: { a: { x: 5, y: 5 }, b: { x: 300, y: 5 } } });
+    const tidy = { ...before, spots: {} };
+    expect(takeBack(tidy, changes(before, tidy))).toEqual(before);
+  });
+  it("starts a card as a guess, and counts what a backup doesn't have yet", () => {
+    expect(newCard("a", "person", NOW).basis).toBe("guess"); // Nobody said they saw it.
+    const doc = made([], [], { rev: 7 });
+    expect([sinceBackup(doc), sinceBackup({ ...doc, backedUp: { at: NOW, rev: 7 } }), sinceBackup({ ...doc, backedUp: { at: NOW, rev: 4 } })]).toEqual([7, 0, 3]);
   });
   it("takes a removed card out of proof, marks, spots and what was left out", () => {
     const doc = made([card("a", "person"), card("b", "person"), card("n", "note")], [tie("a", "b", { proof: ["n"] })], { ideas: { i: { id: "i", text: "x", ordinary: true, marks: { n: "for" }, made: NOW } }, out: { n: true }, spots: { n: { x: 1, y: 1 } } });
@@ -75,6 +85,16 @@ describe("reading a case from a file somebody else may have made", () => {
     expect(["https://example.com/a", "/org/pretend"].map(safeLink)).toEqual(["https://example.com/a", "/org/pretend"]);
     for (const bad of ["javascript:alert(1)", "data:text/html,x", "//evil.example", "/\\evil.example", 'https://a"b', "file:///etc", 5]) expect(safeLink(bad)).toBe("");
   });
+  it("makes a whole address of one typed the short way, and never keeps half of a long one", () => {
+    expect([" www.pretend.example/a ", "https://pretend.example", "/org/pretend"].map(wholeLink)).toEqual(["https://www.pretend.example/a", "https://pretend.example", "/org/pretend"]);
+    for (const bad of ["the newspaper", "javascript:alert(1)", "pretend", ""]) expect(wholeLink(bad), bad).toBe("");
+    expect(safeLink(`https://pretend.example/${"a".repeat(3000)}`)).toBe("");
+  });
+  it("keeps which cards a line on the list is about", () => {
+    const doc = made([card("a", "person")], [], { jobs: { j: { id: "j", text: "Ask", state: "todo", answer: "", about: ["a", "gone"], made: NOW } } });
+    expect(readCase(JSON.parse(JSON.stringify(doc)))!.jobs.j.about).toEqual(["a"]);
+    expect(renamed({ ...doc, jobs: { j: { ...doc.jobs.j, about: ["a"] } } }, new Map([["a", "A1"]]), "case-2").jobs.j.about).toEqual(["A1"]);
+  });
   it("opens under new ids, with everything still pointing at the right card", () => {
     const doc = made([card("a", "person"), card("b", "event")], [tie("a", "b", { proof: ["b"] })], { out: { b: true }, spots: { a: { x: 1, y: 2 } }, passed: { "named|a|b": true }, ideas: { i: { id: "i", text: "x", ordinary: true, marks: { b: "for" }, made: NOW } } });
     const to = renamed(doc, new Map([["a", "A1"], ["b", "B1"]]), "case-2");
@@ -103,6 +123,19 @@ describe("reading notes", () => {
       { name: "Zephyrine Quillfeather", kind: "person" }, { name: "Tobias O'Wimple", kind: "person" }, { name: "Pretend Lake Hotel", kind: "place" }, { name: "Fabricated Software Ltd.", kind: "organisation" }, { name: "Society of Imaginary Arts", kind: "organisation" },
     ]);
   });
+  it("splits two names joined by “and”, keeps initials, and asks when a name could be either", () => {
+    const read = (text: string) => names(text).map((n) => [n.name, n.kind]);
+    expect(read("Later A. B. Nonesuch and Zephyrine Quillfeather went in.")).toEqual([["A. B. Nonesuch", "person"], ["Zephyrine Quillfeather", "person"]]);
+    expect(read("We saw Jordan Bank there.")).toEqual([["Jordan Bank", ""]]);
+    expect(read("The truck had ABC-1234 and INV-20417 on it.")).toEqual([]); // A plate or a file number is not a name.
+  });
+  it("doesn't call a truck's model, a road or a date a plate or a number", () => {
+    expect(details("A RAM 1500 on HWY 216, near TWP 534, on 2026-MAR-03. My postal code is T0T 0T0.")).toEqual([]);
+  });
+  it("only calls a name an organisation's when the name says so", () => {
+    expect(["Fabricated Software Ltd.", "Society of Imaginary Arts"].map(isPlainlyOrganisation)).toEqual([true, true]);
+    expect(["Zephyrine Quillfeather", "Pretend Pumps"].map(isPlainlyOrganisation)).toEqual([false, false]);
+  });
   it("stays quick on a long and awkward note", () => {
     const start = performance.now();
     for (const nasty of ["A".repeat(6000), "Aa ".repeat(2000), "1-".repeat(3000), "a@".repeat(3000), "$1,000,".repeat(850), "A-1/".repeat(1500), "www.".repeat(1500)]) [details(nasty), days(nasty), names(nasty)];
@@ -117,9 +150,18 @@ describe("possible links", () => {
   it("offers a name found in a note, whatever its accents, and stops once joined or refused", () => {
     const note = card("n", "note", { title: "Friday", text: "I saw Zéphyrine Quillfeather by the gate." });
     const [one] = find([quill, note]);
-    expect(one).toMatchObject({ id: "named|q|n", how: "is named in", basis: "record", but: expect.stringContaining("share a name") });
+    expect(one).toMatchObject({ id: "named|q|n", how: "is named in", basis: "saw", but: expect.stringContaining("share a name") });
     expect(find([quill, note], [tie("n", "q")])).toEqual([]);
     expect(find([quill, note], [], [], { [one.id]: true })).toEqual([]);
+  });
+  it("is never surer than the words it came from", () => {
+    const note = (basis: Card["basis"]) => card("n", "note", { text: "Zephyrine Quillfeather was there.", basis });
+    expect((["told", "guess"] as const).map((b) => find([quill, note(b)])[0].basis)).toEqual(["told", "guess"]);
+    expect(find([card("a", "note", { text: "780-555-0134", basis: "told" }), card("b", "record", { text: "780-555-0134", basis: "record" })])[0].basis).toBe("told");
+  });
+  it("doesn't make one name out of two sentences, and puts a name of one word last", () => {
+    expect(find([card("b", "person", { title: "Barnaby Nonesuch" }), card("n", "note", { text: "So said Barnaby. Nonesuch Bakery was shut." })])).toEqual([]);
+    expect(find([card("w", "person", { title: "Winnifred" }), card("n", "note", { text: "Winnifred was there." })])).toMatchObject([{ strength: 1, but: expect.stringContaining("a town, a street or someone else") }]);
   });
   it("doesn't match part of a word, a surname alone or a short nickname", () => {
     expect(find([card("s", "person", { title: "Ann" }), card("n", "note", { text: "Ann brought a banner. Annette too." })])).toEqual([]);
@@ -174,8 +216,18 @@ describe("weighing", () => {
   it("puts a guess that everything hangs on first, and an impossible pair of places beside it", () => {
     const where = (id: string, place: string, time: string) => card(id, "event", { day: "2026-03-01", time, where: place });
     const doc = made([card("q", "person"), where("e1", "Pretend Mall", "14:00"), where("e2", "Nowhere Lake", "14:05"), where("e3", "Pretend Mall", "18:00")], [tie("q", "e1"), tie("q", "e2"), tie("q", "e3")]);
-    expect(toCheck(doc, live(doc, []), []).filter((c) => c.id.startsWith("clash"))).toHaveLength(1);
+    const clashes = (d: CaseDoc) => toCheck(d, live(d, []), []).filter((c) => c.id.startsWith("clash"));
+    expect(clashes(doc)).toMatchObject([{ text: expect.stringMatching(/^Your cards put “q” at “Pretend Mall” and “Nowhere Lake” within ten minutes: “e1” and “e2”/), about: ["q", "e1", "e2"] }]);
+    // A guess, or having been told about a thing, puts nobody anywhere.
+    expect(clashes({ ...doc, ties: { ...doc.ties, "q-e2": { ...doc.ties["q-e2"], basis: "guess" } } })).toEqual([]);
+    expect(clashes({ ...doc, ties: { ...doc.ties, "q-e2": { ...doc.ties["q-e2"], how: "told me about" } } })).toEqual([]);
     expect(toCheck(chain, live(chain, []), [])[0]).toMatchObject({ id: "hinge|b-c", todo: expect.stringContaining("before any other") });
+  });
+  it("reminds about a person or an event left as a guess, and says which cards a line is about", () => {
+    const doc = made([card("q", "person", { basis: "guess" }), card("e", "event", { basis: "guess", day: "2026-03-01" }), card("n", "note", { basis: "guess" })], [tie("q", "e")]);
+    const checks = toCheck(doc, live(doc, []), []);
+    expect(checks.filter((c) => c.id.startsWith("part|")).map((c) => [c.id, c.about]).sort()).toEqual([["part|e", ["e"]], ["part|q", ["q"]]]);
+    expect(checks.every((c) => c.about.length > 0)).toBe(true);
   });
   it("asks how a person in a photo is known, who told, and where a file came from", () => {
     const items = [photo("p")];
@@ -196,11 +248,11 @@ describe("weighing", () => {
       ideas: { a: { id: "a", text: "A thief took it", ordinary: false, marks: { n: "against", g: "against", m: "for" }, made: "1" }, b: { id: "b", text: "It blew away", ordinary: true, marks: { n: "for", g: "against" }, made: "2" } },
     });
     const weighed = weighIdeas(doc, live(doc, []));
-    expect(weighed.map((w) => [w.idea.id, w.against, w.for])).toEqual([["b", 0, 1], ["a", 1, 1]]);
+    expect(weighed.map((w) => [w.idea.id, w.against, w.for])).toEqual([["b", [], ["n"]], ["a", ["n"], ["m"]]]);
     expect(ideaSummary(weighed, 3)).toContain("doesn’t make it true");
-    const level = weighed.map((w) => ({ ...w, against: 1 }));
+    const level = weighed.map((w) => ({ ...w, against: ["n"] }));
     expect(ideaSummary(level, 3)).toMatch(/^One thing goes against either .* or .*don|doesn’t tell them apart/);
-    for (const n of [[], weighed.slice(0, 1), weighed.map((w) => ({ ...w, against: 0, for: 0 }))]) expect(ideaSummary(n, 0)).not.toMatch(/undefined|true/);
+    for (const n of [[], weighed.slice(0, 1), weighed.map((w) => ({ ...w, against: [], for: [] }))]) expect(ideaSummary(n, 0)).not.toMatch(/undefined|true/);
   });
 });
 
@@ -247,7 +299,7 @@ describe("the storyboard", () => {
     const doc = made([card("late", "event", { day: "2026-03-20" }), card("e", "event", { day: "2026-03-01", time: "14:00" }), card("d", "event", { day: "2026-03-01" }), card("none", "event"), card("q", "person"), card("w", "place")], [tie("q", "e"), tie("late", "q", { basis: "guess" }), tie("w", "e")]);
     const told = story(live(doc, [photo("p", { said: { when: "2026-03-02T09:00", where: "", source: "", note: "" } })]));
     expect(told.frames.map((f) => [f.card.id, f.gap])).toEqual([["d", ""], ["e", ""], ["p", "1 day later"], ["late", "3 weeks later"]]);
-    expect(told.rows.map((r) => [r.card.id, r.at.map((m) => m?.tie.basis ?? "")])).toEqual([["q", ["", "saw", "", "guess"]], ["w", ["", "saw", "", ""]]]);
+    expect(told.rows.map((r) => [r.card.id, r.at.map((m) => m?.basis ?? "")])).toEqual([["q", ["", "saw", "", "guess"]], ["w", ["", "saw", "", ""]]]);
     expect(told.undated.map((c) => c.id)).toEqual(["none"]);
     expect(["2026-03-01", "2026-05-10", "2029-03-01"].map((d) => gapLabel("2026-03-01", d))).toEqual(["", "2 months later", "3 years later"]);
   });
@@ -256,6 +308,10 @@ describe("the storyboard", () => {
       tie("told", "e", { how: "told me about" }), tie("told", "n", { how: "is named in" }), tie("was", "e", { how: "Was at " }), tie("was", "n", { how: "is shown in" }), tie("both", "e", { how: "told me about" }), tie("both", "e", { id: "second", how: "saw" }), tie("own", "e", { how: "was rumoured to be near" }),
     ]);
     expect(Object.fromEntries(story(live(doc, [])).rows.map((r) => [r.card.id, r.at.map((m) => m?.there ?? null)]))).toEqual({ told: [false, false], was: [true, false], both: [true, null], own: [false, null] });
+  });
+  it("is no surer that somebody was there than the panel, the link and their own card are", () => {
+    const at = (panel: Card["basis"], link: Card["basis"], own: Card["basis"]) => story(live(made([card("e", "event", { day: "2026-03-01", basis: panel }), card("q", "person", { basis: own })], [tie("q", "e", { basis: link })]), [])).rows[0].at[0]!.basis;
+    expect([at("saw", "saw", "saw"), at("saw", "told", "saw"), at("guess", "saw", "saw"), at("saw", "saw", "guess")]).toEqual(["saw", "told", "guess", "guess"]);
   });
   it("puts a file's own time on Alberta's clock, and lets the person's word come first", () => {
     const item = photo("p", { details: { ...photo("x").details, taken: "2026-07-02T02:00:00", offset: "+00:00" } });
@@ -297,6 +353,28 @@ describe("the file for police", () => {
     expect(file.files[0].path).toMatch(/^files\/1\/[^/]*\.jpg$/);
     expect(fingerprints(file)).toBe(`${"a".repeat(64)}  ${file.files[0].path}\n`);
     expect([safeName("../../etc/passwd"), safeName(".."), safeName("a:b?.jpg"), safeName("")]).toEqual(["__.._etc_passwd", "_", "a_b_.jpg", "file"]);
+  });
+  it("cuts a name where an emoji stands without leaving half of it", () => {
+    const cut = safeName(`${"🙂".repeat(60)}a.jpg`); // The cut falls inside one.
+    expect([encodeURIComponent(cut).length > 0, cut.startsWith("_")]).toEqual([true, true]);
+    expect(safeName("\ud83d.jpg")).toBe("_.jpg");
+  });
+  it("numbers what is under the explanations, and calls them ideas and not findings", () => {
+    const with2 = { ...doc, ideas: { i: { id: "i", text: "The wind took it", ordinary: true, marks: { n: "against" as const }, made: NOW } } };
+    const page = policeHtml(policeFile(with2, live(with2, items), items, "2026-12-26"));
+    expect(page).toContain("These are my own ideas, not findings.");
+    expect(page).toMatch(/The wind took it[\s\S]{0,80}Note 1/);
+  });
+  it("doesn't let a held-back name in through a source, a note on a link or the list, and warns about the person's own words", () => {
+    const kept = made(
+      [card("b", "person", { title: "Barnaby Nonesuch" }), card("w", "person"), card("n", "note", { title: "What was said", text: "Something fell.", basis: "told", source: "Barnaby Nonesuch, in March" }), card("own", "note", { title: "My note", text: "I asked Barnaby Nonesuch about it." })],
+      [tie("w", "n", { how: "is named in", note: "Barnaby Nonesuch pointed them out" })],
+      { out: { b: true }, jobs: { j: { id: "j", text: "Say how you know Barnaby Nonesuch", state: "todo", answer: "", about: ["b"], made: NOW } } },
+    );
+    const out = policeFile(kept, live(kept, []), [], "2026-12-26");
+    expect(policeHtml(out).match(/Barnaby/g)).toHaveLength(1); // Only in the note the person wrote, which is never changed for them.
+    expect(out.stillNamed).toEqual([{ name: "Barnaby Nonesuch", under: [expect.any(String)] }]);
+    expect(policeHtml(out)).toContain("someone or something left out of this file");
   });
   it("never says anyone is guilty", () => {
     expect(policeHtml(file)).toContain("not a finding that anyone did wrong");

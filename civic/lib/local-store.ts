@@ -24,6 +24,14 @@ export function save(key: string, value: unknown): void {
   }
 }
 
+export function forget(key: string): void {
+  try {
+    window.localStorage.removeItem(PREFIX + key);
+  } catch {
+    // Nothing stored, or storage blocked.
+  }
+}
+
 export function clearAll(): void {
   try {
     for (const key of Object.keys(window.localStorage))

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 
 import { EvidenceBox } from "@/components/evidence-box";
-import { filesOf } from "@/lib/case/cards";
+import { filesOf } from "@/lib/case/steps";
 import { LOOSE, listItems } from "@/lib/evidence/store";
 
 /** Files not tied to a question, and the way back to the questions that have some. */

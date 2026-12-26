@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { CoverTool } from "@/components/cover-tool";
 import { Slider } from "@/components/slider";
 import { SunCheck } from "@/components/sun-check";
+import { caseOf } from "@/lib/case/steps";
 import { clockLabel, fileLines, megabytes } from "@/lib/evidence/checks";
 import { giveFile, stillFrom } from "@/lib/evidence/picture";
 import { getFile, getItem, saveSaid, type EvidenceItem } from "@/lib/evidence/store";
@@ -214,7 +215,9 @@ export function EvidenceCard({ item, heading: Name, copies, busy, onStill, onRem
           )}
           {sure ? (
             <span className="flex flex-wrap gap-x-4">
-              <span id={`${id}-sure`}>Remove {item.name} from this browser?</span>
+              <span id={`${id}-sure`}>
+                Remove {item.name} from this browser? What you wrote beside it goes too{caseOf(item.caseId) && ", and so do its links"}. It can&rsquo;t be undone.
+              </span>
               <button
               type="button"
               autoFocus

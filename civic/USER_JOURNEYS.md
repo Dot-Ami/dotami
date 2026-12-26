@@ -50,6 +50,20 @@
 | 2 | See another body's payments under their name | Every joined spelling is listed, so the mistake can be seen | Built |
 | 3 | Ask for a correction | An address, a promised reply time, "disputed" shown at once | **Not built. Needed before launch** |
 
+## 5. Someone who saw something: "I have photos and dates. Now what?"
+
+| Step | They do | The app does | State |
+| --- | --- | --- | --- |
+| 1 | Start a case and write one thing they saw | Picks out names, days and numbers, and offers a card for each | Built |
+| 2 | Say how they know it | Seen, on record, told or a guess. The line on the map changes to match | Built |
+| 3 | Add photos | Reads the date and place in each file, and keeps the original untouched | Built |
+| 4 | Open *Map* and *Story* | Shows how things join, what happened in order, and who was there | Built |
+| 5 | Open *Make sense* | Asks about possible links, names the weakest point, and suggests what to check | Built |
+| 6 | Hit a wall | Offers other ways in: who else holds a copy, what must exist if it's true | Built |
+| 7 | Open *For police* | Makes a file to print, or a folder with the originals. They take it in themselves | Built |
+
+They never find out who a stranger is here. They describe the person, and police do the finding.
+
 ## If someone finds a crime
 
 They open *Report wrongdoing*. Danger now: call 911. A child at risk: police and Cybertip. Fraud with

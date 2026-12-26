@@ -50,7 +50,9 @@ say someone did wrong.** That limit protects the work:
   contract splits, one was confirmed.
 - Someone wrongly named can lose a business or be harassed, and whoever named them can be sued.
 
-So the tool never builds a file on a person someone names. A person can be looked up only in the list of
+So the tool never builds a file on a person someone names. In *Your cases* a person can keep what they
+saw, heard and photographed, about anyone, and the tool helps them put it in order for police. It adds
+nothing about a person from outside. A person can be looked up only in the list of
 who held a public office, and that answer never says anything about money. A firm that carries its owner's
 name can still be found in the money search. The tool runs the same tests on every organisation
 and every department, and shows whatever comes out. If a person has done something wrong with public
@@ -60,8 +62,8 @@ The same goes for photos and videos. The tool checks when and where one was take
 the same. It doesn't search faces, and it doesn't work out where someone lives or is. A face match can
 point at the wrong person, and a tool that finds people works just as well for a stalker.
 
-**Crimes against people are not for this tool.** Anything about a child being harmed goes to police
-and Cybertip straight away. The app's *Report wrongdoing* page has the contacts.
+**Crimes against people belong with police.** Anything about a child being harmed goes to police
+and Cybertip straight away, without building a case first. The app's *Report wrongdoing* page has the contacts.
 
 ## When someone covers their trail
 

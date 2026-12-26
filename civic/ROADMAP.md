@@ -7,7 +7,8 @@ Written 2026-12-23.*
 
 **Built:** grants since 2014-15, sole-source contracts since 2015, supplier payments since 2021-22 (the
 Blue Book), federal contracts with an Alberta postal code, name matching, seven patterns, case files,
-letters, fifteen ways to have a say, and photos and videos with checks on when and where they were taken.
+letters, fifteen ways to have a say, photos and videos with checks on when and where they were taken, and
+private cases with a map, a storyboard, possible links and a file for police.
 
 **Next, in this order:**
 
@@ -19,7 +20,9 @@ letters, fifteen ways to have a say, and photos and videos with checks on when a
    other organisations by exact name. Alberta's own company register isn't published as a file, so a
    person has to buy each record from a registry agent.
 3. **Dated copies.** Keep each quarter's file and show what changed or vanished between them.
-4. **Cities.** Edmonton stopped updating its supplier lists in 2019 and we found none for Calgary.
+4. **Cases.** Lock backups with a password. Read signs and letters in a photo on this computer. Then ask a
+   police service and a lawyer whether the file for police helps them or gets in the way.
+5. **Cities.** Edmonton stopped updating its supplier lists in 2019 and we found none for Calgary.
    That gap is a question for council in itself.
 
 **Done when:** five to eight people who didn't build it can each find an organisation, explain one

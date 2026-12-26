@@ -1,67 +1,92 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { FoundIn } from "@/components/case/found-in";
-import { BUTTON, BasisMark, BasisPicker, CardName, FIELD, MAIN, Window, titleOf, type Desk } from "@/components/case/kit";
+import { BUTTON, BasisMark, BasisPicker, CardName, FIELD, MAIN, Window, titleOf, useOne, type Desk } from "@/components/case/kit";
 import { LookUp } from "@/components/case/look-up";
 import { Thumb } from "@/components/case/thumb";
 import { whenLabel } from "@/lib/case/cards";
-import { KINDS, LONGEST, ROLES, newCard, safeLink, withoutCard, type Card, type Kind, type Role } from "@/lib/case/model";
+import { KINDS, LONGEST, MOST, ROLES, newCard, wholeLink, withoutCard, type Card, type Kind, type Role } from "@/lib/case/model";
 import { ASKS } from "@/lib/case/words";
 import { NOTE_WARNING, checkText } from "@/lib/rules/moderation";
 
 /** One card: everything on it, what it is joined to, and what its words hold. */
 export function CardWindow({ desk, id, kind, onClose }: { desk: Desk; id: string; kind?: Kind; onClose: () => void }) {
   const kept = desk.state.by.get(id);
-  if (kind === undefined && !kept)
-    return (
-      <Window title="This card is gone" onClose={onClose}>
-        <p>It was removed, perhaps in another tab.</p>
-      </Window>
-    );
-  return kept?.kind === "file" ? <FileWindow desk={desk} card={kept} onClose={onClose} /> : <WrittenWindow key={id} desk={desk} id={id} kind={kept?.kind ?? kind!} kept={kept} onClose={onClose} />;
+  // The card as it last was, so words typed on it outlive its removal in another tab.
+  const [was, setWas] = useState(kept);
+  if (kept && kept !== was) setWas(kept);
+  const last = kept ?? was;
+  if (last?.kind === "file" ? !kept : kind === undefined && !last) return <Gone onClose={onClose} />;
+  return last?.kind === "file" ? <FileWindow desk={desk} card={last} onClose={onClose} /> : <WrittenWindow key={id} desk={desk} id={id} kind={last?.kind ?? kind!} kept={kept} lost={kept ? undefined : last} onClose={onClose} />;
 }
 
-function WrittenWindow({ desk, id, kind, kept, onClose }: { desk: Desk; id: string; kind: Kind; kept?: Card; onClose: () => void }) {
+function Gone({ onClose }: { onClose: () => void }) {
+  return (
+    <Window title="This card is gone" onClose={onClose}>
+      <p>It was removed, perhaps in another tab.</p>
+    </Window>
+  );
+}
+
+function WrittenWindow({ desk, id, kind, kept, lost, onClose }: { desk: Desk; id: string; kind: Kind; kept?: Card; lost?: Card; onClose: () => void }) {
   // Only what was typed here is written, so a change made in another tab to the rest of the card stays.
   const [typed, setTyped] = useState<Partial<Card>>({});
   const [also, setAlso] = useState<string | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const card: Card = { ...(kept ?? newCard(id, kind, "")), ...typed };
+  // Null until "Remove" is first pressed, so it takes the focus back only after "Keep it".
+  const [removing, setRemoving] = useState<boolean | null>(null);
+  const one = useOne();
+  const names = useRef<HTMLInputElement>(null);
+  const page = useRef<HTMLInputElement>(null);
+  const old = kept ?? lost;
+  const card: Card = { ...(old ?? newCard(id, kind, "")), ...typed };
   const set = (part: Partial<Card>) => setTyped((was) => ({ ...was, ...part }));
   const asks = ASKS[kind as keyof typeof ASKS];
   const unsaved = Object.keys(typed).length > 0 || also !== null;
   const subject = kind === "person" || kind === "organisation" || kind === "place";
-  const badLink = card.link.trim() !== "" && safeLink(card.link.trim()) === "";
+  const badLink = card.link.trim() !== "" && wholeLink(card.link) === "";
+  const given = also === null ? null : [...new Set(also.split(",").map((n) => n.trim()).filter(Boolean))];
+  const badNames = !given ? "" : given.length > MOST.names ? `That’s ${given.length} names, and a card holds ${MOST.names}.` : given.some((n) => n.length > LONGEST.title) ? `One of these is over ${LONGEST.title} letters. Put commas between names.` : "";
   const warning = useMemo(() => {
     const found = checkText([card.text, card.where].join("\n")).find((f) => f.kind === "street-address" || f.kind === "personal-details" || f.kind === "accusation");
     return found && (found.kind === "accusation" ? `“${found.match}” says someone did wrong, as a fact. Write what you saw or what the record shows, and let police draw the conclusion.` : NOTE_WARNING[found.kind]);
   }, [card.text, card.where]);
 
   async function save() {
+    if (kept && !unsaved) return;
+    if (badNames) return names.current?.focus();
+    if (badLink) return page.current?.focus();
     const now = new Date().toISOString();
-    const given: Partial<Card> = { ...typed };
-    if (given.title !== undefined) given.title = given.title.trim();
-    if (given.link !== undefined) given.link = safeLink(given.link.trim());
-    if (also !== null) given.also = [...new Set(also.split(",").map((n) => n.trim()).filter(Boolean))].slice(0, 12).map((n) => n.slice(0, LONGEST.title));
-    const name = titleOf({ ...card, ...given });
-    if (await desk.act(`${kept ? "Changed" : "Added"} “${name}”`, (doc) => ({ ...doc, cards: { ...doc.cards, [id]: { ...(doc.cards[id] ?? newCard(id, kind, now)), ...given, changed: now } } }))) {
+    const part: Partial<Card> = { ...typed };
+    if (part.title !== undefined) part.title = part.title.trim();
+    if (part.link !== undefined) part.link = wholeLink(part.link);
+    if (given) part.also = given;
+    if (!card.day) Object.assign(part, { time: "", until: "" }); // Only now: a day being typed over is empty for a moment.
+    const name = titleOf({ ...card, ...part });
+    if (await desk.act(`${old ? "Changed" : "Added"} “${name}”`, (doc) => ({ ...doc, cards: { ...doc.cards, [id]: { ...(doc.cards[id] ?? lost ?? newCard(id, kind, now)), ...part, changed: now } } }))) {
       setTyped({});
       setAlso(null);
       if (!kept) onClose();
     }
   }
 
+  if (lost && !unsaved) return <Gone onClose={onClose} />;
+
   return (
-    <Window title={kept ? `${KINDS[kind].name}: ${titleOf(kept)}` : `New ${KINDS[kind].name.toLowerCase()}`} unsaved={unsaved} onClose={onClose}>
+    <Window title={old ? `${KINDS[kind].name}: ${titleOf(old)}` : `New ${KINDS[kind].name.toLowerCase()}`} unsaved={unsaved} onClose={onClose}>
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          void save();
+          void one(save);
         }}
       >
+        {lost && (
+          <p role="alert" className="rounded border border-warn bg-warn-bg px-3 py-2">
+            This card was removed, perhaps in another tab. What you typed is still here. Press “Add it again” to keep it.
+          </p>
+        )}
         <label className="block font-semibold">
           {asks.title}
           <input value={card.title} onChange={(e) => set({ title: e.target.value })} maxLength={LONGEST.title} required={kind !== "note"} autoFocus={!kept} className={FIELD} />
@@ -80,7 +105,7 @@ function WrittenWindow({ desk, id, kind, kept, onClose }: { desk: Desk; id: stri
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="font-semibold">
               Day
-              <input type="date" value={card.day} max="2100-12-31" onChange={(e) => set({ day: e.target.value, ...(e.target.value ? {} : { time: "", until: "" }) })} className={FIELD} />
+              <input type="date" value={card.day} max="2100-12-31" onChange={(e) => set({ day: e.target.value })} className={FIELD} />
             </label>
             <label className="font-semibold">
               Time, if you know it
@@ -124,30 +149,26 @@ function WrittenWindow({ desk, id, kind, kept, onClose }: { desk: Desk; id: stri
         {subject && (
           <label className="block font-semibold">
             Other names or spellings, with commas between
-            <input
-              value={also ?? card.also.join(", ")}
-              onChange={(e) => setAlso(e.target.value)}
-              maxLength={500}
-              className={FIELD}
-            />
+            <input ref={names} value={also ?? card.also.join(", ")} onChange={(e) => setAlso(e.target.value)} aria-invalid={badNames !== ""} className={FIELD} />
+            {badNames && <span className="block font-normal text-warn">{badNames}</span>}
           </label>
         )}
-        <BasisPicker value={card.basis} onChange={(basis) => set({ basis })} legend={subject ? "How do you know they’re part of this?" : "How do you know?"} />
+        <BasisPicker value={old || typed.basis ? card.basis : null} onChange={(basis) => set({ basis })} legend={subject ? "How do you know they’re part of this?" : "How do you know?"} />
         <label className="block font-semibold">
-          {card.basis === "told" ? "Who told you, and when?" : "Where it came from"}
+          {(old || typed.basis) && card.basis === "told" ? "Who told you, and when?" : "Where it came from"}
           <input value={card.source} onChange={(e) => set({ source: e.target.value })} maxLength={LONGEST.source} className={FIELD} />
         </label>
         {(kind === "record" || kind === "organisation" || kind === "place") && (
           <label className="block font-semibold">
             A web page for it
-            <input value={card.link} onChange={(e) => set({ link: e.target.value })} maxLength={2000} inputMode="url" placeholder="https://" aria-invalid={badLink} className={FIELD} />
-            {badLink && <span className="block font-normal text-warn">Start it with https://</span>}
+            <input ref={page} value={card.link} onChange={(e) => set({ link: e.target.value })} maxLength={LONGEST.link} inputMode="url" placeholder="https://" aria-invalid={badLink} className={FIELD} />
+            {badLink && <span className="block font-normal text-warn">That isn’t a whole web address yet. It looks like https://example.ca/page, with no spaces.</span>}
           </label>
         )}
-        {kind === "organisation" && <LookUp name={card.title} records={card.records} onChange={(records) => set({ records })} />}
+        {kind === "organisation" && <LookUp name={card.title} people={desk.state.cards.filter((c) => c.kind === "person").flatMap((c) => [c.title, ...c.also])} records={card.records} onChange={(records) => set({ records })} />}
         <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-line bg-card px-4 py-3">
-          <button type="submit" className={MAIN} disabled={kept !== undefined && !unsaved}>
-            {kept ? "Save" : "Add"}
+          <button type="submit" className={MAIN} aria-disabled={kept !== undefined && !unsaved}>
+            {kept ? "Save" : lost ? "Add it again" : "Add"}
           </button>
           {kept && !unsaved && <span className="text-muted">Saved</span>}
           {kept &&
@@ -156,7 +177,9 @@ function WrittenWindow({ desk, id, kind, kept, onClose }: { desk: Desk; id: stri
                 It goes with its links. You can undo it.
                 <button
                   type="button"
+                  autoFocus
                   className={BUTTON}
+                  onKeyDown={(e) => e.repeat && e.preventDefault()} // Enter held down on “Remove” would answer the question it opens.
                   onClick={() => {
                     onClose();
                     void desk.act(`Removed “${titleOf(kept)}”`, (doc) => withoutCard(doc, id));
@@ -169,14 +192,15 @@ function WrittenWindow({ desk, id, kind, kept, onClose }: { desk: Desk; id: stri
                 </button>
               </span>
             ) : (
-              <button type="button" className="underline" onClick={() => setRemoving(true)}>
+              <button type="button" autoFocus={removing === false} className="underline" onClick={() => setRemoving(true)}>
                 Remove
               </button>
             ))}
         </div>
       </form>
       {kept && !unsaved && <FoundIn desk={desk} card={kept} />}
-      {kept && <JoinedTo desk={desk} card={kept} />}
+      {/* Both lead to other windows, which would take what was typed with them. */}
+      {kept && (unsaved ? <p className="text-muted">Save this first. Then you can join it to other cards.</p> : <JoinedTo desk={desk} card={kept} />)}
       {kept && <LeaveOut desk={desk} card={kept} />}
     </Window>
   );
@@ -197,6 +221,7 @@ function FileWindow({ desk, card, onClose }: { desk: Desk; card: Card; onClose: 
         <dt className="text-muted">File</dt>
         <dd>{item.name}</dd>
       </dl>
+      {item.details.saysAi && <p className="text-warn">The file says AI made it, or part of it. It shows nothing that happened, so it counts as a guess.</p>}
       <button
         type="button"
         className={BUTTON}

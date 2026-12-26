@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 
 import type { Live } from "@/lib/case/cards";
 import { BASES, KINDS, type Basis, type Card, type CaseDoc, type Kind } from "@/lib/case/model";
@@ -95,14 +95,16 @@ export function CardOptions({ cards, without }: { cards: Card[]; without?: strin
   });
 }
 
-export function BasisPicker({ value, onChange, legend = "How do you know?" }: { value: Basis; onChange: (basis: Basis) => void; legend?: string }) {
+/** Nothing is picked until the person picks it: how a thing is known is the first thing police ask, so it can't be left to a default. */
+export function BasisPicker({ value, onChange, legend = "How do you know?" }: { value: Basis | null; onChange: (basis: Basis) => void; legend?: string }) {
+  const name = useId();
   return (
     <fieldset>
       <legend className="font-semibold">{legend}</legend>
       <div className="mt-1 grid gap-1 sm:grid-cols-2">
         {(Object.keys(BASES) as Basis[]).map((b) => (
           <label key={b} className="flex items-start gap-2">
-            <input type="radio" checked={value === b} onChange={() => onChange(b)} className="mt-1" />
+            <input type="radio" name={name} required checked={value === b} onChange={() => onChange(b)} className="mt-1" />
             <span>{BASES[b].name}</span>
           </label>
         ))}
@@ -111,12 +113,54 @@ export function BasisPicker({ value, onChange, legend = "How do you know?" }: { 
   );
 }
 
+/** What went wrong with the last change. A window lies over the page's own message, so it says it too. */
+export const Problem = createContext("");
+
+/** One thing at a time: a second press while the first is being saved does nothing. */
+export function useOne(): (what: () => Promise<unknown>) => Promise<void> {
+  const running = useRef(false);
+  return async (what) => {
+    if (running.current) return;
+    running.current = true;
+    try {
+      await what();
+    } finally {
+      running.current = false;
+    }
+  };
+}
+
+const LEAVE = "Leave without saving what you typed?";
+/** While `unsaved`, closing or reloading the page asks first, and so does following a link. */
+function useKeepWords(unsaved: boolean) {
+  useEffect(() => {
+    if (!unsaved) return;
+    const closing = (e: BeforeUnloadEvent) => e.preventDefault();
+    const link = (e: MouseEvent) => {
+      const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (!a || a.getAttribute("target") === "_blank" || e.ctrlKey || e.metaKey || e.shiftKey || window.confirm(LEAVE)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("beforeunload", closing);
+    document.addEventListener("click", link, true);
+    return () => {
+      window.removeEventListener("beforeunload", closing);
+      document.removeEventListener("click", link, true);
+    };
+  }, [unsaved]);
+}
+
 /**
  * A window over the page. It holds the focus while it is open and gives it back when it closes. With
  * `unsaved`, Escape and the close button ask first, so a slip doesn't lose what was typed.
  */
-export function Window({ title, unsaved, onClose, children }: { title: string; unsaved?: boolean; onClose: () => void; children: ReactNode }) {
+export function Window({ title, unsaved = false, onClose, children }: { title: string; unsaved?: boolean; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDialogElement>(null);
+  const problem = useContext(Problem);
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => void (problem && alert.current?.scrollIntoView({ block: "nearest" })), [problem]);
+  useKeepWords(unsaved);
   const wasOn = useRef<Element | null>(null);
   useEffect(() => {
     wasOn.current = document.activeElement;
@@ -127,14 +171,27 @@ export function Window({ title, unsaved, onClose, children }: { title: string; u
     };
   }, []);
   const leave = () => {
-    if (!unsaved || window.confirm("Leave without saving what you typed?")) onClose();
+    if (!unsaved || window.confirm(LEAVE)) onClose();
   };
   return (
     <dialog
       ref={box}
       aria-label={title}
-      onCancel={(e) => {
+      // Handled here and not left to the browser: Chrome lets a page say no to Escape once, then closes the window anyway.
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
         e.preventDefault();
+        leave();
+      }}
+      onCancel={(e) => {
+        if (e.target !== box.current) return; // A file picker inside was cancelled.
+        e.preventDefault();
+        leave();
+      }}
+      onClose={() => {
+        // Closed by the browser without asking, as a phone's Back button can.
+        if (!unsaved) return onClose();
+        box.current?.showModal();
         leave();
       }}
       className="m-auto max-h-[92vh] w-[min(44rem,calc(100vw-1rem))] overflow-y-auto rounded border border-line bg-card p-4 text-ink [overflow-wrap:anywhere] backdrop:bg-black/50"
@@ -145,6 +202,11 @@ export function Window({ title, unsaved, onClose, children }: { title: string; u
           Close
         </button>
       </div>
+      {problem && (
+        <p ref={alert} role="alert" className="mt-3 rounded border border-warn bg-warn-bg px-3 py-2 text-sm">
+          {problem}
+        </p>
+      )}
       <div className="mt-3 space-y-4 text-sm">{children}</div>
     </dialog>
   );
